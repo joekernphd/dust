@@ -73,6 +73,8 @@ src/
 │   └── format.ts           # Money and count formatting
 ├── App.tsx                 # Main layout, state orchestration, shortcuts, autosave
 └── index.css               # Responsive desktop + mobile dark laboratory theme
+android/                    # Capacitor native Android project (APK build)
+capacitor.config.ts         # Capacitor configuration (com.dust.game)
 ```
 
 ---
@@ -98,6 +100,34 @@ npm.cmd run build
 > On Windows PowerShell, `npm.cmd` avoids script execution policy restrictions on `npm.ps1`.
 
 ### Playing on Android
+
+#### Option A: Standalone Android APK (Capacitor — 100% Offline)
+
+Requires **Android Studio** (or the Android SDK + JDK). No server needs to run on your PC.
+
+```powershell
+# 1. Build web assets and sync into the native Android project
+npm.cmd run build
+npx.cmd cap sync android
+
+# 2. Compile the debug APK (using Android Studio's bundled JDK)
+$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+cd android
+.\gradlew.bat assembleDebug
+```
+
+The APK is written to:
+`android\app\build\outputs\apk\debug\app-debug.apk`
+
+**Install on your phone:**
+- **Copy & install:** Transfer `app-debug.apk` to your phone (USB, Google Drive, Quick Share, etc.), tap to open it, and allow *Install unknown apps* if prompted.
+- **Direct via `adb` (USB debugging enabled):**
+  ```powershell
+  & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r android\app\build\outputs\apk\debug\app-debug.apk
+  ```
+
+#### Option B: Local Dev PWA (Over Wi-Fi)
 1. Start the dev server with `npm.cmd run dev`.
 2. Open the **Network** URL printed by Vite in Chrome on an Android device on the same Wi-Fi.
 3. Use Chrome's **Add to Home Screen** menu option to install it as a standalone full-screen PWA.

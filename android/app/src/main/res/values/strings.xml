@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">dust</string>
+    <string name="title_activity_main">dust</string>
+    <string name="package_name">com.dust.game</string>
+    <string name="custom_url_scheme">com.dust.game</string>
+</resources>
