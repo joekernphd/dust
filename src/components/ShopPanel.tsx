@@ -38,56 +38,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
     <div className="panel-scroll">
       <section className="panel-section">
         <div className="section-heading">
-          <Expand size={15} />
-          <span>Workspace Size</span>
-        </div>
-
-        <div className="upgrade-card current-tier">
-          <div className="upgrade-header">
-            <div>
-              <div className="upgrade-title">
-                {currentTier.name}{' '}
-                <span className="tier-pill">
-                  {currentTier.size}×{currentTier.size}
-                </span>
-              </div>
-              <div className="upgrade-desc">{currentTier.tagline}</div>
-            </div>
-            <span className="owned-badge">Lv {workspaceLevel + 1}</span>
-          </div>
-        </div>
-
-        {nextTier ? (
-          <div className="upgrade-card">
-            <div className="upgrade-header">
-              <div>
-                <div className="upgrade-title">
-                  {nextTier.name}{' '}
-                  <span className="tier-pill accent">
-                    {nextTier.size}×{nextTier.size}
-                  </span>
-                </div>
-                <div className="upgrade-desc">{nextTier.tagline}</div>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="buy-btn"
-              disabled={money < nextTier.cost}
-              onClick={onBuyWorkspaceUpgrade}
-            >
-              Expand Workspace — {formatMoney(nextTier.cost)}
-            </button>
-          </div>
-        ) : (
-          <div className="maxed-note">
-            <Check size={14} /> Maximum workspace size unlocked!
-          </div>
-        )}
-      </section>
-
-      <section className="panel-section">
-        <div className="section-heading">
           <Paintbrush size={15} />
           <span>Brush Size</span>
         </div>
@@ -144,6 +94,56 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         ) : (
           <div className="maxed-note">
             <Check size={14} /> Maximum brush size unlocked!
+          </div>
+        )}
+      </section>
+
+      <section className="panel-section">
+        <div className="section-heading">
+          <Expand size={15} />
+          <span>Workspace Size</span>
+        </div>
+
+        <div className="upgrade-card current-tier">
+          <div className="upgrade-header">
+            <div>
+              <div className="upgrade-title">
+                {currentTier.name}{' '}
+                <span className="tier-pill">
+                  {currentTier.size}×{currentTier.size}
+                </span>
+              </div>
+              <div className="upgrade-desc">{currentTier.tagline}</div>
+            </div>
+            <span className="owned-badge">Lv {workspaceLevel + 1}</span>
+          </div>
+        </div>
+
+        {nextTier ? (
+          <div className="upgrade-card">
+            <div className="upgrade-header">
+              <div>
+                <div className="upgrade-title">
+                  {nextTier.name}{' '}
+                  <span className="tier-pill accent">
+                    {nextTier.size}×{nextTier.size}
+                  </span>
+                </div>
+                <div className="upgrade-desc">{nextTier.tagline}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="buy-btn"
+              disabled={money < nextTier.cost}
+              onClick={onBuyWorkspaceUpgrade}
+            >
+              Expand Workspace — {formatMoney(nextTier.cost)}
+            </button>
+          </div>
+        ) : (
+          <div className="maxed-note">
+            <Check size={14} /> Maximum workspace size unlocked!
           </div>
         )}
       </section>

@@ -27,28 +27,28 @@ export const WORKSPACE_TIERS: WorkspaceTier[] = [
     level: 2,
     name: 'Lab Vessel',
     size: 84,
-    cost: 125_000,
+    cost: 1_250_000,
     tagline: 'Vertical headroom for rising Steam (7,056 cells)',
   },
   {
     level: 3,
     name: 'Reaction Chamber',
     size: 120,
-    cost: 425_000,
+    cost: 42_500_000,
     tagline: 'Dual-branch synthesis & Geodes (14,400 cells)',
   },
   {
     level: 4,
     name: 'Industrial Vat',
     size: 168,
-    cost: 1_400_000,
+    cost: 1_400_000_000,
     tagline: 'High-volume multi-stage setups (28,224 cells)',
   },
   {
     level: 5,
     name: 'Synthesis Vault',
     size: 224,
-    cost: 4_250_000,
+    cost: 42_500_000_000,
     tagline: 'Massive chamber for Diamond runs (50,176 cells)',
   },
 ];
@@ -84,7 +84,7 @@ export const BRUSH_TIERS: BrushTier[] = [
     label: 'M',
     name: 'Wide Nozzle',
     radius: 2,
-    cost: 125_000,
+    cost: 1_250_000,
     tagline: 'Medium pour (~13 pixels per tick)',
   },
   {
@@ -92,7 +92,7 @@ export const BRUSH_TIERS: BrushTier[] = [
     label: 'L',
     name: 'Broad Pour',
     radius: 4,
-    cost: 425_000,
+    cost: 42_500_000,
     tagline: 'Large pour (~50 pixels per tick)',
   },
   {
@@ -100,7 +100,7 @@ export const BRUSH_TIERS: BrushTier[] = [
     label: 'XL',
     name: 'Flood Gate',
     radius: 7,
-    cost: 1_400_000,
+    cost: 1_400_000_000,
     tagline: 'Massive pour (~150 pixels per tick)',
   },
 ];
@@ -120,21 +120,21 @@ export const MATERIAL_UNLOCKS: MaterialUnlockDef[] = [
   {
     materialId: MaterialId.ICE,
     unlockCost: 8_000,
-    tagline: 'Solid divider walls. Salt melts Ice into Water to trigger cascades',
+    tagline: 'Solid divider walls. Salt & Magma melt Ice into Water to trigger cascades',
   },
   {
     materialId: MaterialId.MAGMA,
-    unlockCost: 18_000,
-    tagline: 'Unlocks thermal synthesis: Slag, Steam & Obsidian (2×)',
+    unlockCost: 180_000,
+    tagline: 'Unlocks thermal synthesis: Slag, Steam & Obsidian (4×)',
   },
   {
     materialId: MaterialId.SALT,
-    unlockCost: 55_000,
-    tagline: 'Unlocks Brine, Ion Mist, Quartz (2.5×) & Geodes (3.5×)',
+    unlockCost: 5_500_000,
+    tagline: 'Unlocks Brine, Ion Mist, Quartz (8×) & Geodes (15×)',
   },
   {
     materialId: MaterialId.CARBON,
-    unlockCost: 200_000,
-    tagline: 'Unlocks Graphite, Catalyst & Diamond (5×)',
+    unlockCost: 200_000_000,
+    tagline: 'Unlocks Graphite, Catalyst & Diamond (35×)',
   },
 ];

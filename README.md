@@ -27,30 +27,30 @@
 | **Dust** | Free | Free / `$1` | Powder |
 | **Water** | `$3,500` | `$30` | Liquid |
 | **Ice** | `$8,000` | `$30` | Solid (divider) |
-| **Magma** | `$18,000` | `$70` | Viscous liquid |
-| **Salt** | `$55,000` | `$120` | Heavy powder |
-| **Carbon** | `$200,000` | `$250` | Powder |
+| **Magma** | `$180,000` | `$700` | Viscous liquid |
+| **Salt** | `$5.5M` | `$12,000` | Heavy powder |
+| **Carbon** | `$200M` | `$250,000` | Powder |
 
 ### Reaction Chains
 | Tier | Reaction | Role | Sell Value |
 | :---: | :--- | :--- | ---: |
 | 1 | `Dust + Water → Clay` | Keystone (`×1.5`) | `$46.5` |
-| 2 | `Dust + Magma → Slag` | Intermediate (sum) | `$71` |
-| 2 | `Ice + Magma → Water (+ Magma)` | Cascade (preserves value) | `$30` (+ `$70`) |
-| 2 | `Water + Magma → Steam` | Intermediate (sum, rising gas) | `$100` |
-| 2 | `Slag + Water → Obsidian` | Keystone (`×2.0`) | `$202` |
-| 3 | `Ice + Salt → Water (+ Salt)` | Cascade (preserves value) | `$30` (+ `$120`) |
-| 3 | `Salt + Water → Brine` | Intermediate (sum) | `$150` |
-| 3 | `Brine + Magma → Quartz` | Keystone (`×2.5`) | `$550` |
-| 3 | `Steam + Salt → Ion Mist` | Intermediate (sum, rising gas) | `$220` |
-| 3 | `Ion Mist + Slag → Geode` | Keystone (`×3.5`) | `$1,018.5` |
-| 4 | `Carbon + Magma → Graphite` | Intermediate (sum) | `$320` |
-| 4 | `Graphite + Brine → Catalyst` | Intermediate (sum) | `$470` |
-| 4 | `Catalyst + Ion Mist → Diamond` | Keystone (`×5.0`) | `$3,450` |
+| 2 | `Dust + Magma → Slag` | Intermediate (sum) | `$701` |
+| 2 | `Ice + Magma → Water (+ Magma)` | Cascade (preserves value) | `$30` (+ `$700`) |
+| 2 | `Water + Magma → Steam` | Intermediate (sum, rising gas) | `$730` |
+| 2 | `Slag + Water → Obsidian` | Keystone (`×4.0`) | `$2,924` |
+| 3 | `Ice + Salt → Water (+ Salt)` | Cascade (preserves value) | `$30` (+ `$12,000`) |
+| 3 | `Salt + Water → Brine` | Intermediate (sum) | `$12,030` |
+| 3 | `Brine + Magma → Quartz` | Keystone (`×8.0`) | `$101,840` |
+| 3 | `Steam + Salt → Ion Mist` | Intermediate (sum, rising gas) | `$12,730` |
+| 3 | `Ion Mist + Slag → Geode` | Keystone (`×15.0`) | `$201,465` |
+| 4 | `Carbon + Magma → Graphite` | Intermediate (sum) | `$250,700` |
+| 4 | `Graphite + Brine → Catalyst` | Intermediate (sum) | `$262,730` |
+| 4 | `Catalyst + Ion Mist → Diamond` | Keystone (`×35.0`) | `$9.64M` |
 
 ### Upgrades
-- **Workspace Sizes:** `36×36` (Free) → `56×56` (`$30k`) → `84×84` (`$125k`) → `120×120` (`$425k`) → `168×168` (`$1.4M`) → `224×224` (`$4.25M`)
-- **Brush Sizes:** `1px` (Free) → `S` (`$30k`) → `M` (`$125k`) → `L` (`$425k`) → `XL` (`$1.4M`)
+- **Workspace Sizes:** `36×36` (Free) → `56×56` (`$30k`) → `84×84` (`$1.25M`) → `120×120` (`$42.5M`) → `168×168` (`$1.4B`) → `224×224` (`$42.5B`)
+- **Brush Sizes:** `1px` (Free) → `S` (`$30k`) → `M` (`$1.25M`) → `L` (`$42.5M`) → `XL` (`$1.4B`)
 
 ---
 
