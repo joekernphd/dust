@@ -6,7 +6,6 @@ import { formatMoney } from '../utils/format';
 
 interface RecipeCodexProps {
   discoveredMaterials: Set<MaterialId>;
-  unlockedMaterials: Set<MaterialId>;
 }
 
 const TIER_LABELS: Record<number, string> = {
@@ -18,9 +17,11 @@ const TIER_LABELS: Record<number, string> = {
 
 export const RecipeCodex: React.FC<RecipeCodexProps> = ({
   discoveredMaterials,
-  unlockedMaterials,
 }) => {
   const tiers = [1, 2, 3, 4] as const;
+  const discoveredReactions = REACTIONS.filter((r) =>
+    discoveredMaterials.has(r.product)
+  );
 
   return (
     <div className="panel-scroll">
@@ -29,92 +30,99 @@ export const RecipeCodex: React.FC<RecipeCodexProps> = ({
         <div>
           <strong>Intermediates</strong> sell for the exact sum of their inputs and free
           space. <strong>Keystones</strong> multiply that total for big profit.
+          <div style={{ marginTop: 4 }}>
+            Discovered: <strong>{discoveredReactions.length}</strong> / {REACTIONS.length}
+          </div>
         </div>
       </div>
 
-      {tiers.map((tier) => {
-        const tierReactions = REACTIONS.filter((r) => r.tier === tier);
-        return (
-          <section key={tier} className="panel-section">
-            <div className="section-heading">
-              <span>{TIER_LABELS[tier]}</span>
-            </div>
+      {discoveredReactions.length === 0 ? (
+        <div className="empty-state">
+          No recipes discovered yet. Combine different materials in your workspace to
+          discover reactions!
+        </div>
+      ) : (
+        tiers.map((tier) => {
+          const tierReactions = discoveredReactions.filter((r) => r.tier === tier);
+          if (tierReactions.length === 0) return null;
 
-            <div className="recipe-list">
-              {tierReactions.map((rule) => {
-                const matA = MATERIALS[rule.a];
-                const matB = MATERIALS[rule.b];
-                const prod = MATERIALS[rule.product];
-                const discovered = discoveredMaterials.has(rule.product);
+          return (
+            <section key={tier} className="panel-section">
+              <div className="section-heading">
+                <span>{TIER_LABELS[tier]}</span>
+              </div>
 
-                const isAvailable =
-                  (matA.category !== 'base' || unlockedMaterials.has(matA.id)) &&
-                  (matB.category !== 'base' || unlockedMaterials.has(matB.id));
+              <div className="recipe-list">
+                {tierReactions.map((rule) => {
+                  const matA = MATERIALS[rule.a];
+                  const matB = MATERIALS[rule.b];
+                  const prod = MATERIALS[rule.product];
 
-                return (
-                  <div
-                    key={rule.id}
-                    className={`recipe-card ${
-                      prod.category === 'keystone' ? 'keystone-card' : 'intermediate-card'
-                    } ${discovered ? 'discovered' : ''} ${
-                      !isAvailable && !discovered ? 'dimmed' : ''
-                    }`}
-                  >
-                    <div className="recipe-equation">
-                      <span className="mat-chip">
+                  return (
+                    <div
+                      key={rule.id}
+                      className={`recipe-card discovered ${
+                        prod.category === 'keystone'
+                          ? 'keystone-card'
+                          : 'intermediate-card'
+                      }`}
+                    >
+                      <div className="recipe-equation">
+                        <span className="mat-chip">
+                          <span
+                            className="swatch-dot"
+                            style={{ backgroundColor: matA.hex }}
+                          />
+                          {matA.name}
+                          <span className="chip-val">{formatMoney(matA.costSum)}</span>
+                        </span>
+                        <span className="op">+</span>
+                        <span className="mat-chip">
+                          <span
+                            className="swatch-dot"
+                            style={{ backgroundColor: matB.hex }}
+                          />
+                          {matB.name}
+                          <span className="chip-val">{formatMoney(matB.costSum)}</span>
+                        </span>
+                        <span className="op">→</span>
+                        <span className="mat-chip product-chip">
+                          <span
+                            className="swatch-dot"
+                            style={{ backgroundColor: prod.hex }}
+                          />
+                          {prod.name}
+                        </span>
+                      </div>
+
+                      <div className="recipe-footer">
                         <span
-                          className="swatch-dot"
-                          style={{ backgroundColor: matA.hex }}
-                        />
-                        {matA.name}
-                        <span className="chip-val">{formatMoney(matA.costSum)}</span>
-                      </span>
-                      <span className="op">+</span>
-                      <span className="mat-chip">
-                        <span
-                          className="swatch-dot"
-                          style={{ backgroundColor: matB.hex }}
-                        />
-                        {matB.name}
-                        <span className="chip-val">{formatMoney(matB.costSum)}</span>
-                      </span>
-                      <span className="op">→</span>
-                      <span className="mat-chip product-chip">
-                        <span
-                          className="swatch-dot"
-                          style={{ backgroundColor: prod.hex }}
-                        />
-                        {prod.name}
-                      </span>
+                          className={`role-tag ${
+                            prod.category === 'keystone' ? 'keystone' : 'intermediate'
+                          }`}
+                        >
+                          {prod.category === 'keystone' ? (
+                            <>
+                              <Sparkles size={11} /> Keystone ×{prod.multiplier}
+                            </>
+                          ) : (
+                            'Intermediate (Sum)'
+                          )}
+                        </span>
+                        <span className="recipe-value">
+                          Sells: <strong>{formatMoney(prod.sellValue)}</strong>
+                        </span>
+                      </div>
+
+                      <div className="recipe-tip">{rule.tip}</div>
                     </div>
-
-                    <div className="recipe-footer">
-                      <span
-                        className={`role-tag ${
-                          prod.category === 'keystone' ? 'keystone' : 'intermediate'
-                        }`}
-                      >
-                        {prod.category === 'keystone' ? (
-                          <>
-                            <Sparkles size={11} /> Keystone ×{prod.multiplier}
-                          </>
-                        ) : (
-                          'Intermediate (Sum)'
-                        )}
-                      </span>
-                      <span className="recipe-value">
-                        Sells: <strong>{formatMoney(prod.sellValue)}</strong>
-                      </span>
-                    </div>
-
-                    <div className="recipe-tip">{rule.tip}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })
+      )}
     </div>
   );
 };

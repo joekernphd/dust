@@ -531,10 +531,7 @@ export const App: React.FC = () => {
               />
             )}
             {activeTab === 'recipes' && (
-              <RecipeCodex
-                discoveredMaterials={discoveredMaterials}
-                unlockedMaterials={unlockedMaterials}
-              />
+              <RecipeCodex discoveredMaterials={discoveredMaterials} />
             )}
             {activeTab === 'contents' && (
               <WorkspaceContents

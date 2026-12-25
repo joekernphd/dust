@@ -1,25 +1,109 @@
 # dust
 
-dust is an incremental particle physics game.
-The user progresses by creating materials and then selling them.
+**dust** is an incremental falling-sand particle physics game built with **TypeScript, React, Vite, and HTML5 Canvas** (PC-first development with instant Android PWA play).
 
-start with a small workspace and dust 
-(dust is free)
+---
 
-once things are in your space, you can sell it 
+## Core Design & Economy Rules
 
-With your money, you can buy:
- - different materials (gated behind upgrades) 
- - workspace upgrades 
- 
-different materials will interact with eachother differently
-material interactions will always be positive, but the benefits will be reaped differently.
-some reactions are easy to achieve but yield only moderate results.
-Other reactions require more investment and intermediate steps, but have much higher returns.
+- Start with a small workspace (`36×36`), a 1-pixel starter brush, and free **Dust** (sells for `$1`).
+- Fill your workspace, run reactions, and **Sell** the workspace to earn money and clear space.
+- Spend money on:
+  - **Material unlocks** and per-particle material costs
+  - **Workspace size upgrades** (larger grids unlock room for complex multi-stage reactions)
+  - **Brush size upgrades** (faster pouring as workspaces grow)
+- **Positive-only interactions:** Every material reaction preserves or multiplies value.
+  - **Buyable base materials** sell for their exact buy price (experiment risk-free; erasing refunds exact sell value).
+  - **Intermediate materials** sell for the exact sum of their ingredient costs while condensing space for further reactions.
+  - **Keystone materials** sell for the sum of their ingredient costs multiplied by a keystone multiplier.
 
-everything is limited by workspace size and materials; only dust is free 
-large and complex reactions take a lot of space to conduct. 
+---
 
-any material that can be bought can be sold for the same price it is bought for.
-intermediate materials that are used as part of complex interactions will sell for the summation of their material costs. 
-keystone materials will sell for the sum of their material costs multiplied some material multiplier value 
+## Materials & Reactions
+
+### Base Materials
+| Material | Unlock Cost | Buy / Sell | Behavior |
+| :--- | ---: | ---: | :--- |
+| **Dust** | Free | Free / `$1` | Powder |
+| **Water** | `$3,500` | `$30` | Liquid |
+| **Magma** | `$18,000` | `$70` | Viscous liquid |
+| **Salt** | `$55,000` | `$120` | Heavy powder |
+| **Carbon** | `$200,000` | `$250` | Powder |
+
+### Reaction Chains
+| Tier | Reaction | Role | Sell Value |
+| :---: | :--- | :--- | ---: |
+| 1 | `Dust + Water → Clay` | Keystone (`×1.5`) | `$46.5` |
+| 2 | `Dust + Magma → Slag` | Intermediate (sum) | `$71` |
+| 2 | `Water + Magma → Steam` | Intermediate (sum, rising gas) | `$100` |
+| 2 | `Slag + Water → Obsidian` | Keystone (`×2.0`) | `$202` |
+| 3 | `Salt + Water → Brine` | Intermediate (sum) | `$150` |
+| 3 | `Brine + Magma → Quartz` | Keystone (`×2.5`) | `$550` |
+| 3 | `Steam + Salt → Ion Mist` | Intermediate (sum, rising gas) | `$220` |
+| 3 | `Ion Mist + Slag → Geode` | Keystone (`×3.5`) | `$1,018.5` |
+| 4 | `Carbon + Magma → Graphite` | Intermediate (sum) | `$320` |
+| 4 | `Graphite + Brine → Catalyst` | Intermediate (sum) | `$470` |
+| 4 | `Catalyst + Ion Mist → Diamond` | Keystone (`×5.0`) | `$3,450` |
+
+### Upgrades
+- **Workspace Sizes:** `36×36` (Free) → `56×56` (`$30k`) → `84×84` (`$125k`) → `120×120` (`$425k`) → `168×168` (`$1.4M`) → `224×224` (`$4.25M`)
+- **Brush Sizes:** `1px` (Free) → `S` (`$30k`) → `M` (`$125k`) → `L` (`$425k`) → `XL` (`$1.4M`)
+
+---
+
+## Project Structure
+
+```text
+src/
+├── engine/
+│   ├── materials.ts        # Material definitions, physics properties, and pricing
+│   ├── reactions.ts        # O(1) symmetric pairwise reaction lookup table
+│   ├── upgrades.ts         # Workspace, brush, and material unlock tiers
+│   ├── simulation.ts       # Flat Uint8Array cellular automata engine & pixel renderer
+│   └── simulation.test.ts  # Vitest suite covering economy invariants & physics
+├── state/
+│   └── persistence.ts      # localStorage autosave / load (base64 grid + progression)
+├── components/
+│   ├── SandboxCanvas.tsx   # 60 FPS Canvas renderer with touch/mouse Pointer Events
+│   ├── MaterialPalette.tsx # Material & brush selector dock
+│   ├── ShopPanel.tsx       # Workspace, brush, and material unlock shop
+│   ├── RecipeCodex.tsx     # Reaction reference & discovery tracker
+│   └── WorkspaceContents.tsx # Live workspace breakdown & lifetime stats
+├── utils/
+│   └── format.ts           # Money and count formatting
+├── App.tsx                 # Main layout, state orchestration, shortcuts, autosave
+└── index.css               # Responsive desktop + mobile dark laboratory theme
+```
+
+---
+
+## Development & Running
+
+Requires **Node.js (LTS)**.
+
+```powershell
+# Install dependencies
+npm.cmd install
+
+# Start dev server (binds LAN host for Android testing)
+npm.cmd run dev
+
+# Run unit tests
+npm.cmd test
+
+# Type-check and build for production
+npm.cmd run build
+```
+
+> On Windows PowerShell, `npm.cmd` avoids script execution policy restrictions on `npm.ps1`.
+
+### Playing on Android
+1. Start the dev server with `npm.cmd run dev`.
+2. Open the **Network** URL printed by Vite in Chrome on an Android device on the same Wi-Fi.
+3. Use Chrome's **Add to Home Screen** menu option to install it as a standalone full-screen PWA.
+
+### Controls
+- **Click / Touch & Drag:** Pour selected material (hold to pour continuously)
+- **Erase Tool (`E`):** Removes particles and refunds their exact sell value
+- **`1`–`5`:** Select unlocked base materials
+- **`Space`:** Pause / resume simulation (staging mode)
