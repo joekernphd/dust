@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MATERIALS, MaterialId } from '../engine/materials';
-import { DustSimulation } from '../engine/simulation';
+import { DustSimulation, EraserFilter } from '../engine/simulation';
 
 export type BrushTool = MaterialId | 'eraser';
 
@@ -8,6 +8,7 @@ interface SandboxCanvasProps {
   simRef: React.MutableRefObject<DustSimulation>;
   selectedTool: BrushTool;
   brushRadius: number;
+  eraserFilter: EraserFilter;
   paused: boolean;
   workspaceSize: number;
   moneyRef: React.MutableRefObject<number>;
@@ -20,6 +21,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   simRef,
   selectedTool,
   brushRadius,
+  eraserFilter,
   paused,
   workspaceSize,
   moneyRef,
@@ -33,6 +35,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   // Refs so the rAF loop always sees latest props without tearing down
   const toolRef = useRef<BrushTool>(selectedTool);
   const radiusRef = useRef<number>(brushRadius);
+  const eraserFilterRef = useRef<EraserFilter>(eraserFilter);
   const pausedRef = useRef<boolean>(paused);
   const onSpendRef = useRef(onSpend);
   const onRefundRef = useRef(onRefund);
@@ -40,6 +43,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
   toolRef.current = selectedTool;
   radiusRef.current = brushRadius;
+  eraserFilterRef.current = eraserFilter;
   pausedRef.current = paused;
   onSpendRef.current = onSpend;
   onRefundRef.current = onRefund;
@@ -71,7 +75,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     const r = radiusRef.current;
 
     if (tool === 'eraser') {
-      const res = sim.eraseLine(x0, y0, x1, y1, r);
+      const res = sim.eraseLine(x0, y0, x1, y1, r, eraserFilterRef.current);
       if (res.refunded > 0) {
         onRefundRef.current(res.refunded);
       }

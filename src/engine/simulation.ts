@@ -1,5 +1,13 @@
-import { MATERIAL_COUNT, MATERIALS, MaterialId } from './materials';
+import { MATERIAL_COUNT, MATERIALS, MaterialCategory, MaterialId } from './materials';
 import { getReaction } from './reactions';
+
+export type EraserFilter = Record<MaterialCategory, boolean>;
+
+export const ALL_ERASER_FILTER: EraserFilter = {
+  base: true,
+  intermediate: true,
+  keystone: true,
+};
 
 export interface WorkspaceSummary {
   totalParticles: number;
@@ -196,9 +204,14 @@ export class DustSimulation {
   }
 
   /**
-   * Erases cells in a disc and returns their exact sell value as a full refund.
+   * Erases cells in a disc matching `filter` and returns their exact sell value as a full refund.
    */
-  eraseDisc(cx: number, cy: number, radius: number): EraseResult {
+  eraseDisc(
+    cx: number,
+    cy: number,
+    radius: number,
+    filter?: EraserFilter
+  ): EraseResult {
     let removed = 0;
     let refunded = 0;
 
@@ -220,7 +233,10 @@ export class DustSimulation {
         const mat = this.cells[idx] as MaterialId;
         if (mat === MaterialId.EMPTY) continue;
 
-        refunded += MATERIALS[mat].sellValue;
+        const def = MATERIALS[mat];
+        if (filter && !filter[def.category]) continue;
+
+        refunded += def.sellValue;
         this.setCell(idx, MaterialId.EMPTY);
         this.flash[idx] = 0;
         removed++;
@@ -230,7 +246,14 @@ export class DustSimulation {
     return { removed, refunded };
   }
 
-  eraseLine(x0: number, y0: number, x1: number, y1: number, radius: number): EraseResult {
+  eraseLine(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    radius: number,
+    filter?: EraserFilter
+  ): EraseResult {
     let totalRemoved = 0;
     let totalRefunded = 0;
 
@@ -243,7 +266,7 @@ export class DustSimulation {
     let err = dx - dy;
 
     while (true) {
-      const res = this.eraseDisc(cx, cy, radius);
+      const res = this.eraseDisc(cx, cy, radius, filter);
       totalRemoved += res.removed;
       totalRefunded += res.refunded;
 

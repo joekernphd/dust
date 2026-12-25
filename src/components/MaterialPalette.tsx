@@ -1,14 +1,23 @@
 import React from 'react';
 import { Eraser, Lock } from 'lucide-react';
-import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from '../engine/materials';
+import { BASE_MATERIAL_IDS, MATERIALS, MaterialCategory, MaterialId } from '../engine/materials';
+import { EraserFilter } from '../engine/simulation';
 import { BRUSH_TIERS } from '../engine/upgrades';
 import { formatMoney } from '../utils/format';
 import { BrushTool } from './SandboxCanvas';
+
+const ERASER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
+  { key: 'base', label: 'Basic' },
+  { key: 'intermediate', label: 'Intermediate' },
+  { key: 'keystone', label: 'Keystone' },
+];
 
 interface MaterialPaletteProps {
   unlockedMaterials: Set<MaterialId>;
   selectedTool: BrushTool;
   onSelectTool: (tool: BrushTool) => void;
+  eraserFilter: EraserFilter;
+  onToggleEraserCategory: (category: MaterialCategory) => void;
   brushLevel: number;
   brushRadius: number;
   onSelectBrushRadius: (r: number) => void;
@@ -20,6 +29,8 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   unlockedMaterials,
   selectedTool,
   onSelectTool,
+  eraserFilter,
+  onToggleEraserCategory,
   brushLevel,
   brushRadius,
   onSelectBrushRadius,
@@ -123,6 +134,29 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
           })}
         </div>
       </div>
+
+      {selectedTool === 'eraser' && (
+        <div className="eraser-filter-group" role="group" aria-label="Eraser material filter">
+          <span className="brush-label">Erase filter</span>
+          <div className="eraser-filter-pills">
+            {ERASER_CATEGORIES.map((cat) => {
+              const active = eraserFilter[cat.key];
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  aria-pressed={active}
+                  className={`filter-pill filter-${cat.key} ${active ? 'active' : ''}`}
+                  onClick={() => onToggleEraserCategory(cat.key)}
+                  title={`${active ? 'Erasing' : 'Keeping'} ${cat.label.toLowerCase()} materials`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

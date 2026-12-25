@@ -135,4 +135,35 @@ describe('DustSimulation physics & reactions', () => {
     expect(painted.placed).toBe(1);
     expect(sim.getCount(MaterialId.DUST)).toBe(1);
   });
+
+  it('filters erased materials by category and refunds exact sell values', () => {
+    const sim = new DustSimulation(16, 16);
+    sim.setCell(sim.index(7, 8), MaterialId.DUST); // base
+    sim.setCell(sim.index(8, 8), MaterialId.SLAG); // intermediate
+    sim.setCell(sim.index(9, 8), MaterialId.CLAY); // keystone
+
+    // Erase only intermediate materials
+    const res1 = sim.eraseDisc(8, 8, 2, {
+      base: false,
+      intermediate: true,
+      keystone: false,
+    });
+    expect(res1.removed).toBe(1);
+    expect(res1.refunded).toBe(MATERIALS[MaterialId.SLAG].sellValue);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+    expect(sim.getCount(MaterialId.SLAG)).toBe(0);
+    expect(sim.getCount(MaterialId.CLAY)).toBe(1);
+
+    // Erase basic + keystone materials
+    const res2 = sim.eraseDisc(8, 8, 2, {
+      base: true,
+      intermediate: false,
+      keystone: true,
+    });
+    expect(res2.removed).toBe(2);
+    expect(res2.refunded).toBe(
+      MATERIALS[MaterialId.DUST].sellValue + MATERIALS[MaterialId.CLAY].sellValue
+    );
+    expect(sim.getSummary().totalParticles).toBe(0);
+  });
 });

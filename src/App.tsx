@@ -13,9 +13,15 @@ import {
   ALL_NON_EMPTY_MATERIALS,
   BASE_MATERIAL_IDS,
   MATERIALS,
+  MaterialCategory,
   MaterialId,
 } from './engine/materials';
-import { DustSimulation, WorkspaceSummary } from './engine/simulation';
+import {
+  ALL_ERASER_FILTER,
+  DustSimulation,
+  EraserFilter,
+  WorkspaceSummary,
+} from './engine/simulation';
 import { BRUSH_TIERS, MATERIAL_UNLOCKS, WORKSPACE_TIERS } from './engine/upgrades';
 import {
   clearSavedGame,
@@ -107,6 +113,9 @@ export const App: React.FC = () => {
   );
 
   const [selectedTool, setSelectedTool] = useState<BrushTool>(MaterialId.DUST);
+  const [eraserFilter, setEraserFilter] = useState<EraserFilter>(() => ({
+    ...ALL_ERASER_FILTER,
+  }));
   const [brushRadius, setBrushRadius] = useState<number>(
     () => BRUSH_TIERS[initialRef.current!.brushLevel]?.radius ?? 0
   );
@@ -267,6 +276,13 @@ export const App: React.FC = () => {
     persistNow({ money: nextMoney, workspaceLevel: nextLevel });
   }, [nextTier, workspaceLevel, showToast, persistNow]);
 
+  const handleToggleEraserCategory = useCallback((category: MaterialCategory) => {
+    setEraserFilter((prev) => ({
+      ...prev,
+      [category]: !prev[category],
+    }));
+  }, []);
+
   const handleBuyBrushUpgrade = useCallback(() => {
     if (!nextBrush || moneyRef.current < nextBrush.cost) return;
 
@@ -367,6 +383,12 @@ export const App: React.FC = () => {
       (u) => !unlockedMaterials.has(u.materialId) && money >= u.unlockCost
     );
 
+  const activeEraserLabels = [
+    eraserFilter.base && 'Basic',
+    eraserFilter.intermediate && 'Intermediate',
+    eraserFilter.keystone && 'Keystone',
+  ].filter(Boolean) as string[];
+
   const fillPct =
     summary.capacity > 0 ? Math.round((summary.totalParticles / summary.capacity) * 100) : 0;
 
@@ -443,6 +465,7 @@ export const App: React.FC = () => {
             simRef={simRef}
             selectedTool={selectedTool}
             brushRadius={brushRadius}
+            eraserFilter={eraserFilter}
             paused={paused}
             workspaceSize={currentTier.size}
             moneyRef={moneyRef}
@@ -459,7 +482,9 @@ export const App: React.FC = () => {
               </span>
               <span className="tool-hint">
                 {selectedTool === 'eraser'
-                  ? 'Eraser: refunds exact sell value'
+                  ? activeEraserLabels.length > 0
+                    ? `Eraser (${activeEraserLabels.join(', ')}): refunds exact sell value`
+                    : 'Eraser: select at least one material filter'
                   : `${MATERIALS[selectedTool].name}: ${
                       MATERIALS[selectedTool].buyCost === 0
                         ? 'Free (sells $1)'
@@ -474,6 +499,8 @@ export const App: React.FC = () => {
               unlockedMaterials={unlockedMaterials}
               selectedTool={selectedTool}
               onSelectTool={setSelectedTool}
+              eraserFilter={eraserFilter}
+              onToggleEraserCategory={handleToggleEraserCategory}
               brushLevel={brushLevel}
               brushRadius={brushRadius}
               onSelectBrushRadius={setBrushRadius}

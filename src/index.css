@@ -111,7 +111,9 @@ button {
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
+  min-width: 112px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -119,6 +121,11 @@ button {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wallet-amount {
   font-variant-numeric: tabular-nums;
 }
 
@@ -152,7 +159,9 @@ button {
 .sell-cta {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 7px;
+  min-width: 132px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-muted);
@@ -160,6 +169,7 @@ button {
   padding: 6px 13px;
   font-size: 0.88rem;
   font-weight: 600;
+  white-space: nowrap;
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -487,6 +497,57 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.eraser-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.eraser-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.filter-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.filter-pill.filter-base.active {
+  background: rgba(214, 182, 128, 0.2);
+  border-color: #d6b680;
+  color: #f3e0be;
+}
+
+.filter-pill.filter-intermediate.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--accent);
+  color: #bae6fd;
+}
+
+.filter-pill.filter-keystone.active {
+  background: rgba(192, 132, 252, 0.2);
+  border-color: var(--purple);
+  color: #e9d5ff;
 }
 
 /* --- SIDE PANEL --- */
@@ -982,6 +1043,40 @@ button {
     gap: 8px;
   }
 
+  .top-bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'brand actions'
+      'metrics metrics';
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .brand {
+    grid-area: brand;
+  }
+
+  .top-actions {
+    grid-area: actions;
+    justify-self: end;
+  }
+
+  .hud-metrics {
+    grid-area: metrics;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .wallet-pill,
+  .sell-cta {
+    min-width: 0;
+    width: 100%;
+  }
+
   .main-grid {
     grid-template-columns: 1fr;
   }
@@ -1000,13 +1095,13 @@ button {
   }
 
   .wallet-pill {
-    padding: 5px 9px;
-    font-size: 0.88rem;
+    padding: 7px 10px;
+    font-size: 0.9rem;
   }
 
   .sell-cta {
-    padding: 5px 10px;
-    font-size: 0.84rem;
+    padding: 7px 12px;
+    font-size: 0.88rem;
   }
 
   .brand h1 {
