@@ -1,0 +1,135 @@
+import { MATERIAL_COUNT, MaterialId } from './materials';
+
+export interface ReactionDef {
+  id: string;
+  a: MaterialId;
+  b: MaterialId;
+  product: MaterialId;
+  /** Probability per adjacent contact check per tick (0..1) */
+  chance: number;
+  tier: 1 | 2 | 3 | 4;
+  tip: string;
+}
+
+export const REACTIONS: ReactionDef[] = [
+  // Tier 1 — Easy & immediate
+  {
+    id: 'clay',
+    a: MaterialId.DUST,
+    b: MaterialId.WATER,
+    product: MaterialId.CLAY,
+    chance: 0.45,
+    tier: 1,
+    tip: 'Pour Water onto a pile of Dust for a quick 1.5× return.',
+  },
+
+  // Tier 2 — Thermal intermediates & quenching
+  {
+    id: 'slag',
+    a: MaterialId.DUST,
+    b: MaterialId.MAGMA,
+    product: MaterialId.SLAG,
+    chance: 0.5,
+    tier: 2,
+    tip: 'Melt Dust with Magma into heavy Slag (intermediate).',
+  },
+  {
+    id: 'steam',
+    a: MaterialId.WATER,
+    b: MaterialId.MAGMA,
+    product: MaterialId.STEAM,
+    chance: 0.55,
+    tier: 2,
+    tip: 'Boil Water with Magma to send Steam rising to the top.',
+  },
+  {
+    id: 'obsidian',
+    a: MaterialId.SLAG,
+    b: MaterialId.WATER,
+    product: MaterialId.OBSIDIAN,
+    chance: 0.5,
+    tier: 2,
+    tip: 'Quench glowing Slag with Water to forge Obsidian (2×).',
+  },
+
+  // Tier 3 — Salt chemistry & vertical multi-branch reactions
+  {
+    id: 'brine',
+    a: MaterialId.SALT,
+    b: MaterialId.WATER,
+    product: MaterialId.BRINE,
+    chance: 0.55,
+    tier: 3,
+    tip: 'Drop Salt into a pool of Water to dissolve into dense Brine.',
+  },
+  {
+    id: 'quartz',
+    a: MaterialId.BRINE,
+    b: MaterialId.MAGMA,
+    product: MaterialId.QUARTZ,
+    chance: 0.45,
+    tier: 3,
+    tip: 'Heat Brine with Magma to grow crisp Quartz crystals (2.5×).',
+  },
+  {
+    id: 'mist',
+    a: MaterialId.STEAM,
+    b: MaterialId.SALT,
+    product: MaterialId.MIST,
+    chance: 0.65,
+    tier: 3,
+    tip: 'Sprinkle Salt through rising Steam clouds to form buoyant Ion Mist.',
+  },
+  {
+    id: 'geode',
+    a: MaterialId.MIST,
+    b: MaterialId.SLAG,
+    product: MaterialId.GEODE,
+    chance: 0.65,
+    tier: 3,
+    tip: 'Drop Slag through a canopy of Ion Mist to crystallize Geodes (3.5×).',
+  },
+
+  // Tier 4 — Grand synthesis (uses all 5 base materials)
+  {
+    id: 'graphite',
+    a: MaterialId.CARBON,
+    b: MaterialId.MAGMA,
+    product: MaterialId.GRAPHITE,
+    chance: 0.45,
+    tier: 4,
+    tip: 'Superheat Carbon with Magma to anneal dense Graphite.',
+  },
+  {
+    id: 'catalyst',
+    a: MaterialId.GRAPHITE,
+    b: MaterialId.BRINE,
+    product: MaterialId.CATALYST,
+    chance: 0.5,
+    tier: 4,
+    tip: 'Steep Graphite in Brine to synthesize radiant liquid Catalyst.',
+  },
+  {
+    id: 'diamond',
+    a: MaterialId.CATALYST,
+    b: MaterialId.MIST,
+    product: MaterialId.DIAMOND,
+    chance: 0.7,
+    tier: 4,
+    tip: 'Bring rising Ion Mist into contact with Catalyst to grow Diamond (5×).',
+  },
+];
+
+// Flat O(1) symmetric lookup table indexed by (a * MATERIAL_COUNT + b)
+const reactionLookup: Array<ReactionDef | null> = new Array(
+  MATERIAL_COUNT * MATERIAL_COUNT
+).fill(null);
+
+for (const rule of REACTIONS) {
+  reactionLookup[rule.a * MATERIAL_COUNT + rule.b] = rule;
+  reactionLookup[rule.b * MATERIAL_COUNT + rule.a] = rule;
+}
+
+export function getReaction(a: MaterialId, b: MaterialId): ReactionDef | null {
+  return reactionLookup[a * MATERIAL_COUNT + b];
+}

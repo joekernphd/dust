@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
+import { REACTIONS } from './reactions';
+import { DustSimulation } from './simulation';
+
+describe('dust economy rules (README compliance)', () => {
+  it('makes dust free to place while all buyable base materials sell for their exact buy price', () => {
+    expect(MATERIALS[MaterialId.DUST].buyCost).toBe(0);
+    expect(MATERIALS[MaterialId.DUST].sellValue).toBeGreaterThan(0);
+
+    for (const id of BASE_MATERIAL_IDS) {
+      if (id === MaterialId.DUST) continue;
+      const mat = MATERIALS[id];
+      expect(mat.buyCost).not.toBeNull();
+      expect(mat.sellValue).toBe(mat.buyCost);
+      expect(mat.costSum).toBe(mat.buyCost);
+    }
+  });
+
+  it('prices intermediates at exact sum of ingredient costs and keystones at cost sum * multiplier', () => {
+    for (const rule of REACTIONS) {
+      const a = MATERIALS[rule.a];
+      const b = MATERIALS[rule.b];
+      const product = MATERIALS[rule.product];
+
+      const expectedCostSum = a.costSum + b.costSum;
+      expect(product.costSum).toBe(expectedCostSum);
+
+      if (product.category === 'intermediate') {
+        expect(product.multiplier).toBe(1);
+        expect(product.sellValue).toBe(expectedCostSum);
+      } else if (product.category === 'keystone') {
+        expect(product.multiplier).toBeGreaterThan(1);
+        expect(product.sellValue).toBe(expectedCostSum * product.multiplier);
+      }
+
+      // Interactions are always strictly non-negative (never destroy value)
+      expect(product.sellValue).toBeGreaterThanOrEqual(a.sellValue + b.sellValue);
+    }
+  });
+});
+
+describe('DustSimulation physics & reactions', () => {
+  it('simulates falling dust and keeps counts exact', () => {
+    const sim = new DustSimulation(16, 16);
+    sim.setCell(sim.index(8, 2), MaterialId.DUST);
+
+    for (let i = 0; i < 20; i++) {
+      sim.step();
+    }
+
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+    expect(sim.cells[sim.index(8, 15)]).toBe(MaterialId.DUST);
+  });
+
+  it('reacts Dust + Water into Clay and increases workspace value', () => {
+    const sim = new DustSimulation(12, 12);
+    sim.setCell(sim.index(5, 11), MaterialId.DUST);
+    sim.setCell(sim.index(5, 10), MaterialId.WATER);
+
+    const beforeValue = sim.getSummary().totalValue;
+    expect(beforeValue).toBe(MATERIALS[MaterialId.DUST].sellValue + MATERIALS[MaterialId.WATER].sellValue);
+
+    let reacted = false;
+    for (let i = 0; i < 40; i++) {
+      sim.step();
+      if (sim.getCount(MaterialId.CLAY) > 0) {
+        reacted = true;
+        break;
+      }
+    }
+
+    expect(reacted).toBe(true);
+    expect(sim.getCount(MaterialId.CLAY)).toBe(1);
+    expect(sim.getSummary().totalValue).toBe(MATERIALS[MaterialId.CLAY].sellValue);
+    expect(sim.getSummary().totalValue).toBeGreaterThan(beforeValue);
+  });
+
+  it('sends Steam rising to the top of the workspace', () => {
+    const sim = new DustSimulation(12, 12);
+    sim.setCell(sim.index(6, 11), MaterialId.STEAM);
+
+    for (let i = 0; i < 40; i++) {
+      sim.step();
+    }
+
+    expect(sim.getCount(MaterialId.STEAM)).toBe(1);
+    // Should be near the top row
+    let foundNearTop = false;
+    for (let y = 0; y <= 2; y++) {
+      for (let x = 0; x < 12; x++) {
+        if (sim.cells[sim.index(x, y)] === MaterialId.STEAM) {
+          foundNearTop = true;
+        }
+      }
+    }
+    expect(foundNearTop).toBe(true);
+  });
+
+  it('respects available funds when painting paid materials and refunds exact value on erase', () => {
+    const sim = new DustSimulation(16, 16);
+    const waterCost = MATERIALS[MaterialId.WATER].buyCost!;
+    // Only enough money for 2 Water particles
+    const painted = sim.paintDisc(8, 8, 2, MaterialId.WATER, waterCost * 2);
+    expect(painted.placed).toBe(2);
+    expect(painted.spent).toBe(waterCost * 2);
+
+    const erased = sim.eraseDisc(8, 8, 3);
+    expect(erased.removed).toBe(2);
+    expect(erased.refunded).toBe(waterCost * 2);
+  });
+
+  it('preserves particles when upgrading workspace size and cashes out cleanly on sellAll', () => {
+    const sim = new DustSimulation(12, 12);
+    sim.setCell(sim.index(5, 11), MaterialId.OBSIDIAN);
+    sim.setCell(sim.index(6, 11), MaterialId.GEODE);
+
+    sim.resize(24, 24);
+    expect(sim.width).toBe(24);
+    expect(sim.height).toBe(24);
+    expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(1);
+    expect(sim.getCount(MaterialId.GEODE)).toBe(1);
+
+    const sold = sim.sellAll();
+    expect(sold.particlesSold).toBe(2);
+    expect(sold.totalValue).toBe(
+      MATERIALS[MaterialId.OBSIDIAN].sellValue + MATERIALS[MaterialId.GEODE].sellValue
+    );
+    expect(sim.getSummary().totalParticles).toBe(0);
+  });
+});

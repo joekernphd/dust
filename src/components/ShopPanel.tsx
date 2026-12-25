@@ -1,0 +1,137 @@
+import React from 'react';
+import { Check, Expand, Lock, Sparkles } from 'lucide-react';
+import { MATERIALS, MaterialId } from '../engine/materials';
+import { MATERIAL_UNLOCKS, WORKSPACE_TIERS } from '../engine/upgrades';
+import { formatMoney } from '../utils/format';
+
+interface ShopPanelProps {
+  money: number;
+  workspaceLevel: number;
+  unlockedMaterials: Set<MaterialId>;
+  onBuyWorkspaceUpgrade: () => void;
+  onUnlockMaterial: (id: MaterialId) => void;
+}
+
+export const ShopPanel: React.FC<ShopPanelProps> = ({
+  money,
+  workspaceLevel,
+  unlockedMaterials,
+  onBuyWorkspaceUpgrade,
+  onUnlockMaterial,
+}) => {
+  const currentTier = WORKSPACE_TIERS[workspaceLevel];
+  const nextTier = WORKSPACE_TIERS[workspaceLevel + 1] ?? null;
+
+  return (
+    <div className="panel-scroll">
+      <section className="panel-section">
+        <div className="section-heading">
+          <Expand size={15} />
+          <span>Workspace Size</span>
+        </div>
+
+        <div className="upgrade-card current-tier">
+          <div className="upgrade-header">
+            <div>
+              <div className="upgrade-title">
+                {currentTier.name}{' '}
+                <span className="tier-pill">
+                  {currentTier.size}×{currentTier.size}
+                </span>
+              </div>
+              <div className="upgrade-desc">{currentTier.tagline}</div>
+            </div>
+            <span className="owned-badge">Lv {workspaceLevel + 1}</span>
+          </div>
+        </div>
+
+        {nextTier ? (
+          <div className="upgrade-card">
+            <div className="upgrade-header">
+              <div>
+                <div className="upgrade-title">
+                  {nextTier.name}{' '}
+                  <span className="tier-pill accent">
+                    {nextTier.size}×{nextTier.size}
+                  </span>
+                </div>
+                <div className="upgrade-desc">{nextTier.tagline}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="buy-btn"
+              disabled={money < nextTier.cost}
+              onClick={onBuyWorkspaceUpgrade}
+            >
+              Expand Workspace — {formatMoney(nextTier.cost)}
+            </button>
+          </div>
+        ) : (
+          <div className="maxed-note">
+            <Check size={14} /> Maximum workspace size unlocked!
+          </div>
+        )}
+      </section>
+
+      <section className="panel-section">
+        <div className="section-heading">
+          <Sparkles size={15} />
+          <span>Materials</span>
+        </div>
+        <p className="section-hint">
+          Every buyable material sells for its exact buy cost—experiment risk-free.
+        </p>
+
+        <div className="unlock-list">
+          {MATERIAL_UNLOCKS.map((u) => {
+            const mat = MATERIALS[u.materialId];
+            const isUnlocked = unlockedMaterials.has(u.materialId);
+            const canAfford = money >= u.unlockCost;
+
+            return (
+              <div
+                key={u.materialId}
+                className={`upgrade-card ${isUnlocked ? 'unlocked-card' : ''}`}
+              >
+                <div className="upgrade-header">
+                  <div className="upgrade-mat-row">
+                    <span
+                      className="swatch-dot lg"
+                      style={{ backgroundColor: mat.hex }}
+                    />
+                    <div>
+                      <div className="upgrade-title">
+                        {mat.name}
+                        <span className="unit-price">
+                          {formatMoney(mat.buyCost ?? 0)} / cell
+                        </span>
+                      </div>
+                      <div className="upgrade-desc">{u.tagline}</div>
+                    </div>
+                  </div>
+                  {isUnlocked && (
+                    <span className="owned-badge">
+                      <Check size={12} /> Owned
+                    </span>
+                  )}
+                </div>
+
+                {!isUnlocked && (
+                  <button
+                    type="button"
+                    className="buy-btn"
+                    disabled={!canAfford}
+                    onClick={() => onUnlockMaterial(u.materialId)}
+                  >
+                    <Lock size={13} /> Unlock {mat.name} — {formatMoney(u.unlockCost)}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+};
