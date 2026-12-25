@@ -369,6 +369,12 @@ button {
 
 .palette-bar {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.palette-controls-row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1225,8 +1231,8 @@ button {
   }
 
   .brush-group {
-    margin-left: 0;
-    width: 100%;
-    justify-content: space-between;
+    margin-left: auto;
+    width: auto;
+    justify-content: flex-end;
   }
 }

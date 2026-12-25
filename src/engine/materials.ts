@@ -115,10 +115,10 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     name: 'Magma',
     category: 'base',
     behavior: 'liquid',
-    buyCost: 70,
-    costSum: 70,
+    buyCost: 700,
+    costSum: 700,
     multiplier: 1,
-    sellValue: 70,
+    sellValue: 700,
     density: 48,
     dispersion: 2,
     color: [249, 102, 36],
@@ -132,10 +132,10 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     name: 'Salt',
     category: 'base',
     behavior: 'powder',
-    buyCost: 120,
-    costSum: 120,
+    buyCost: 12_000,
+    costSum: 12_000,
     multiplier: 1,
-    sellValue: 120,
+    sellValue: 12_000,
     density: 74,
     dispersion: 1,
     color: [232, 238, 245],
@@ -148,10 +148,10 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     name: 'Carbon',
     category: 'base',
     behavior: 'powder',
-    buyCost: 250,
-    costSum: 250,
+    buyCost: 250_000,
+    costSum: 250_000,
     multiplier: 1,
-    sellValue: 250,
+    sellValue: 250_000,
     density: 70,
     dispersion: 1,
     color: [72, 80, 96],
@@ -184,9 +184,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'intermediate',
     behavior: 'powder',
     buyCost: null,
-    costSum: 71, // Dust (1) + Magma (70)
+    costSum: 701, // Dust (1) + Magma (700)
     multiplier: 1,
-    sellValue: 71,
+    sellValue: 701,
     density: 86,
     dispersion: 1,
     color: [148, 86, 62],
@@ -201,9 +201,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'intermediate',
     behavior: 'gas',
     buyCost: null,
-    costSum: 100, // Water (30) + Magma (70)
+    costSum: 730, // Water (30) + Magma (700)
     multiplier: 1,
-    sellValue: 100,
+    sellValue: 730,
     density: 5,
     dispersion: 4,
     color: [198, 220, 238],
@@ -218,9 +218,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'intermediate',
     behavior: 'liquid',
     buyCost: null,
-    costSum: 150, // Salt (120) + Water (30)
+    costSum: 12_030, // Salt (12,000) + Water (30)
     multiplier: 1,
-    sellValue: 150,
+    sellValue: 12_030,
     density: 42,
     dispersion: 4,
     color: [45, 206, 196],
@@ -235,9 +235,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'intermediate',
     behavior: 'gas',
     buyCost: null,
-    costSum: 220, // Steam (100) + Salt (120)
+    costSum: 12_730, // Steam (730) + Salt (12,000)
     multiplier: 1,
-    sellValue: 220,
+    sellValue: 12_730,
     density: 8,
     dispersion: 3,
     color: [192, 168, 250],
@@ -252,9 +252,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'intermediate',
     behavior: 'powder',
     buyCost: null,
-    costSum: 320, // Carbon (250) + Magma (70)
+    costSum: 250_700, // Carbon (250,000) + Magma (700)
     multiplier: 1,
-    sellValue: 320,
+    sellValue: 250_700,
     density: 92,
     dispersion: 1,
     color: [110, 124, 148],
@@ -269,9 +269,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'intermediate',
     behavior: 'liquid',
     buyCost: null,
-    costSum: 470, // Graphite (320) + Brine (150)
+    costSum: 262_730, // Graphite (250,700) + Brine (12,030)
     multiplier: 1,
-    sellValue: 470,
+    sellValue: 262_730,
     density: 56,
     dispersion: 3,
     color: [244, 194, 58],
@@ -304,9 +304,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 101, // Slag (71) + Water (30)
-    multiplier: 2.0,
-    sellValue: 202,
+    costSum: 731, // Slag (701) + Water (30)
+    multiplier: 4.0,
+    sellValue: 2_924,
     density: 100,
     dispersion: 0,
     color: [104, 72, 168],
@@ -321,9 +321,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 220, // Brine (150) + Magma (70)
-    multiplier: 2.5,
-    sellValue: 550,
+    costSum: 12_730, // Brine (12,030) + Magma (700)
+    multiplier: 8.0,
+    sellValue: 101_840,
     density: 100,
     dispersion: 0,
     color: [120, 238, 224],
@@ -338,9 +338,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 291, // Ion Mist (220) + Slag (71)
-    multiplier: 3.5,
-    sellValue: 1018.5,
+    costSum: 13_431, // Ion Mist (12,730) + Slag (701)
+    multiplier: 15.0,
+    sellValue: 201_465,
     density: 100,
     dispersion: 0,
     color: [216, 98, 232],
@@ -355,9 +355,9 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 690, // Catalyst (470) + Ion Mist (220)
-    multiplier: 5.0,
-    sellValue: 3450,
+    costSum: 275_460, // Catalyst (262,730) + Ion Mist (12,730)
+    multiplier: 35.0,
+    sellValue: 9_641_100,
     density: 100,
     dispersion: 0,
     color: [152, 245, 255],

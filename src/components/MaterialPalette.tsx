@@ -39,7 +39,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
 }) => {
   return (
     <div className="palette-bar">
-      <div className="palette-materials">
+        <div className="palette-materials">
         {BASE_MATERIAL_IDS.map((id) => {
           const mat = MATERIALS[id];
           const unlocked = unlockedMaterials.has(id);
@@ -86,7 +86,9 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             </button>
           );
         })}
+      </div>
 
+      <div className="palette-controls-row">
         <button
           type="button"
           className={`mat-btn eraser-btn ${selectedTool === 'eraser' ? 'selected' : ''}`}
@@ -101,38 +103,38 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             <span className="mat-btn-cost">Refund</span>
           </span>
         </button>
-      </div>
 
-      <div className="brush-group" role="group" aria-label="Brush size">
-        <span className="brush-label">Brush</span>
-        <div className="brush-pills">
-          {BRUSH_TIERS.map((b) => {
-            const unlocked = b.level <= brushLevel;
-            return (
-              <button
-                key={b.label}
-                type="button"
-                aria-pressed={unlocked && brushRadius === b.radius}
-                className={`brush-pill ${unlocked && brushRadius === b.radius ? 'active' : ''} ${
-                  !unlocked ? 'locked' : ''
-                }`}
-                onClick={() => {
-                  if (unlocked) {
-                    onSelectBrushRadius(b.radius);
-                  } else {
-                    onOpenShop();
+        <div className="brush-group" role="group" aria-label="Brush size">
+          <span className="brush-label">Brush</span>
+          <div className="brush-pills">
+            {BRUSH_TIERS.map((b) => {
+              const unlocked = b.level <= brushLevel;
+              return (
+                <button
+                  key={b.label}
+                  type="button"
+                  aria-pressed={unlocked && brushRadius === b.radius}
+                  className={`brush-pill ${unlocked && brushRadius === b.radius ? 'active' : ''} ${
+                    !unlocked ? 'locked' : ''
+                  }`}
+                  onClick={() => {
+                    if (unlocked) {
+                      onSelectBrushRadius(b.radius);
+                    } else {
+                      onOpenShop();
+                    }
+                  }}
+                  title={
+                    unlocked
+                      ? `${b.name}: ${b.tagline}`
+                      : `Unlock ${b.name} brush in the Shop`
                   }
-                }}
-                title={
-                  unlocked
-                    ? `${b.name}: ${b.tagline}`
-                    : `Unlock ${b.name} brush in the Shop`
-                }
-              >
-                {unlocked ? b.label : <Lock size={10} />}
-              </button>
-            );
-          })}
+                >
+                  {unlocked ? b.label : <Lock size={10} />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
