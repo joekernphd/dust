@@ -479,6 +479,13 @@ button {
   color: var(--text);
 }
 
+.brush-pill.locked {
+  opacity: 0.45;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* --- SIDE PANEL --- */
 .side-panel {
   display: flex;

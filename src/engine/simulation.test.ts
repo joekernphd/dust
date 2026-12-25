@@ -128,4 +128,11 @@ describe('DustSimulation physics & reactions', () => {
     );
     expect(sim.getSummary().totalParticles).toBe(0);
   });
+
+  it('spawns exactly 1 pixel when painting with starter brush radius 0', () => {
+    const sim = new DustSimulation(16, 16);
+    const painted = sim.paintDisc(8, 8, 0, MaterialId.DUST, 0);
+    expect(painted.placed).toBe(1);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+  });
 });

@@ -16,7 +16,7 @@ import {
   MaterialId,
 } from './engine/materials';
 import { DustSimulation, WorkspaceSummary } from './engine/simulation';
-import { MATERIAL_UNLOCKS, WORKSPACE_TIERS } from './engine/upgrades';
+import { BRUSH_TIERS, MATERIAL_UNLOCKS, WORKSPACE_TIERS } from './engine/upgrades';
 import {
   clearSavedGame,
   decodeGrid,
@@ -57,6 +57,7 @@ function createInitialState() {
       lifetimeEarned: saved.lifetimeEarned,
       totalSoldParticles: saved.totalSoldParticles,
       workspaceLevel: saved.workspaceLevel,
+      brushLevel: saved.brushLevel,
       unlockedMaterials: new Set<MaterialId>(saved.unlockedMaterials),
       discoveredMaterials: new Set<MaterialId>(saved.discoveredMaterials),
     };
@@ -69,6 +70,7 @@ function createInitialState() {
     lifetimeEarned: 0,
     totalSoldParticles: 0,
     workspaceLevel: 0,
+    brushLevel: 0,
     unlockedMaterials: new Set<MaterialId>([MaterialId.DUST]),
     discoveredMaterials: new Set<MaterialId>([MaterialId.DUST]),
   };
@@ -94,6 +96,9 @@ export const App: React.FC = () => {
   const [workspaceLevel, setWorkspaceLevel] = useState<number>(
     initialRef.current.workspaceLevel
   );
+  const [brushLevel, setBrushLevel] = useState<number>(
+    initialRef.current.brushLevel
+  );
   const [unlockedMaterials, setUnlockedMaterials] = useState<Set<MaterialId>>(
     initialRef.current.unlockedMaterials
   );
@@ -102,7 +107,9 @@ export const App: React.FC = () => {
   );
 
   const [selectedTool, setSelectedTool] = useState<BrushTool>(MaterialId.DUST);
-  const [brushRadius, setBrushRadius] = useState<number>(2);
+  const [brushRadius, setBrushRadius] = useState<number>(
+    () => BRUSH_TIERS[initialRef.current!.brushLevel]?.radius ?? 0
+  );
   const [paused, setPaused] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SideTab>('shop');
   const [summary, setSummary] = useState<WorkspaceSummary>(() =>
@@ -124,6 +131,7 @@ export const App: React.FC = () => {
 
   const currentTier = WORKSPACE_TIERS[workspaceLevel];
   const nextTier = WORKSPACE_TIERS[workspaceLevel + 1] ?? null;
+  const nextBrush = BRUSH_TIERS[brushLevel + 1] ?? null;
 
   const persistNow = useCallback(
     (overrides?: {
@@ -131,6 +139,7 @@ export const App: React.FC = () => {
       lifetimeEarned?: number;
       totalSoldParticles?: number;
       workspaceLevel?: number;
+      brushLevel?: number;
       unlockedMaterials?: Set<MaterialId>;
       discoveredMaterials?: Set<MaterialId>;
     }) => {
@@ -141,6 +150,7 @@ export const App: React.FC = () => {
         lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarned,
         totalSoldParticles: overrides?.totalSoldParticles ?? totalSoldParticles,
         workspaceLevel: overrides?.workspaceLevel ?? workspaceLevel,
+        brushLevel: overrides?.brushLevel ?? brushLevel,
         unlockedMaterials: Array.from(overrides?.unlockedMaterials ?? unlockedMaterials),
         discoveredMaterials: Array.from(
           overrides?.discoveredMaterials ?? discoveredMaterials
@@ -150,7 +160,14 @@ export const App: React.FC = () => {
         gridBase64: encodeGrid(sim.cells),
       });
     },
-    [lifetimeEarned, totalSoldParticles, workspaceLevel, unlockedMaterials, discoveredMaterials]
+    [
+      lifetimeEarned,
+      totalSoldParticles,
+      workspaceLevel,
+      brushLevel,
+      unlockedMaterials,
+      discoveredMaterials,
+    ]
   );
 
   // Periodic autosave + save on page hide
@@ -250,6 +267,24 @@ export const App: React.FC = () => {
     persistNow({ money: nextMoney, workspaceLevel: nextLevel });
   }, [nextTier, workspaceLevel, showToast, persistNow]);
 
+  const handleBuyBrushUpgrade = useCallback(() => {
+    if (!nextBrush || moneyRef.current < nextBrush.cost) return;
+
+    const nextMoney = moneyRef.current - nextBrush.cost;
+    moneyRef.current = nextMoney;
+    const nextLevel = brushLevel + 1;
+
+    setMoney(nextMoney);
+    setBrushLevel(nextLevel);
+    setBrushRadius(nextBrush.radius);
+
+    showToast(
+      `Upgraded brush to ${nextBrush.name} (${nextBrush.label})!`,
+      '#38bdf8'
+    );
+    persistNow({ money: nextMoney, brushLevel: nextLevel });
+  }, [nextBrush, brushLevel, showToast, persistNow]);
+
   const handleUnlockMaterial = useCallback(
     (matId: MaterialId) => {
       const def = MATERIAL_UNLOCKS.find((u) => u.materialId === matId);
@@ -292,6 +327,8 @@ export const App: React.FC = () => {
     setLifetimeEarned(0);
     setTotalSoldParticles(0);
     setWorkspaceLevel(0);
+    setBrushLevel(0);
+    setBrushRadius(BRUSH_TIERS[0].radius);
     setUnlockedMaterials(new Set([MaterialId.DUST]));
     setDiscoveredMaterials(new Set([MaterialId.DUST]));
     setSelectedTool(MaterialId.DUST);
@@ -325,6 +362,7 @@ export const App: React.FC = () => {
 
   const canBuySomething =
     (nextTier !== null && money >= nextTier.cost) ||
+    (nextBrush !== null && money >= nextBrush.cost) ||
     MATERIAL_UNLOCKS.some(
       (u) => !unlockedMaterials.has(u.materialId) && money >= u.unlockCost
     );
@@ -436,6 +474,7 @@ export const App: React.FC = () => {
               unlockedMaterials={unlockedMaterials}
               selectedTool={selectedTool}
               onSelectTool={setSelectedTool}
+              brushLevel={brushLevel}
               brushRadius={brushRadius}
               onSelectBrushRadius={setBrushRadius}
               money={money}
@@ -484,8 +523,10 @@ export const App: React.FC = () => {
               <ShopPanel
                 money={money}
                 workspaceLevel={workspaceLevel}
+                brushLevel={brushLevel}
                 unlockedMaterials={unlockedMaterials}
                 onBuyWorkspaceUpgrade={handleBuyWorkspaceUpgrade}
+                onBuyBrushUpgrade={handleBuyBrushUpgrade}
                 onUnlockMaterial={handleUnlockMaterial}
               />
             )}

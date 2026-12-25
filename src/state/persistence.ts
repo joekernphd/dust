@@ -1,5 +1,5 @@
 import { MaterialId } from '../engine/materials';
-import { WORKSPACE_TIERS } from '../engine/upgrades';
+import { BRUSH_TIERS, WORKSPACE_TIERS } from '../engine/upgrades';
 
 const STORAGE_KEY = 'dust_game_save_v1';
 
@@ -9,6 +9,7 @@ export interface SavedGameState {
   lifetimeEarned: number;
   totalSoldParticles: number;
   workspaceLevel: number;
+  brushLevel: number;
   unlockedMaterials: MaterialId[];
   discoveredMaterials: MaterialId[];
   gridWidth: number;
@@ -62,6 +63,10 @@ export function loadGame(): SavedGameState | null {
       0,
       Math.min(WORKSPACE_TIERS.length - 1, Number(parsed.workspaceLevel) || 0)
     );
+    const brushLevel = Math.max(
+      0,
+      Math.min(BRUSH_TIERS.length - 1, Number(parsed.brushLevel) || 0)
+    );
     const expectedSize = WORKSPACE_TIERS[workspaceLevel].size;
 
     return {
@@ -70,6 +75,7 @@ export function loadGame(): SavedGameState | null {
       lifetimeEarned: Math.max(0, Number(parsed.lifetimeEarned) || 0),
       totalSoldParticles: Math.max(0, Number(parsed.totalSoldParticles) || 0),
       workspaceLevel,
+      brushLevel,
       unlockedMaterials: Array.isArray(parsed.unlockedMaterials)
         ? (Array.from(new Set([MaterialId.DUST, ...parsed.unlockedMaterials])) as MaterialId[])
         : [MaterialId.DUST],

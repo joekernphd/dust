@@ -1,6 +1,7 @@
 import React from 'react';
 import { Eraser, Lock } from 'lucide-react';
 import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from '../engine/materials';
+import { BRUSH_TIERS } from '../engine/upgrades';
 import { formatMoney } from '../utils/format';
 import { BrushTool } from './SandboxCanvas';
 
@@ -8,23 +9,18 @@ interface MaterialPaletteProps {
   unlockedMaterials: Set<MaterialId>;
   selectedTool: BrushTool;
   onSelectTool: (tool: BrushTool) => void;
+  brushLevel: number;
   brushRadius: number;
   onSelectBrushRadius: (r: number) => void;
   money: number;
   onOpenShop: () => void;
 }
 
-const BRUSH_SIZES = [
-  { label: 'S', radius: 1 },
-  { label: 'M', radius: 2 },
-  { label: 'L', radius: 4 },
-  { label: 'XL', radius: 7 },
-];
-
 export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   unlockedMaterials,
   selectedTool,
   onSelectTool,
+  brushLevel,
   brushRadius,
   onSelectBrushRadius,
   money,
@@ -99,16 +95,32 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
       <div className="brush-group" role="group" aria-label="Brush size">
         <span className="brush-label">Brush</span>
         <div className="brush-pills">
-          {BRUSH_SIZES.map((b) => (
-            <button
-              key={b.label}
-              type="button"
-              className={`brush-pill ${brushRadius === b.radius ? 'active' : ''}`}
-              onClick={() => onSelectBrushRadius(b.radius)}
-            >
-              {b.label}
-            </button>
-          ))}
+          {BRUSH_TIERS.map((b) => {
+            const unlocked = b.level <= brushLevel;
+            return (
+              <button
+                key={b.label}
+                type="button"
+                className={`brush-pill ${brushRadius === b.radius ? 'active' : ''} ${
+                  !unlocked ? 'locked' : ''
+                }`}
+                onClick={() => {
+                  if (unlocked) {
+                    onSelectBrushRadius(b.radius);
+                  } else {
+                    onOpenShop();
+                  }
+                }}
+                title={
+                  unlocked
+                    ? `${b.name}: ${b.tagline}`
+                    : `Unlock ${b.name} brush in the Shop`
+                }
+              >
+                {unlocked ? b.label : <Lock size={10} />}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

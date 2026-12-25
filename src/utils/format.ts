@@ -10,7 +10,10 @@ export function formatMoney(amount: number): string {
   if (abs >= 100_000) {
     return `${sign}$${(abs / 1_000).toFixed(1)}K`;
   }
-  return `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
+  const formatted = Number.isInteger(abs)
+    ? abs.toLocaleString('en-US')
+    : abs.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  return `${sign}$${formatted}`;
 }
 
 export function formatCount(count: number): string {

@@ -1,26 +1,32 @@
 import React from 'react';
-import { Check, Expand, Lock, Sparkles } from 'lucide-react';
+import { Check, Expand, Lock, Paintbrush, Sparkles } from 'lucide-react';
 import { MATERIALS, MaterialId } from '../engine/materials';
-import { MATERIAL_UNLOCKS, WORKSPACE_TIERS } from '../engine/upgrades';
+import { BRUSH_TIERS, MATERIAL_UNLOCKS, WORKSPACE_TIERS } from '../engine/upgrades';
 import { formatMoney } from '../utils/format';
 
 interface ShopPanelProps {
   money: number;
   workspaceLevel: number;
+  brushLevel: number;
   unlockedMaterials: Set<MaterialId>;
   onBuyWorkspaceUpgrade: () => void;
+  onBuyBrushUpgrade: () => void;
   onUnlockMaterial: (id: MaterialId) => void;
 }
 
 export const ShopPanel: React.FC<ShopPanelProps> = ({
   money,
   workspaceLevel,
+  brushLevel,
   unlockedMaterials,
   onBuyWorkspaceUpgrade,
+  onBuyBrushUpgrade,
   onUnlockMaterial,
 }) => {
   const currentTier = WORKSPACE_TIERS[workspaceLevel];
   const nextTier = WORKSPACE_TIERS[workspaceLevel + 1] ?? null;
+  const currentBrush = BRUSH_TIERS[brushLevel];
+  const nextBrush = BRUSH_TIERS[brushLevel + 1] ?? null;
 
   return (
     <div className="panel-scroll">
@@ -70,6 +76,52 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         ) : (
           <div className="maxed-note">
             <Check size={14} /> Maximum workspace size unlocked!
+          </div>
+        )}
+      </section>
+
+      <section className="panel-section">
+        <div className="section-heading">
+          <Paintbrush size={15} />
+          <span>Brush Size</span>
+        </div>
+
+        <div className="upgrade-card current-tier">
+          <div className="upgrade-header">
+            <div>
+              <div className="upgrade-title">
+                {currentBrush.name}{' '}
+                <span className="tier-pill">{currentBrush.label}</span>
+              </div>
+              <div className="upgrade-desc">{currentBrush.tagline}</div>
+            </div>
+            <span className="owned-badge">Lv {brushLevel + 1}</span>
+          </div>
+        </div>
+
+        {nextBrush ? (
+          <div className="upgrade-card">
+            <div className="upgrade-header">
+              <div>
+                <div className="upgrade-title">
+                  {nextBrush.name}{' '}
+                  <span className="tier-pill accent">{nextBrush.label}</span>
+                </div>
+                <div className="upgrade-desc">{nextBrush.tagline}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="buy-btn"
+              disabled={money < nextBrush.cost}
+              onClick={onBuyBrushUpgrade}
+            >
+              Upgrade Brush — {formatMoney(nextBrush.cost)}
+            </button>
+          </div>
+        ) : (
+          <div className="maxed-note">
+            <Check size={14} /> Maximum brush size unlocked!
           </div>
         )}
       </section>
