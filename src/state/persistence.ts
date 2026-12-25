@@ -12,6 +12,7 @@ export interface SavedGameState {
   brushLevel: number;
   unlockedMaterials: MaterialId[];
   discoveredMaterials: MaterialId[];
+  pinnedRecipes: string[];
   gridWidth: number;
   gridHeight: number;
   gridBase64: string;
@@ -82,6 +83,9 @@ export function loadGame(): SavedGameState | null {
       discoveredMaterials: Array.isArray(parsed.discoveredMaterials)
         ? (Array.from(new Set([MaterialId.DUST, ...parsed.discoveredMaterials])) as MaterialId[])
         : [MaterialId.DUST],
+      pinnedRecipes: Array.isArray(parsed.pinnedRecipes)
+        ? Array.from(new Set(parsed.pinnedRecipes.filter((id): id is string => typeof id === 'string')))
+        : [],
       gridWidth: Number(parsed.gridWidth) || expectedSize,
       gridHeight: Number(parsed.gridHeight) || expectedSize,
       gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',

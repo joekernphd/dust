@@ -8,9 +8,11 @@ interface ShopPanelProps {
   money: number;
   workspaceLevel: number;
   brushLevel: number;
+  brushRadius: number;
   unlockedMaterials: Set<MaterialId>;
   onBuyWorkspaceUpgrade: () => void;
   onBuyBrushUpgrade: () => void;
+  onSelectBrushRadius: (r: number) => void;
   onUnlockMaterial: (id: MaterialId) => void;
 }
 
@@ -18,14 +20,18 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   money,
   workspaceLevel,
   brushLevel,
+  brushRadius,
   unlockedMaterials,
   onBuyWorkspaceUpgrade,
   onBuyBrushUpgrade,
+  onSelectBrushRadius,
   onUnlockMaterial,
 }) => {
   const currentTier = WORKSPACE_TIERS[workspaceLevel];
   const nextTier = WORKSPACE_TIERS[workspaceLevel + 1] ?? null;
-  const currentBrush = BRUSH_TIERS[brushLevel];
+  const selectedBrush =
+    BRUSH_TIERS.find((b) => b.radius === brushRadius) ?? BRUSH_TIERS[brushLevel];
+  const purchasedBrushes = BRUSH_TIERS.filter((b) => b.level <= brushLevel);
   const nextBrush = BRUSH_TIERS[brushLevel + 1] ?? null;
 
   return (
@@ -90,13 +96,29 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           <div className="upgrade-header">
             <div>
               <div className="upgrade-title">
-                {currentBrush.name}{' '}
-                <span className="tier-pill">{currentBrush.label}</span>
+                {selectedBrush.name}{' '}
+                <span className="tier-pill">{selectedBrush.label}</span>
               </div>
-              <div className="upgrade-desc">{currentBrush.tagline}</div>
+              <div className="upgrade-desc">{selectedBrush.tagline}</div>
             </div>
             <span className="owned-badge">Lv {brushLevel + 1}</span>
           </div>
+          {purchasedBrushes.length > 1 && (
+            <div className="shop-brush-selector" role="group" aria-label="Select purchased brush">
+              {purchasedBrushes.map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  aria-pressed={brushRadius === b.radius}
+                  className={`brush-pill ${brushRadius === b.radius ? 'active' : ''}`}
+                  onClick={() => onSelectBrushRadius(b.radius)}
+                  title={`${b.name}: ${b.tagline}`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {nextBrush ? (

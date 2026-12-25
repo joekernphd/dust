@@ -26,6 +26,7 @@
 | :--- | ---: | ---: | :--- |
 | **Dust** | Free | Free / `$1` | Powder |
 | **Water** | `$3,500` | `$30` | Liquid |
+| **Ice** | `$8,000` | `$30` | Solid (divider) |
 | **Magma** | `$18,000` | `$70` | Viscous liquid |
 | **Salt** | `$55,000` | `$120` | Heavy powder |
 | **Carbon** | `$200,000` | `$250` | Powder |
@@ -35,8 +36,10 @@
 | :---: | :--- | :--- | ---: |
 | 1 | `Dust + Water → Clay` | Keystone (`×1.5`) | `$46.5` |
 | 2 | `Dust + Magma → Slag` | Intermediate (sum) | `$71` |
+| 2 | `Ice + Magma → Water (+ Magma)` | Cascade (preserves value) | `$30` (+ `$70`) |
 | 2 | `Water + Magma → Steam` | Intermediate (sum, rising gas) | `$100` |
 | 2 | `Slag + Water → Obsidian` | Keystone (`×2.0`) | `$202` |
+| 3 | `Ice + Salt → Water (+ Salt)` | Cascade (preserves value) | `$30` (+ `$120`) |
 | 3 | `Salt + Water → Brine` | Intermediate (sum) | `$150` |
 | 3 | `Brine + Magma → Quartz` | Keystone (`×2.5`) | `$550` |
 | 3 | `Steam + Salt → Ion Mist` | Intermediate (sum, rising gas) | `$220` |
@@ -99,6 +102,17 @@ npm.cmd run build
 
 > On Windows PowerShell, `npm.cmd` avoids script execution policy restrictions on `npm.ps1`.
 
+### Playing on iPhone & Android (GitHub Pages Offline PWA)
+
+The app is configured with `vite-plugin-pwa` (service worker caching) and a relative `base: './'` build so it works **100% offline** with no PC server running once opened on your phone.
+
+1. Push this repo to GitHub on branch `main`.
+2. In your GitHub repo, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+3. The workflow in `.github/workflows/deploy.yml` runs tests, builds `dist/`, and publishes automatically to `https://<username>.github.io/<repo>/`.
+4. Open that URL once on your phone:
+   - **iPhone (Safari):** Tap **Share → Add to Home Screen**.
+   - **Android (Chrome):** Tap **Menu → Add to Home Screen** (or **Install app**).
+
 ### Playing on Android
 
 #### Option A: Standalone Android APK (Capacitor — 100% Offline)
@@ -135,5 +149,5 @@ The APK is written to:
 ### Controls
 - **Click / Touch & Drag:** Pour selected material (hold to pour continuously)
 - **Erase Tool (`E`):** Removes particles and refunds their exact sell value
-- **`1`–`5`:** Select unlocked base materials
+- **`1`–`6`:** Select unlocked base materials
 - **`Space`:** Pause / resume simulation (staging mode)

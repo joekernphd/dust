@@ -6,6 +6,7 @@ export const MaterialId = {
   MAGMA: 3,
   SALT: 4,
   CARBON: 5,
+  ICE: 17,
   // Intermediate materials (sell = sum of input costs)
   SLAG: 6,
   STEAM: 7,
@@ -23,7 +24,7 @@ export const MaterialId = {
 
 export type MaterialId = (typeof MaterialId)[keyof typeof MaterialId];
 
-export const MATERIAL_COUNT = 17;
+export const MATERIAL_COUNT = 18;
 
 export type MaterialCategory = 'base' | 'intermediate' | 'keystone';
 export type PhysicsBehavior = 'empty' | 'powder' | 'liquid' | 'gas' | 'solid';
@@ -157,6 +158,23 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     colorJitter: 14,
     hex: '#485060',
     description: 'Refined dark powder used in grand multi-stage synthesis.',
+  },
+  [MaterialId.ICE]: {
+    id: MaterialId.ICE,
+    name: 'Ice',
+    category: 'base',
+    behavior: 'solid',
+    buyCost: 30,
+    costSum: 30,
+    multiplier: 1,
+    sellValue: 30,
+    density: 100,
+    dispersion: 0,
+    color: [168, 224, 255],
+    colorJitter: 12,
+    shimmer: true,
+    hex: '#a8e0ff',
+    description: 'Solid divider that holds back reactions. Salt melts it into Water.',
   },
 
   // --- INTERMEDIATE MATERIALS (sell = exact sum of ingredient cost sums) ---
@@ -353,6 +371,7 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
 export const BASE_MATERIAL_IDS: MaterialId[] = [
   MaterialId.DUST,
   MaterialId.WATER,
+  MaterialId.ICE,
   MaterialId.MAGMA,
   MaterialId.SALT,
   MaterialId.CARBON,

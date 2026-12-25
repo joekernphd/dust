@@ -396,6 +396,16 @@ export class DustSimulation {
       if (!rule) continue;
 
       if (Math.random() < rule.chance) {
+        if (rule.transformOnly) {
+          const { from, to } = rule.transformOnly;
+          const targetIdx = mat === from ? idx : nIdx;
+          this.setCell(targetIdx, to);
+          this.flash[targetIdx] = 255;
+          this.updated[idx] = stamp;
+          this.updated[nIdx] = stamp;
+          return to;
+        }
+
         this.setCell(idx, rule.product);
         this.setCell(nIdx, MaterialId.EMPTY);
         this.flash[idx] = 255;

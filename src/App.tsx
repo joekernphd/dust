@@ -4,10 +4,12 @@ import {
   FlaskConical,
   Layers,
   Pause,
+  Pin,
   Play,
   RotateCcw,
   ShoppingBag,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   ALL_NON_EMPTY_MATERIALS,
@@ -16,6 +18,7 @@ import {
   MaterialCategory,
   MaterialId,
 } from './engine/materials';
+import { REACTIONS } from './engine/reactions';
 import {
   ALL_ERASER_FILTER,
   DustSimulation,
@@ -66,6 +69,7 @@ function createInitialState() {
       brushLevel: saved.brushLevel,
       unlockedMaterials: new Set<MaterialId>(saved.unlockedMaterials),
       discoveredMaterials: new Set<MaterialId>(saved.discoveredMaterials),
+      pinnedRecipes: new Set<string>(saved.pinnedRecipes),
     };
   }
 
@@ -79,6 +83,7 @@ function createInitialState() {
     brushLevel: 0,
     unlockedMaterials: new Set<MaterialId>([MaterialId.DUST]),
     discoveredMaterials: new Set<MaterialId>([MaterialId.DUST]),
+    pinnedRecipes: new Set<string>(),
   };
 }
 
@@ -110,6 +115,9 @@ export const App: React.FC = () => {
   );
   const [discoveredMaterials, setDiscoveredMaterials] = useState<Set<MaterialId>>(
     initialRef.current.discoveredMaterials
+  );
+  const [pinnedRecipes, setPinnedRecipes] = useState<Set<string>>(
+    initialRef.current.pinnedRecipes
   );
 
   const [selectedTool, setSelectedTool] = useState<BrushTool>(MaterialId.DUST);
@@ -151,6 +159,7 @@ export const App: React.FC = () => {
       brushLevel?: number;
       unlockedMaterials?: Set<MaterialId>;
       discoveredMaterials?: Set<MaterialId>;
+      pinnedRecipes?: Set<string>;
     }) => {
       const sim = simRef.current;
       saveGame({
@@ -164,6 +173,7 @@ export const App: React.FC = () => {
         discoveredMaterials: Array.from(
           overrides?.discoveredMaterials ?? discoveredMaterials
         ),
+        pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
         gridWidth: sim.width,
         gridHeight: sim.height,
         gridBase64: encodeGrid(sim.cells),
@@ -176,6 +186,7 @@ export const App: React.FC = () => {
       brushLevel,
       unlockedMaterials,
       discoveredMaterials,
+      pinnedRecipes,
     ]
   );
 
@@ -283,6 +294,22 @@ export const App: React.FC = () => {
     }));
   }, []);
 
+  const handleTogglePinRecipe = useCallback(
+    (recipeId: string) => {
+      setPinnedRecipes((prev) => {
+        const next = new Set(prev);
+        if (next.has(recipeId)) {
+          next.delete(recipeId);
+        } else {
+          next.add(recipeId);
+        }
+        persistNow({ pinnedRecipes: next });
+        return next;
+      });
+    },
+    [persistNow]
+  );
+
   const handleBuyBrushUpgrade = useCallback(() => {
     if (!nextBrush || moneyRef.current < nextBrush.cost) return;
 
@@ -347,6 +374,7 @@ export const App: React.FC = () => {
     setBrushRadius(BRUSH_TIERS[0].radius);
     setUnlockedMaterials(new Set([MaterialId.DUST]));
     setDiscoveredMaterials(new Set([MaterialId.DUST]));
+    setPinnedRecipes(new Set());
     setSelectedTool(MaterialId.DUST);
     setPaused(false);
     setSummary(simRef.current.getSummary());
@@ -364,7 +392,7 @@ export const App: React.FC = () => {
         setPaused((p) => !p);
       } else if (e.key === 'e' || e.key === 'E') {
         setSelectedTool('eraser');
-      } else if (e.key >= '1' && e.key <= '5') {
+      } else if (e.key >= '1' && e.key <= '6') {
         const idx = Number(e.key) - 1;
         const matId = BASE_MATERIAL_IDS[idx];
         if (matId && unlockedMaterials.has(matId)) {
@@ -388,6 +416,10 @@ export const App: React.FC = () => {
     eraserFilter.intermediate && 'Intermediate',
     eraserFilter.keystone && 'Keystone',
   ].filter(Boolean) as string[];
+
+  const pinnedReactionList = REACTIONS.filter(
+    (r) => pinnedRecipes.has(r.id) && discoveredMaterials.has(r.product)
+  );
 
   const fillPct =
     summary.capacity > 0 ? Math.round((summary.totalParticles / summary.capacity) * 100) : 0;
@@ -475,6 +507,50 @@ export const App: React.FC = () => {
           />
 
           <div className="stage-footer">
+            {pinnedReactionList.length > 0 && (
+              <div className="pinned-strip" aria-label="Pinned recipes">
+                <span className="pinned-strip-label">
+                  <Pin size={12} /> Pinned
+                </span>
+                <div className="pinned-strip-items">
+                  {pinnedReactionList.map((rule) => {
+                    const matA = MATERIALS[rule.a];
+                    const matB = MATERIALS[rule.b];
+                    const prod = MATERIALS[rule.product];
+                    return (
+                      <div key={rule.id} className="pinned-pill">
+                        <span
+                          className="swatch-dot"
+                          style={{ backgroundColor: matA.hex }}
+                        />
+                        <span>{matA.name}</span>
+                        <span className="op">+</span>
+                        <span
+                          className="swatch-dot"
+                          style={{ backgroundColor: matB.hex }}
+                        />
+                        <span>{matB.name}</span>
+                        <span className="op">→</span>
+                        <span
+                          className="swatch-dot"
+                          style={{ backgroundColor: prod.hex }}
+                        />
+                        <strong>{prod.name}</strong>
+                        <button
+                          type="button"
+                          className="pinned-remove-btn"
+                          aria-label={`Unpin ${prod.name} recipe`}
+                          onClick={() => handleTogglePinRecipe(rule.id)}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="stage-status-line">
               <span>
                 Space: <strong>{fillPct}%</strong> ({summary.totalParticles.toLocaleString()}/
@@ -551,14 +627,20 @@ export const App: React.FC = () => {
                 money={money}
                 workspaceLevel={workspaceLevel}
                 brushLevel={brushLevel}
+                brushRadius={brushRadius}
                 unlockedMaterials={unlockedMaterials}
                 onBuyWorkspaceUpgrade={handleBuyWorkspaceUpgrade}
                 onBuyBrushUpgrade={handleBuyBrushUpgrade}
+                onSelectBrushRadius={setBrushRadius}
                 onUnlockMaterial={handleUnlockMaterial}
               />
             )}
             {activeTab === 'recipes' && (
-              <RecipeCodex discoveredMaterials={discoveredMaterials} />
+              <RecipeCodex
+                discoveredMaterials={discoveredMaterials}
+                pinnedRecipes={pinnedRecipes}
+                onTogglePinRecipe={handleTogglePinRecipe}
+              />
             )}
             {activeTab === 'contents' && (
               <WorkspaceContents

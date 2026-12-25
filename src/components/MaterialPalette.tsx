@@ -112,7 +112,8 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               <button
                 key={b.label}
                 type="button"
-                className={`brush-pill ${brushRadius === b.radius ? 'active' : ''} ${
+                aria-pressed={unlocked && brushRadius === b.radius}
+                className={`brush-pill ${unlocked && brushRadius === b.radius ? 'active' : ''} ${
                   !unlocked ? 'locked' : ''
                 }`}
                 onClick={() => {

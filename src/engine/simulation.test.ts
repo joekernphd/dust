@@ -23,6 +23,13 @@ describe('dust economy rules (README compliance)', () => {
       const b = MATERIALS[rule.b];
       const product = MATERIALS[rule.product];
 
+      if (rule.transformOnly) {
+        const fromMat = MATERIALS[rule.transformOnly.from];
+        const toMat = MATERIALS[rule.transformOnly.to];
+        expect(toMat.sellValue).toBeGreaterThanOrEqual(fromMat.sellValue);
+        continue;
+      }
+
       const expectedCostSum = a.costSum + b.costSum;
       expect(product.costSum).toBe(expectedCostSum);
 
@@ -165,5 +172,70 @@ describe('DustSimulation physics & reactions', () => {
       MATERIALS[MaterialId.DUST].sellValue + MATERIALS[MaterialId.CLAY].sellValue
     );
     expect(sim.getSummary().totalParticles).toBe(0);
+  });
+
+  it('keeps Ice stationary as a solid divider and lets Salt melt it into Water without losing value', () => {
+    const sim = new DustSimulation(12, 12);
+    // Horizontal Ice divider in the middle
+    sim.setCell(sim.index(4, 6), MaterialId.ICE);
+    sim.setCell(sim.index(5, 6), MaterialId.ICE);
+    sim.setCell(sim.index(6, 6), MaterialId.ICE);
+    sim.setCell(sim.index(5, 5), MaterialId.DUST);
+
+    for (let i = 0; i < 20; i++) {
+      sim.step();
+    }
+
+    // Ice stays put and blocks Dust from falling through
+    expect(sim.cells[sim.index(5, 6)]).toBe(MaterialId.ICE);
+    expect(sim.cells[sim.index(5, 5)]).toBe(MaterialId.DUST);
+
+    // Place Salt on an Ice shelf and check slow melting into Water
+    const meltSim = new DustSimulation(12, 12);
+    meltSim.setCell(meltSim.index(4, 6), MaterialId.ICE);
+    meltSim.setCell(meltSim.index(5, 6), MaterialId.ICE);
+    meltSim.setCell(meltSim.index(6, 6), MaterialId.ICE);
+    meltSim.setCell(meltSim.index(5, 5), MaterialId.SALT);
+    const valueBefore = meltSim.getSummary().totalValue;
+
+    let melted = false;
+    for (let i = 0; i < 600; i++) {
+      meltSim.step();
+      if (meltSim.getCount(MaterialId.ICE) < 3) {
+        melted = true;
+        break;
+      }
+    }
+
+    expect(melted).toBe(true);
+    expect(
+      meltSim.getCount(MaterialId.WATER) + meltSim.getCount(MaterialId.BRINE)
+    ).toBeGreaterThanOrEqual(1);
+    expect(meltSim.getSummary().totalValue).toBeGreaterThanOrEqual(valueBefore);
+
+    // Magma also melts Ice faster than Salt without losing value (and can cascade into Steam)
+    const magmaMeltSim = new DustSimulation(12, 12);
+    magmaMeltSim.setCell(magmaMeltSim.index(4, 6), MaterialId.ICE);
+    magmaMeltSim.setCell(magmaMeltSim.index(5, 6), MaterialId.ICE);
+    magmaMeltSim.setCell(magmaMeltSim.index(6, 6), MaterialId.ICE);
+    magmaMeltSim.setCell(magmaMeltSim.index(4, 5), MaterialId.ICE);
+    magmaMeltSim.setCell(magmaMeltSim.index(6, 5), MaterialId.ICE);
+    magmaMeltSim.setCell(magmaMeltSim.index(5, 5), MaterialId.MAGMA);
+    const magmaValueBefore = magmaMeltSim.getSummary().totalValue;
+
+    let magmaMelted = false;
+    for (let i = 0; i < 160; i++) {
+      magmaMeltSim.step();
+      if (magmaMeltSim.getCount(MaterialId.ICE) < 5) {
+        magmaMelted = true;
+        break;
+      }
+    }
+
+    expect(magmaMelted).toBe(true);
+    expect(
+      magmaMeltSim.getCount(MaterialId.WATER) + magmaMeltSim.getCount(MaterialId.STEAM)
+    ).toBeGreaterThanOrEqual(1);
+    expect(magmaMeltSim.getSummary().totalValue).toBeGreaterThanOrEqual(magmaValueBefore);
   });
 });

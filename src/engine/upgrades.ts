@@ -118,6 +118,11 @@ export const MATERIAL_UNLOCKS: MaterialUnlockDef[] = [
     tagline: 'Unlocks flowing Water & Clay reactions (1.5×)',
   },
   {
+    materialId: MaterialId.ICE,
+    unlockCost: 8_000,
+    tagline: 'Solid divider walls. Salt melts Ice into Water to trigger cascades',
+  },
+  {
     materialId: MaterialId.MAGMA,
     unlockCost: 18_000,
     tagline: 'Unlocks thermal synthesis: Slag, Steam & Obsidian (2×)',
