@@ -161,6 +161,13 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           {MATERIAL_UNLOCKS.map((u) => {
             const mat = MATERIALS[u.materialId];
             const isUnlocked = unlockedMaterials.has(u.materialId);
+            const missingReq =
+              u.requiresMaterial !== undefined &&
+              !unlockedMaterials.has(u.requiresMaterial);
+            const reqName =
+              u.requiresMaterial !== undefined
+                ? MATERIALS[u.requiresMaterial].name
+                : null;
             const canAfford = money >= u.unlockCost;
 
             return (
@@ -195,10 +202,13 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                   <button
                     type="button"
                     className="buy-btn"
-                    disabled={!canAfford}
+                    disabled={missingReq || !canAfford}
                     onClick={() => onUnlockMaterial(u.materialId)}
                   >
-                    <Lock size={13} /> Unlock {mat.name} — {formatMoney(u.unlockCost)}
+                    <Lock size={13} />{' '}
+                    {missingReq
+                      ? `Requires ${reqName} — ${formatMoney(u.unlockCost)}`
+                      : `Unlock ${mat.name} — ${formatMoney(u.unlockCost)}`}
                   </button>
                 )}
               </div>

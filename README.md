@@ -26,7 +26,7 @@
 | :--- | ---: | ---: | :--- |
 | **Dust** | Free | Free / `$1` | Powder |
 | **Water** | `$3,500` | `$30` | Liquid |
-| **Ice** | `$8,000` | `$30` | Solid (divider) |
+| **Ice** | `$1M` *(requires Salt)* | `$30` | Solid (divider) |
 | **Magma** | `$180,000` | `$700` | Viscous liquid |
 | **Salt** | `$5.5M` | `$12,000` | Heavy powder |
 | **Carbon** | `$200M` | `$250,000` | Powder |

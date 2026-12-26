@@ -1,4 +1,5 @@
 import { MaterialId } from '../engine/materials';
+import { REACTIONS } from '../engine/reactions';
 import { BRUSH_TIERS, WORKSPACE_TIERS } from '../engine/upgrades';
 
 const STORAGE_KEY = 'dust_game_save_v1';
@@ -12,6 +13,7 @@ export interface SavedGameState {
   brushLevel: number;
   unlockedMaterials: MaterialId[];
   discoveredMaterials: MaterialId[];
+  discoveredRecipes: string[];
   pinnedRecipes: string[];
   gridWidth: number;
   gridHeight: number;
@@ -70,6 +72,19 @@ export function loadGame(): SavedGameState | null {
     );
     const expectedSize = WORKSPACE_TIERS[workspaceLevel].size;
 
+    const discoveredMaterials = Array.isArray(parsed.discoveredMaterials)
+      ? (Array.from(new Set([MaterialId.DUST, ...parsed.discoveredMaterials])) as MaterialId[])
+      : [MaterialId.DUST];
+    const discoveredRecipes = Array.isArray(parsed.discoveredRecipes)
+      ? Array.from(
+          new Set(
+            parsed.discoveredRecipes.filter((id): id is string => typeof id === 'string')
+          )
+        )
+      : REACTIONS.filter(
+          (r) => !r.transformOnly && discoveredMaterials.includes(r.product)
+        ).map((r) => r.id);
+
     return {
       version: 1,
       money: Math.max(0, Number(parsed.money) || 0),
@@ -80,9 +95,8 @@ export function loadGame(): SavedGameState | null {
       unlockedMaterials: Array.isArray(parsed.unlockedMaterials)
         ? (Array.from(new Set([MaterialId.DUST, ...parsed.unlockedMaterials])) as MaterialId[])
         : [MaterialId.DUST],
-      discoveredMaterials: Array.isArray(parsed.discoveredMaterials)
-        ? (Array.from(new Set([MaterialId.DUST, ...parsed.discoveredMaterials])) as MaterialId[])
-        : [MaterialId.DUST],
+      discoveredMaterials,
+      discoveredRecipes,
       pinnedRecipes: Array.isArray(parsed.pinnedRecipes)
         ? Array.from(new Set(parsed.pinnedRecipes.filter((id): id is string => typeof id === 'string')))
         : [],

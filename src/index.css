@@ -863,6 +863,20 @@ button {
   opacity: 0.62;
 }
 
+.recipe-card.locked-recipe-card {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.mat-chip.unknown-chip {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.recipe-value.locked-val {
+  color: var(--text-muted);
+}
+
 .recipe-card.pinned-card {
   box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.35);
 }
@@ -1153,6 +1167,43 @@ button {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+.danger-zone {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.danger-heading {
+  color: #f87171;
+}
+
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1.5px solid #ef4444;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  transition: background 0.14s, transform 0.1s, box-shadow 0.14s;
+}
+
+.danger-btn:hover {
+  background: #dc2626;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.45);
+}
+
+.danger-btn:active {
+  transform: scale(0.98);
 }
 
 /* --- MOBILE / ANDROID RESPONSIVE --- */

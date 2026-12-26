@@ -14,7 +14,7 @@ interface SandboxCanvasProps {
   moneyRef: React.MutableRefObject<number>;
   onSpend: (amount: number) => void;
   onRefund: (amount: number) => void;
-  onSimTick: (formedMaterials: MaterialId[]) => void;
+  onSimTick: (formedMaterials: MaterialId[], triggeredRecipes: string[]) => void;
 }
 
 export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
@@ -105,6 +105,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     let rafId = 0;
     let frameCounter = 0;
     let pendingFormed = new Set<MaterialId>();
+    let pendingRecipes = new Set<string>();
 
     const loop = () => {
       const sim = simRef.current;
@@ -121,6 +122,11 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         if (res.formedMaterials.length > 0) {
           for (const m of res.formedMaterials) {
             pendingFormed.add(m);
+          }
+        }
+        if (res.triggeredRecipes.length > 0) {
+          for (const id of res.triggeredRecipes) {
+            pendingRecipes.add(id);
           }
         }
       }
@@ -144,13 +150,15 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         }
       }
 
-      // Sync React HUD summary ~10 times per second (or immediately when new material forms)
+      // Sync React HUD summary ~10 times per second (or immediately when new material/recipe forms)
       frameCounter++;
-      if (frameCounter >= 6 || pendingFormed.size > 0) {
+      if (frameCounter >= 6 || pendingFormed.size > 0 || pendingRecipes.size > 0) {
         frameCounter = 0;
         const formed = pendingFormed.size > 0 ? Array.from(pendingFormed) : [];
+        const recipes = pendingRecipes.size > 0 ? Array.from(pendingRecipes) : [];
         pendingFormed = new Set<MaterialId>();
-        onSimTickRef.current(formed);
+        pendingRecipes = new Set<string>();
+        onSimTickRef.current(formed, recipes);
       }
 
       rafId = requestAnimationFrame(loop);
@@ -171,7 +179,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       lastGridPosRef.current = pos;
       setHoverPos(pos);
       applyStroke(pos.x, pos.y, pos.x, pos.y);
-      onSimTickRef.current([]);
+      onSimTickRef.current([], []);
     }
   };
 
