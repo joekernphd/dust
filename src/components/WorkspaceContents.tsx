@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, Sparkles } from 'lucide-react';
+import { AlertTriangle, Layers, RotateCcw, Sparkles } from 'lucide-react';
 import { ALL_NON_EMPTY_MATERIALS } from '../engine/materials';
 import { WorkspaceSummary } from '../engine/simulation';
 import { formatCount, formatMoney } from '../utils/format';
@@ -10,6 +10,7 @@ interface WorkspaceContentsProps {
   totalSoldParticles: number;
   discoveredCount: number;
   totalMaterials: number;
+  onResetGame: () => void;
 }
 
 export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
@@ -18,6 +19,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
   totalSoldParticles,
   discoveredCount,
   totalMaterials,
+  onResetGame,
 }) => {
   const rows = ALL_NON_EMPTY_MATERIALS.map((mat) => {
     const count = summary.counts[mat.id] ?? 0;
@@ -100,6 +102,17 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
             {discoveredCount} / {totalMaterials}
           </span>
         </div>
+      </section>
+
+      <section className="panel-section danger-zone">
+        <div className="section-heading danger-heading">
+          <AlertTriangle size={14} />
+          <span>Danger Zone</span>
+        </div>
+        <button type="button" className="danger-btn" onClick={onResetGame}>
+          <RotateCcw size={14} />
+          <span>Reset All Progress</span>
+        </button>
       </section>
     </div>
   );

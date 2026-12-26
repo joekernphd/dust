@@ -19,6 +19,7 @@ export interface WorkspaceSummary {
 export interface StepResult {
   reactionsCount: number;
   formedMaterials: MaterialId[];
+  triggeredRecipes: string[];
 }
 
 export interface PaintResult {
@@ -301,6 +302,7 @@ export class DustSimulation {
 
     let reactionsCount = 0;
     const formedSet = new Set<MaterialId>();
+    const triggeredSet = new Set<string>();
 
     // Decay reaction flash highlights
     const flash = this.flash;
@@ -325,10 +327,11 @@ export class DustSimulation {
         if (def.behavior === 'gas') continue;
 
         // 1) Check chemical/thermal reactions with neighbors
-        const reactedProduct = this.tryReact(x, y, idx, mat, stamp);
-        if (reactedProduct !== null) {
+        const reacted = this.tryReact(x, y, idx, mat, stamp);
+        if (reacted !== null) {
           reactionsCount++;
-          formedSet.add(reactedProduct);
+          formedSet.add(reacted.product);
+          triggeredSet.add(reacted.recipeId);
           continue;
         }
 
@@ -357,10 +360,11 @@ export class DustSimulation {
         const def = MATERIALS[mat];
         if (def.behavior !== 'gas') continue;
 
-        const reactedProduct = this.tryReact(x, y, idx, mat, stamp);
-        if (reactedProduct !== null) {
+        const reacted = this.tryReact(x, y, idx, mat, stamp);
+        if (reacted !== null) {
           reactionsCount++;
-          formedSet.add(reactedProduct);
+          formedSet.add(reacted.product);
+          triggeredSet.add(reacted.recipeId);
           continue;
         }
 
@@ -371,6 +375,7 @@ export class DustSimulation {
     return {
       reactionsCount,
       formedMaterials: Array.from(formedSet),
+      triggeredRecipes: Array.from(triggeredSet),
     };
   }
 
@@ -380,7 +385,7 @@ export class DustSimulation {
     idx: number,
     mat: MaterialId,
     stamp: number
-  ): MaterialId | null {
+  ): { product: MaterialId; recipeId: string } | null {
     const startOffset = (Math.random() * 8) | 0;
     for (let k = 0; k < 8; k++) {
       const dir = (startOffset + k) & 7;
@@ -403,7 +408,7 @@ export class DustSimulation {
           this.flash[targetIdx] = 255;
           this.updated[idx] = stamp;
           this.updated[nIdx] = stamp;
-          return to;
+          return { product: to, recipeId: rule.id };
         }
 
         this.setCell(idx, rule.product);
@@ -412,7 +417,7 @@ export class DustSimulation {
         this.flash[nIdx] = 140;
         this.updated[idx] = stamp;
         this.updated[nIdx] = stamp;
-        return rule.product;
+        return { product: rule.product, recipeId: rule.id };
       }
     }
     return null;

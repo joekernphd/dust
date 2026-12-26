@@ -1,11 +1,11 @@
 import React from 'react';
-import { FlaskConical, Pin, Sparkles } from 'lucide-react';
-import { MATERIALS, MaterialId } from '../engine/materials';
+import { FlaskConical, Lock, Pin, Sparkles } from 'lucide-react';
+import { MATERIALS } from '../engine/materials';
 import { REACTIONS, ReactionDef } from '../engine/reactions';
 import { formatMoney } from '../utils/format';
 
 interface RecipeCodexProps {
-  discoveredMaterials: Set<MaterialId>;
+  discoveredRecipes: Set<string>;
   pinnedRecipes: Set<string>;
   onTogglePinRecipe: (recipeId: string) => void;
 }
@@ -102,14 +102,64 @@ const RecipeCard: React.FC<{
   );
 };
 
+const LockedRecipeCard: React.FC<{ rule: ReactionDef }> = ({ rule }) => {
+  const prod = MATERIALS[rule.product];
+
+  return (
+    <div
+      className={`recipe-card locked-recipe-card ${
+        prod.category === 'keystone' ? 'keystone-card' : 'intermediate-card'
+      }`}
+    >
+      <div className="recipe-top-row">
+        <div className="recipe-equation">
+          <span className="mat-chip unknown-chip">?</span>
+          <span className="op">+</span>
+          <span className="mat-chip unknown-chip">?</span>
+          <span className="op">→</span>
+          <span className="mat-chip product-chip unknown-chip">
+            <Lock size={11} />
+            Undiscovered
+          </span>
+        </div>
+      </div>
+
+      <div className="recipe-footer">
+        <span
+          className={`role-tag ${
+            rule.transformOnly
+              ? 'intermediate'
+              : prod.category === 'keystone'
+                ? 'keystone'
+                : 'intermediate'
+          }`}
+        >
+          {rule.transformOnly ? (
+            'Cascade (Preserves Value)'
+          ) : prod.category === 'keystone' ? (
+            <>
+              <Sparkles size={11} /> Keystone ×{prod.multiplier}
+            </>
+          ) : (
+            'Intermediate (Sum)'
+          )}
+        </span>
+        <span className="recipe-value locked-val">???</span>
+      </div>
+
+      <div className="recipe-tip">Experiment with materials to reveal this recipe.</div>
+    </div>
+  );
+};
+
 export const RecipeCodex: React.FC<RecipeCodexProps> = ({
-  discoveredMaterials,
+  discoveredRecipes,
   pinnedRecipes,
   onTogglePinRecipe,
 }) => {
   const tiers = [1, 2, 3, 4] as const;
   const discoveredReactions = REACTIONS.filter((r) =>
-    discoveredMaterials.has(r.product)
+    discoveredRecipes.has(r.id)
   );
   const pinnedList = discoveredReactions.filter((r) => pinnedRecipes.has(r.id));
 
@@ -128,57 +178,52 @@ export const RecipeCodex: React.FC<RecipeCodexProps> = ({
         </div>
       </div>
 
-      {discoveredReactions.length === 0 ? (
-        <div className="empty-state">
-          No recipes discovered yet. Combine different materials in your workspace to
-          discover reactions!
-        </div>
-      ) : (
-        <>
-          {pinnedList.length > 0 && (
-            <section className="panel-section">
-              <div className="section-heading">
-                <Pin size={13} />
-                <span>Pinned ({pinnedList.length})</span>
-              </div>
-              <div className="recipe-list">
-                {pinnedList.map((rule) => (
+      {pinnedList.length > 0 && (
+        <section className="panel-section">
+          <div className="section-heading">
+            <Pin size={13} />
+            <span>Pinned ({pinnedList.length})</span>
+          </div>
+          <div className="recipe-list">
+            {pinnedList.map((rule) => (
+              <RecipeCard
+                key={`pinned-${rule.id}`}
+                rule={rule}
+                isPinned={true}
+                onTogglePin={onTogglePinRecipe}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tiers.map((tier) => {
+        const tierReactions = REACTIONS.filter((r) => r.tier === tier);
+        if (tierReactions.length === 0) return null;
+
+        return (
+          <section key={tier} className="panel-section">
+            <div className="section-heading">
+              <span>{TIER_LABELS[tier]}</span>
+            </div>
+
+            <div className="recipe-list">
+              {tierReactions.map((rule) =>
+                discoveredRecipes.has(rule.id) ? (
                   <RecipeCard
-                    key={`pinned-${rule.id}`}
+                    key={rule.id}
                     rule={rule}
-                    isPinned={true}
+                    isPinned={pinnedRecipes.has(rule.id)}
                     onTogglePin={onTogglePinRecipe}
                   />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {tiers.map((tier) => {
-            const tierReactions = discoveredReactions.filter((r) => r.tier === tier);
-            if (tierReactions.length === 0) return null;
-
-            return (
-              <section key={tier} className="panel-section">
-                <div className="section-heading">
-                  <span>{TIER_LABELS[tier]}</span>
-                </div>
-
-                <div className="recipe-list">
-                  {tierReactions.map((rule) => (
-                    <RecipeCard
-                      key={rule.id}
-                      rule={rule}
-                      isPinned={pinnedRecipes.has(rule.id)}
-                      onTogglePin={onTogglePinRecipe}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </>
-      )}
+                ) : (
+                  <LockedRecipeCard key={rule.id} rule={rule} />
+                )
+              )}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 };

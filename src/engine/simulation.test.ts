@@ -199,8 +199,12 @@ describe('DustSimulation physics & reactions', () => {
     const valueBefore = meltSim.getSummary().totalValue;
 
     let melted = false;
+    let sawMeltRecipe = false;
     for (let i = 0; i < 600; i++) {
-      meltSim.step();
+      const res = meltSim.step();
+      if (res.triggeredRecipes.includes('melt-ice')) {
+        sawMeltRecipe = true;
+      }
       if (meltSim.getCount(MaterialId.ICE) < 3) {
         melted = true;
         break;
@@ -208,6 +212,7 @@ describe('DustSimulation physics & reactions', () => {
     }
 
     expect(melted).toBe(true);
+    expect(sawMeltRecipe).toBe(true);
     expect(
       meltSim.getCount(MaterialId.WATER) + meltSim.getCount(MaterialId.BRINE)
     ).toBeGreaterThanOrEqual(1);

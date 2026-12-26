@@ -108,6 +108,7 @@ export const BRUSH_TIERS: BrushTier[] = [
 export interface MaterialUnlockDef {
   materialId: MaterialId;
   unlockCost: number;
+  requiresMaterial?: MaterialId;
   tagline: string;
 }
 
@@ -118,11 +119,6 @@ export const MATERIAL_UNLOCKS: MaterialUnlockDef[] = [
     tagline: 'Unlocks flowing Water & Clay reactions (1.5×)',
   },
   {
-    materialId: MaterialId.ICE,
-    unlockCost: 8_000,
-    tagline: 'Solid divider walls. Salt & Magma melt Ice into Water to trigger cascades',
-  },
-  {
     materialId: MaterialId.MAGMA,
     unlockCost: 180_000,
     tagline: 'Unlocks thermal synthesis: Slag, Steam & Obsidian (4×)',
@@ -131,6 +127,12 @@ export const MATERIAL_UNLOCKS: MaterialUnlockDef[] = [
     materialId: MaterialId.SALT,
     unlockCost: 5_500_000,
     tagline: 'Unlocks Brine, Ion Mist, Quartz (8×) & Geodes (15×)',
+  },
+  {
+    materialId: MaterialId.ICE,
+    unlockCost: 1_000_000,
+    requiresMaterial: MaterialId.SALT,
+    tagline: 'Solid divider walls. Salt & Magma melt Ice into Water to trigger cascades',
   },
   {
     materialId: MaterialId.CARBON,

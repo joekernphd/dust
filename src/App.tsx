@@ -6,7 +6,6 @@ import {
   Pause,
   Pin,
   Play,
-  RotateCcw,
   ShoppingBag,
   Sparkles,
   X,
@@ -69,6 +68,7 @@ function createInitialState() {
       brushLevel: saved.brushLevel,
       unlockedMaterials: new Set<MaterialId>(saved.unlockedMaterials),
       discoveredMaterials: new Set<MaterialId>(saved.discoveredMaterials),
+      discoveredRecipes: new Set<string>(saved.discoveredRecipes),
       pinnedRecipes: new Set<string>(saved.pinnedRecipes),
     };
   }
@@ -83,6 +83,7 @@ function createInitialState() {
     brushLevel: 0,
     unlockedMaterials: new Set<MaterialId>([MaterialId.DUST]),
     discoveredMaterials: new Set<MaterialId>([MaterialId.DUST]),
+    discoveredRecipes: new Set<string>(),
     pinnedRecipes: new Set<string>(),
   };
 }
@@ -115,6 +116,9 @@ export const App: React.FC = () => {
   );
   const [discoveredMaterials, setDiscoveredMaterials] = useState<Set<MaterialId>>(
     initialRef.current.discoveredMaterials
+  );
+  const [discoveredRecipes, setDiscoveredRecipes] = useState<Set<string>>(
+    initialRef.current.discoveredRecipes
   );
   const [pinnedRecipes, setPinnedRecipes] = useState<Set<string>>(
     initialRef.current.pinnedRecipes
@@ -159,6 +163,7 @@ export const App: React.FC = () => {
       brushLevel?: number;
       unlockedMaterials?: Set<MaterialId>;
       discoveredMaterials?: Set<MaterialId>;
+      discoveredRecipes?: Set<string>;
       pinnedRecipes?: Set<string>;
     }) => {
       const sim = simRef.current;
@@ -173,6 +178,7 @@ export const App: React.FC = () => {
         discoveredMaterials: Array.from(
           overrides?.discoveredMaterials ?? discoveredMaterials
         ),
+        discoveredRecipes: Array.from(overrides?.discoveredRecipes ?? discoveredRecipes),
         pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
         gridWidth: sim.width,
         gridHeight: sim.height,
@@ -186,6 +192,7 @@ export const App: React.FC = () => {
       brushLevel,
       unlockedMaterials,
       discoveredMaterials,
+      discoveredRecipes,
       pinnedRecipes,
     ]
   );
@@ -220,7 +227,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSimTick = useCallback(
-    (formedMaterials: MaterialId[]) => {
+    (formedMaterials: MaterialId[], triggeredRecipes: string[]) => {
       setSummary(simRef.current.getSummary());
 
       if (formedMaterials.length > 0) {
@@ -237,6 +244,30 @@ export const App: React.FC = () => {
                   ? `Keystone ×${def.multiplier} (${formatMoney(def.sellValue)})`
                   : `Intermediate (${formatMoney(def.sellValue)})`;
               showToast(`Discovered ${def.name}! ${badge}`, def.hex);
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+
+      if (triggeredRecipes.length > 0) {
+        setDiscoveredRecipes((prev) => {
+          let changed = false;
+          const next = new Set(prev);
+          for (const recipeId of triggeredRecipes) {
+            if (!next.has(recipeId)) {
+              next.add(recipeId);
+              changed = true;
+              const rule = REACTIONS.find((r) => r.id === recipeId);
+              if (rule?.transformOnly) {
+                const matA = MATERIALS[rule.a];
+                const matB = MATERIALS[rule.b];
+                const prod = MATERIALS[rule.product];
+                showToast(
+                  `Discovered ${matA.name} + ${matB.name} → ${prod.name}!`,
+                  prod.hex
+                );
+              }
             }
           }
           return changed ? next : prev;
@@ -331,7 +362,13 @@ export const App: React.FC = () => {
   const handleUnlockMaterial = useCallback(
     (matId: MaterialId) => {
       const def = MATERIAL_UNLOCKS.find((u) => u.materialId === matId);
-      if (!def || unlockedMaterials.has(matId) || moneyRef.current < def.unlockCost) {
+      if (
+        !def ||
+        unlockedMaterials.has(matId) ||
+        (def.requiresMaterial !== undefined &&
+          !unlockedMaterials.has(def.requiresMaterial)) ||
+        moneyRef.current < def.unlockCost
+      ) {
         return;
       }
 
@@ -374,6 +411,7 @@ export const App: React.FC = () => {
     setBrushRadius(BRUSH_TIERS[0].radius);
     setUnlockedMaterials(new Set([MaterialId.DUST]));
     setDiscoveredMaterials(new Set([MaterialId.DUST]));
+    setDiscoveredRecipes(new Set());
     setPinnedRecipes(new Set());
     setSelectedTool(MaterialId.DUST);
     setPaused(false);
@@ -408,7 +446,11 @@ export const App: React.FC = () => {
     (nextTier !== null && money >= nextTier.cost) ||
     (nextBrush !== null && money >= nextBrush.cost) ||
     MATERIAL_UNLOCKS.some(
-      (u) => !unlockedMaterials.has(u.materialId) && money >= u.unlockCost
+      (u) =>
+        !unlockedMaterials.has(u.materialId) &&
+        (u.requiresMaterial === undefined ||
+          unlockedMaterials.has(u.requiresMaterial)) &&
+        money >= u.unlockCost
     );
 
   const activeEraserLabels = [
@@ -418,7 +460,7 @@ export const App: React.FC = () => {
   ].filter(Boolean) as string[];
 
   const pinnedReactionList = REACTIONS.filter(
-    (r) => pinnedRecipes.has(r.id) && discoveredMaterials.has(r.product)
+    (r) => pinnedRecipes.has(r.id) && discoveredRecipes.has(r.id)
   );
 
   const fillPct =
@@ -467,15 +509,6 @@ export const App: React.FC = () => {
             aria-label={paused ? 'Resume simulation' : 'Pause simulation'}
           >
             {paused ? <Play size={16} /> : <Pause size={16} />}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={handleResetGame}
-            title="Reset saved progress"
-            aria-label="Reset saved progress"
-          >
-            <RotateCcw size={15} />
           </button>
         </div>
       </header>
@@ -637,7 +670,7 @@ export const App: React.FC = () => {
             )}
             {activeTab === 'recipes' && (
               <RecipeCodex
-                discoveredMaterials={discoveredMaterials}
+                discoveredRecipes={discoveredRecipes}
                 pinnedRecipes={pinnedRecipes}
                 onTogglePinRecipe={handleTogglePinRecipe}
               />
@@ -649,6 +682,7 @@ export const App: React.FC = () => {
                 totalSoldParticles={totalSoldParticles}
                 discoveredCount={discoveredMaterials.size}
                 totalMaterials={ALL_NON_EMPTY_MATERIALS.length}
+                onResetGame={handleResetGame}
               />
             )}
           </div>
