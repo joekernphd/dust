@@ -759,4 +759,52 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(target.drains[0].id).toBe(1);
     expect(target.spouts[0].id).toBe(1);
   });
+
+  it('supports optional specific-material filtering on Drains and preserves it in blueprints', () => {
+    const sim = new DustSimulation(20, 20);
+    const placed = sim.placeDrain(10, 10, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST)!;
+    const drainId = placed.node.id;
+
+    // Restrict drain to Steam only (even though Ion Mist is also an Intermediate)
+    expect(sim.setDrainMaterialFilter(drainId, [MaterialId.STEAM])).toBe(true);
+    sim.setCell(sim.index(10, 10), MaterialId.STEAM);
+    sim.setCell(sim.index(11, 10), MaterialId.MIST);
+    sim.setCell(sim.index(9, 10), MaterialId.DUST);
+
+    const res = sim.step(0);
+    expect(res.autoSoldParticles).toBe(1);
+    expect(res.autoSoldValue).toBe(MATERIALS[MaterialId.STEAM].sellValue);
+    expect(sim.getCount(MaterialId.STEAM)).toBe(0);
+    expect(sim.getCount(MaterialId.MIST)).toBe(1);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+
+    // Empty specific list collects nothing
+    expect(sim.setDrainMaterialFilter(drainId, [])).toBe(true);
+    sim.setCell(sim.index(10, 10), MaterialId.STEAM);
+    const emptyRes = sim.step(0);
+    expect(emptyRes.autoSoldParticles).toBe(0);
+
+    // Blueprint capture & load preserves specific materialFilter
+    expect(
+      sim.setDrainMaterialFilter(drainId, [MaterialId.STEAM, MaterialId.DIAMOND])
+    ).toBe(true);
+    const bp = captureBlueprint(sim, 0, 0, 'Steam Vent');
+    expect(bp.drains[0].materialFilter).toEqual([
+      MaterialId.STEAM,
+      MaterialId.DIAMOND,
+    ]);
+
+    const target = new DustSimulation(20, 20);
+    applyBlueprint(target, bp);
+    expect(target.drains[0].materialFilter).toEqual([
+      MaterialId.STEAM,
+      MaterialId.DIAMOND,
+    ]);
+
+    // Clearing back to undefined restores category filtering
+    expect(sim.setDrainMaterialFilter(drainId, undefined)).toBe(true);
+    expect(sim.drains[0].materialFilter).toBeUndefined();
+    const restoredRes = sim.step(0);
+    expect(restoredRes.autoSoldParticles).toBeGreaterThanOrEqual(1);
+  });
 });

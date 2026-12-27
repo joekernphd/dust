@@ -201,6 +201,7 @@ export const App: React.FC = () => {
     () => ({ ...initialRef.current!.sellHardwareFilter })
   );
   const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
+  const sellPopoverRef = useRef<HTMLDivElement | null>(null);
   const [wideMode, setWideMode] = useState<boolean>(initialRef.current.wideMode);
   const [hardwareEraseFilter, setHardwareEraseFilter] =
     useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
@@ -212,7 +213,11 @@ export const App: React.FC = () => {
   );
   const [selectedHardware, setSelectedHardware] = useState<SelectedHardware>(null);
   const [drains, setDrains] = useState<DrainNode[]>(() =>
-    simRef.current.drains.map((d) => ({ ...d, filter: { ...d.filter } }))
+    simRef.current.drains.map((d) => ({
+      ...d,
+      filter: { ...d.filter },
+      materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
+    }))
   );
   const [spouts, setSpouts] = useState<SpoutNode[]>(() =>
     simRef.current.spouts.map((s) => ({ ...s }))
@@ -300,7 +305,11 @@ export const App: React.FC = () => {
         gridHeight: sim.height,
         gridBase64: encodeGrid(sim.cells),
         wallsBase64: encodeGrid(sim.walls),
-        drains: sim.drains.map((d) => ({ ...d, filter: { ...d.filter } })),
+        drains: sim.drains.map((d) => ({
+          ...d,
+          filter: { ...d.filter },
+          materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
+        })),
         spouts: sim.spouts.map((s) => ({ ...s })),
         blueprints: overrides?.blueprints ?? blueprints,
       });
@@ -353,7 +362,13 @@ export const App: React.FC = () => {
 
   const syncHardwareSnapshots = useCallback(() => {
     const sim = simRef.current;
-    setDrains(sim.drains.map((d) => ({ ...d, filter: { ...d.filter } })));
+    setDrains(
+      sim.drains.map((d) => ({
+        ...d,
+        filter: { ...d.filter },
+        materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
+      }))
+    );
     setSpouts(sim.spouts.map((s) => ({ ...s })));
     setCanUndoWalls(sim.canUndoWalls);
     setCanRedoWalls(sim.canRedoWalls);
@@ -527,6 +542,15 @@ export const App: React.FC = () => {
         ...drain.filter,
         [category]: !drain.filter[category],
       });
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleSetDrainMaterialFilter = useCallback(
+    (id: number, mats: MaterialId[] | undefined) => {
+      simRef.current.setDrainMaterialFilter(id, mats);
       syncHardwareSnapshots();
       persistNow();
     },
@@ -1095,6 +1119,21 @@ export const App: React.FC = () => {
     showToast('Progress reset. Welcome back to dust!');
   }, [showToast]);
 
+  // Close Sell Filter popover on click outside
+  useEffect(() => {
+    if (!sellFilterOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        sellPopoverRef.current &&
+        !sellPopoverRef.current.contains(e.target as Node)
+      ) {
+        setSellFilterOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [sellFilterOpen]);
+
   // Desktop keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1134,6 +1173,14 @@ export const App: React.FC = () => {
         setPaused((p) => !p);
       } else if (e.key === 'e' || e.key === 'E') {
         setSelectedTool('eraser');
+      } else if (
+        (e.key === 's' || e.key === 'S') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        handleSellWorkspace();
       } else if (e.key >= '1' && e.key <= '6') {
         const idx = Number(e.key) - 1;
         const matId = BASE_MATERIAL_IDS[idx];
@@ -1151,6 +1198,7 @@ export const App: React.FC = () => {
     handleUndoWalls,
     handleRedoWalls,
     handleNudgeHardware,
+    handleSellWorkspace,
   ]);
 
   const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
@@ -1222,14 +1270,21 @@ export const App: React.FC = () => {
         const d = drains.find((item) => item.id === hardware.id);
         if (d) {
           const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
-          const f = [
-            d.filter.base && 'B',
-            d.filter.intermediate && 'I',
-            d.filter.keystone && 'K',
-          ]
-            .filter(Boolean)
-            .join('/');
-          return `Drain #${d.id} · ${f || 'Off'} · ${tier.label} @ (${d.x},${d.y})`;
+          const f =
+            d.materialFilter !== undefined
+              ? d.materialFilter.length === 0
+                ? 'Off'
+                : d.materialFilter.length === 1
+                  ? MATERIALS[d.materialFilter[0]].name
+                  : `${d.materialFilter.length} mats`
+              : [
+                  d.filter.base && 'B',
+                  d.filter.intermediate && 'I',
+                  d.filter.keystone && 'K',
+                ]
+                  .filter(Boolean)
+                  .join('/') || 'Off';
+          return `Drain #${d.id} · ${f} · ${tier.label} @ (${d.x},${d.y})`;
         }
       } else {
         const s = spouts.find((item) => item.id === hardware.id);
@@ -1281,14 +1336,14 @@ export const App: React.FC = () => {
             className={`sell-cta ${filteredSellValue > 0 ? 'ready' : ''}`}
             disabled={filteredSellCount === 0}
             onClick={handleSellWorkspace}
-            title="Sell materials matching your Sell filter"
+            title="Sell materials matching your Sell filter (S)"
           >
             <span>Sell</span>
             <strong className="sell-cta-val">{formatMoney(filteredSellValue)}</strong>
           </button>
         </div>
 
-        <div className="top-actions">
+        <div className="top-actions" ref={sellPopoverRef}>
           <button
             type="button"
             className={`icon-btn desktop-only-btn ${wideMode ? 'active-accent' : ''}`}
@@ -1332,59 +1387,74 @@ export const App: React.FC = () => {
           >
             {paused ? <Play size={16} /> : <Pause size={16} />}
           </button>
-        </div>
-      </header>
 
-      {sellFilterOpen && (
-        <div className="sell-filter-bar" role="group" aria-label="Sell filter">
-          <div className="eraser-filter-group">
-            <span className="brush-label">Sell Materials</span>
-            <div className="eraser-filter-pills">
-              {(['base', 'intermediate', 'keystone'] as const).map((key) => {
-                const label =
-                  key === 'base' ? 'Basic' : key === 'intermediate' ? 'Intermediate' : 'Keystone';
-                const active = sellFilter[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={active}
-                    className={`filter-pill filter-${key} ${active ? 'active' : ''}`}
-                    onClick={() => handleToggleSellCategory(key)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {hardwareUnlocked && (
-            <div className="eraser-filter-group">
-              <span className="brush-label">Sell Hardware</span>
-              <div className="eraser-filter-pills">
-                {(['drain', 'spout', 'wall'] as const).map((key) => {
-                  if (key !== 'drain' && phase < SPOUT_UNLOCK_PHASE) return null;
-                  const label =
-                    key === 'drain' ? 'Drain' : key === 'spout' ? 'Spout' : 'Wall';
-                  const active = sellHardwareFilter[key];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={active}
-                      className={`filter-pill filter-hw ${active ? 'active' : ''}`}
-                      onClick={() => handleToggleSellHardwareCategory(key)}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
+          {sellFilterOpen && (
+            <div className="sell-filter-popover" role="group" aria-label="Sell filter">
+              <div className="sell-popover-header">
+                <span className="brush-label">Sell Filter</span>
+                <button
+                  type="button"
+                  className="bp-icon-btn subtle"
+                  aria-label="Close sell filter"
+                  onClick={() => setSellFilterOpen(false)}
+                >
+                  <X size={13} />
+                </button>
               </div>
+              <div className="eraser-filter-group">
+                <span className="brush-label">Materials</span>
+                <div className="eraser-filter-pills">
+                  {(['base', 'intermediate', 'keystone'] as const).map((key) => {
+                    const label =
+                      key === 'base'
+                        ? 'Basic'
+                        : key === 'intermediate'
+                          ? 'Intermediate'
+                          : 'Keystone';
+                    const active = sellFilter[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={active}
+                        className={`filter-pill filter-${key} ${active ? 'active' : ''}`}
+                        onClick={() => handleToggleSellCategory(key)}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {hardwareUnlocked && (
+                <div className="eraser-filter-group">
+                  <span className="brush-label">Hardware</span>
+                  <div className="eraser-filter-pills">
+                    {(['drain', 'spout', 'wall'] as const).map((key) => {
+                      if (key !== 'drain' && phase < SPOUT_UNLOCK_PHASE) return null;
+                      const label =
+                        key === 'drain' ? 'Drain' : key === 'spout' ? 'Spout' : 'Wall';
+                      const active = sellHardwareFilter[key];
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={active}
+                          className={`filter-pill filter-hw ${active ? 'active' : ''}`}
+                          onClick={() => handleToggleSellHardwareCategory(key)}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
+      </header>
 
       {toast && (
         <div
@@ -1616,6 +1686,7 @@ export const App: React.FC = () => {
                 selectedTool={selectedTool}
                 onSelectTool={setSelectedTool}
                 unlockedMaterials={unlockedMaterials}
+                discoveredMaterials={discoveredMaterials}
                 drains={drains}
                 spouts={spouts}
                 wallCount={summary.wallCount}
@@ -1628,6 +1699,7 @@ export const App: React.FC = () => {
                 onUpgradeDrain={handleUpgradeDrain}
                 onDowngradeDrain={handleDowngradeDrain}
                 onToggleDrainFilter={handleToggleDrainFilter}
+                onSetDrainMaterialFilter={handleSetDrainMaterialFilter}
                 onRemoveDrain={handleRemoveDrain}
                 onUpgradeSpout={handleUpgradeSpout}
                 onDowngradeSpout={handleDowngradeSpout}

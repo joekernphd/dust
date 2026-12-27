@@ -853,6 +853,16 @@ export class DustSimulation {
     return true;
   }
 
+  setDrainMaterialFilter(
+    id: number,
+    materialFilter: MaterialId[] | undefined
+  ): boolean {
+    const drain = this.drains.find((d) => d.id === id);
+    if (!drain) return false;
+    drain.materialFilter = materialFilter ? Array.from(new Set(materialFilter)) : undefined;
+    return true;
+  }
+
   upgradeSpoutThroughput(
     id: number,
     availableFunds: number
@@ -1101,6 +1111,7 @@ export class DustSimulation {
       const minY = Math.max(0, drain.y - r);
       const maxY = Math.min(h - 1, drain.y + r);
 
+      const mf = drain.materialFilter;
       for (let y = minY; y <= maxY; y++) {
         const dy = y - drain.y;
         const rowOffset = y * w;
@@ -1112,7 +1123,18 @@ export class DustSimulation {
           if (mat === MaterialId.EMPTY) continue;
 
           const def = MATERIALS[mat];
-          if (!drain.filter[def.category]) continue;
+          if (mf !== undefined) {
+            let matched = false;
+            for (let k = 0; k < mf.length; k++) {
+              if (mf[k] === mat) {
+                matched = true;
+                break;
+              }
+            }
+            if (!matched) continue;
+          } else if (!drain.filter[def.category]) {
+            continue;
+          }
 
           autoSoldValue += def.sellValue;
           autoSoldParticles++;
@@ -1612,6 +1634,7 @@ export class DustSimulation {
         ...d,
         sizeLevel: Math.max(0, Math.min(DRAIN_SIZE_TIERS.length - 1, d.sizeLevel)),
         filter: { ...d.filter },
+        materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
       }));
 
     this.spouts = spouts

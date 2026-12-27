@@ -148,6 +148,8 @@ export interface DrainNode {
   y: number;
   sizeLevel: number;
   filter: HardwareFilter;
+  /** When set, collects ONLY these exact MaterialIds instead of using category `filter` */
+  materialFilter?: MaterialId[];
   investedCost: number;
 }
 

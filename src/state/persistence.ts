@@ -196,6 +196,16 @@ export function loadGame(): SavedGameState | null {
               intermediate: Boolean(d.filter?.intermediate),
               keystone: Boolean(d.filter?.keystone),
             },
+            materialFilter: Array.isArray(d.materialFilter)
+              ? (Array.from(
+                  new Set(
+                    d.materialFilter.filter(
+                      (id): id is MaterialId =>
+                        typeof id === 'number' && id > 0 && id < MATERIAL_COUNT
+                    )
+                  )
+                ) as MaterialId[])
+              : undefined,
             investedCost: Math.max(DRAIN_BASE_COST, Number(d.investedCost) || DRAIN_BASE_COST),
           }))
       : [];
@@ -266,6 +276,16 @@ export function loadGame(): SavedGameState | null {
                     intermediate: Boolean(d.filter?.intermediate),
                     keystone: Boolean(d.filter?.keystone),
                   },
+                  materialFilter: Array.isArray(d.materialFilter)
+                    ? (Array.from(
+                        new Set(
+                          d.materialFilter.filter(
+                            (id): id is MaterialId =>
+                              typeof id === 'number' && id > 0 && id < MATERIAL_COUNT
+                          )
+                        )
+                      ) as MaterialId[])
+                    : undefined,
                   investedCost: computeDrainInvestedCost(sizeLevel),
                 };
               })

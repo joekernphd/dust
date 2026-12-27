@@ -125,6 +125,7 @@ export function captureBlueprint(
   const drains: DrainNode[] = sim.drains.map((d) => ({
     ...d,
     filter: { ...d.filter },
+    materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
     investedCost: computeDrainInvestedCost(d.sizeLevel),
   }));
   const spouts: SpoutNode[] = sim.spouts.map((s) => ({
@@ -245,6 +246,7 @@ export function applyBlueprint(
     ...d,
     id: i + 1,
     filter: { ...d.filter },
+    materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
     investedCost: computeDrainInvestedCost(d.sizeLevel),
   }));
   const canonicalSpouts: SpoutNode[] = bp.spouts.map((s, i) => ({

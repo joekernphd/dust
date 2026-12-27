@@ -3,7 +3,6 @@ import {
   DRAIN_SIZE_TIERS,
   DrainNode,
   HardwareEraseFilter,
-  HardwareFilter,
   SpoutNode,
 } from '../engine/hardware';
 import { MATERIALS, MaterialId } from '../engine/materials';
@@ -74,13 +73,40 @@ function clampPan(
   };
 }
 
-function getDrainPalette(filter: HardwareFilter): {
+function getDrainPalette(drain: DrainNode): {
   stroke: string;
   bg: string;
   badgeBg: string;
   badgeText: string;
 } {
-  const { base, intermediate, keystone } = filter;
+  if (drain.materialFilter !== undefined) {
+    if (drain.materialFilter.length === 0) {
+      return {
+        stroke: 'rgba(100, 116, 139, 0.7)',
+        bg: 'rgba(100, 116, 139, 0.08)',
+        badgeBg: '#475569',
+        badgeText: '#e2e8f0',
+      };
+    }
+    if (drain.materialFilter.length === 1) {
+      const m = MATERIALS[drain.materialFilter[0]];
+      const [r, g, b] = m.color;
+      return {
+        stroke: `rgba(${r}, ${g}, ${b}, 0.9)`,
+        bg: `rgba(${r}, ${g}, ${b}, 0.14)`,
+        badgeBg: m.hex,
+        badgeText: getContrastText(m.color),
+      };
+    }
+    return {
+      stroke: 'rgba(34, 211, 238, 0.9)',
+      bg: 'rgba(34, 211, 238, 0.11)',
+      badgeBg: '#06b6d4',
+      badgeText: '#041a1f',
+    };
+  }
+
+  const { base, intermediate, keystone } = drain.filter;
   if (!base && !intermediate && !keystone) {
     return {
       stroke: 'rgba(100, 116, 139, 0.7)',
@@ -809,7 +835,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
               const ringPct = ((tier.radius * 2 + 1) / workspaceSize) * 100;
               const isSelected =
                 selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
-              const palette = getDrainPalette(d.filter);
+              const palette = getDrainPalette(d);
               return (
                 <React.Fragment key={`drain-${d.id}`}>
                   <div

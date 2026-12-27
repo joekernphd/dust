@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ArrowDown,
   ArrowDownCircle,
@@ -33,6 +33,7 @@ import {
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
 import {
+  ALL_NON_EMPTY_MATERIALS,
   BASE_MATERIAL_IDS,
   MATERIALS,
   MaterialCategory,
@@ -53,6 +54,7 @@ interface HardwarePanelProps {
   selectedTool: BrushTool;
   onSelectTool: (tool: BrushTool) => void;
   unlockedMaterials: Set<MaterialId>;
+  discoveredMaterials: Set<MaterialId>;
   drains: DrainNode[];
   spouts: SpoutNode[];
   wallCount: number;
@@ -65,6 +67,7 @@ interface HardwarePanelProps {
   onUpgradeDrain: (id: number) => void;
   onDowngradeDrain: (id: number) => void;
   onToggleDrainFilter: (id: number, category: MaterialCategory) => void;
+  onSetDrainMaterialFilter: (id: number, mats: MaterialId[] | undefined) => void;
   onRemoveDrain: (id: number) => void;
   onUpgradeSpout: (id: number) => void;
   onDowngradeSpout: (id: number) => void;
@@ -90,6 +93,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   selectedTool,
   onSelectTool,
   unlockedMaterials,
+  discoveredMaterials,
   drains,
   spouts,
   wallCount,
@@ -102,6 +106,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onUpgradeDrain,
   onDowngradeDrain,
   onToggleDrainFilter,
+  onSetDrainMaterialFilter,
   onRemoveDrain,
   onUpgradeSpout,
   onDowngradeSpout,
@@ -132,13 +137,39 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
     drains.reduce((sum, d) => sum + d.investedCost, 0) +
     spouts.reduce((sum, s) => sum + s.investedCost, 0);
 
+  const panelScrollRef = useRef<HTMLDivElement | null>(null);
+  const inspectorRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!selectedHardware) return;
+    // Never scroll the page on mobile / stacked layouts where the panel sits below the play area
+    if (
+      typeof window !== 'undefined' &&
+      !window.matchMedia('(min-width: 901px)').matches
+    ) {
+      return;
+    }
+    const panel = panelScrollRef.current;
+    const inspector = inspectorRef.current;
+    if (!panel || !inspector) return;
+    // Only scroll internally if the side panel is its own scroll container
+    if (panel.scrollHeight <= panel.clientHeight + 2) return;
+    const panelRect = panel.getBoundingClientRect();
+    const inspRect = inspector.getBoundingClientRect();
+    const targetTop = Math.max(0, panel.scrollTop + (inspRect.top - panelRect.top) - 8);
+    panel.scrollTo({ top: targetTop, behavior: 'smooth' });
+  }, [selectedHardware?.kind, selectedHardware?.id]);
+
   // Exclude Ice from spout options
   const spoutMaterialOptions = BASE_MATERIAL_IDS.filter(
     (id) => id !== MaterialId.ICE && unlockedMaterials.has(id)
   );
+  const discoveredMaterialList = ALL_NON_EMPTY_MATERIALS.filter((m) =>
+    discoveredMaterials.has(m.id)
+  );
 
   return (
-    <div className="panel-scroll">
+    <div className="panel-scroll" ref={panelScrollRef}>
       <div className="codex-intro">
         <Cpu size={15} />
         <div>
@@ -339,7 +370,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
 
       {/* Selected Drain Inspector */}
       {selectedDrain && (
-        <section className="panel-section">
+        <section ref={inspectorRef} className="panel-section">
           <div className="section-heading">
             <Filter size={14} />
             <span>Selected Drain #{selectedDrain.id}</span>
@@ -348,6 +379,8 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             const tier =
               DRAIN_SIZE_TIERS[selectedDrain.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
             const nextTier = DRAIN_SIZE_TIERS[selectedDrain.sizeLevel + 1] ?? null;
+            const isSpecificMode = selectedDrain.materialFilter !== undefined;
+            const selectedSpecific = selectedDrain.materialFilter ?? [];
             return (
               <div className="upgrade-card current-tier">
                 <div className="upgrade-header">
@@ -401,25 +434,85 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   </div>
                 </div>
 
-                <div className="hw-config-label">Collect Filter</div>
-                <div className="eraser-filter-pills">
-                  {FILTER_CATEGORIES.map((cat) => {
-                    const active = selectedDrain.filter[cat.key];
-                    return (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        aria-pressed={active}
-                        className={`filter-pill filter-${cat.key} ${
-                          active ? 'active' : ''
-                        }`}
-                        onClick={() => onToggleDrainFilter(selectedDrain.id, cat.key)}
-                      >
-                        {cat.label}
-                      </button>
-                    );
-                  })}
+                <div className="drain-mode-header">
+                  <span className="hw-config-label">Collect Filter</span>
+                  <div className="drain-mode-toggle" role="group" aria-label="Drain filter mode">
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${!isSpecificMode ? 'active' : ''}`}
+                      onClick={() => onSetDrainMaterialFilter(selectedDrain.id, undefined)}
+                    >
+                      Categories
+                    </button>
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${isSpecificMode ? 'active' : ''}`}
+                      onClick={() => {
+                        if (!isSpecificMode) {
+                          onSetDrainMaterialFilter(selectedDrain.id, []);
+                        }
+                      }}
+                    >
+                      Specific
+                    </button>
+                  </div>
                 </div>
+
+                {!isSpecificMode ? (
+                  <div className="eraser-filter-pills">
+                    {FILTER_CATEGORIES.map((cat) => {
+                      const active = selectedDrain.filter[cat.key];
+                      return (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          aria-pressed={active}
+                          className={`filter-pill filter-${cat.key} ${
+                            active ? 'active' : ''
+                          }`}
+                          onClick={() => onToggleDrainFilter(selectedDrain.id, cat.key)}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="specific-mat-wrap">
+                    <div className="spout-mat-pills">
+                      {discoveredMaterialList.map((mat) => {
+                        const active = selectedSpecific.includes(mat.id);
+                        return (
+                          <button
+                            key={mat.id}
+                            type="button"
+                            aria-pressed={active}
+                            className={`spout-mat-pill specific-pill ${
+                              active ? 'active' : ''
+                            }`}
+                            onClick={() => {
+                              const next = active
+                                ? selectedSpecific.filter((id) => id !== mat.id)
+                                : [...selectedSpecific, mat.id];
+                              onSetDrainMaterialFilter(selectedDrain.id, next);
+                            }}
+                          >
+                            <span
+                              className="swatch-dot"
+                              style={{ backgroundColor: mat.hex }}
+                            />
+                            <span>{mat.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedSpecific.length === 0 && (
+                      <div className="section-hint">
+                        Tap one or more materials above to collect only those exact types.
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {nextTier ? (
                   <button
@@ -465,7 +558,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
 
       {/* Selected Spout Inspector */}
       {selectedSpout && (
-        <section className="panel-section">
+        <section ref={inspectorRef} className="panel-section">
           <div className="section-heading">
             <Workflow size={14} />
             <span>Selected Spout #{selectedSpout.id}</span>
@@ -627,13 +720,20 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
               const isSelected =
                 selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
-              const tags = [
-                d.filter.base && 'B',
-                d.filter.intermediate && 'I',
-                d.filter.keystone && 'K',
-              ]
-                .filter(Boolean)
-                .join('/');
+              const tags =
+                d.materialFilter !== undefined
+                  ? d.materialFilter.length === 0
+                    ? 'Off'
+                    : d.materialFilter.length === 1
+                      ? MATERIALS[d.materialFilter[0]].name
+                      : `${d.materialFilter.length} mats`
+                  : [
+                      d.filter.base && 'B',
+                      d.filter.intermediate && 'I',
+                      d.filter.keystone && 'K',
+                    ]
+                      .filter(Boolean)
+                      .join('/') || 'Off';
               return (
                 <button
                   key={`list-drain-${d.id}`}
@@ -650,7 +750,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     <span className="tier-pill">{tier.label}</span>
                   </span>
                   <span className="hw-device-right">
-                    {tags || 'Off'} · ({d.x},{d.y})
+                    {tags} · ({d.x},{d.y})
                   </span>
                 </button>
               );

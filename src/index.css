@@ -99,13 +99,12 @@ button {
     overflow: hidden;
     display: grid;
     grid-template-columns: minmax(360px, 1fr) minmax(360px, 440px);
-    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas:
       'canvas header'
-      'canvas sellfilter'
       'canvas palette'
       'canvas side';
-    gap: 10px;
+    gap: 8px;
   }
 
   .app-shell.split-mode .main-grid,
@@ -146,12 +145,14 @@ button {
     width: 100%;
   }
 
-  .app-shell.split-mode .sell-filter-bar {
-    grid-area: sellfilter;
-  }
-
   .app-shell.split-mode .stage-footer {
     grid-area: palette;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .app-shell.split-mode .palette-bar {
+    gap: 6px;
   }
 
   .app-shell.split-mode .palette-materials {
@@ -159,11 +160,13 @@ button {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     overflow-x: visible;
     padding-bottom: 0;
+    gap: 5px;
   }
 
   .app-shell.split-mode .palette-materials .mat-btn {
     min-width: 0;
     width: 100%;
+    padding: 5px 7px;
   }
 
   .app-shell.split-mode .canvas-frame {
@@ -343,6 +346,7 @@ button {
 }
 
 .top-actions {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -378,16 +382,30 @@ button {
   background: var(--accent);
 }
 
-.sell-filter-bar {
+.sell-filter-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 35;
+  width: min(320px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(18, 24, 38, 0.98);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.sell-popover-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 8px 12px;
-  flex-wrap: wrap;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
 
 .icon-btn:hover {
@@ -1074,6 +1092,49 @@ button {
   background: rgba(251, 146, 60, 0.2);
   padding: 1px 5px;
   border-radius: 5px;
+}
+
+.drain-mode-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drain-mode-toggle {
+  display: inline-flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.drain-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 5px;
+}
+
+.drain-mode-btn.active {
+  background: var(--accent);
+  color: #06131c;
+}
+
+.specific-mat-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spout-mat-pill.specific-pill.active {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
 }
 
 .bp-icon-btn.danger.armed {
