@@ -21,15 +21,16 @@
 
 ## Materials & Reactions
 
-### Base Materials
-| Material | Unlock Cost | Buy / Sell | Behavior |
-| :--- | ---: | ---: | :--- |
-| **Dust** | Free | Free / `$1` | Powder |
-| **Water** | `$3,500` | `$30` | Liquid |
-| **Ice** | `$1M` *(requires Salt)* | `$30` | Solid (divider) |
-| **Magma** | `$180,000` | `$700` | Viscous liquid |
-| **Salt** | `$5.5M` | `$12,000` | Heavy powder |
-| **Carbon** | `$200M` | `$250,000` | Powder |
+### Phases & Base Materials
+Players start in **Phase 0** and advance through **Phases 1–4** to unlock new materials, Brush/Workspace upgrade tiers, and the Hardware tab:
+
+| Phase | Cost | Unlocks Materials | Unlocks Upgrades / Features |
+| :---: | ---: | :--- | :--- |
+| **0** | Free | **Dust** (Free / `$1`, Powder) | `36×36` Workspace, `1px` Brush |
+| **1** | `$3,500` | **Water** (`$30`, Liquid) | Brush Lv 1 (`S`), Workspace Lv 1 (`56×56`) |
+| **2** | `$180k` | **Magma** (`$700`, Viscous liquid), **Ice** (`$30`, Solid divider) | Brush Lv 2 (`M`), Workspace Lv 2 (`84×84`) |
+| **3** | `$5.5M` | **Salt** (`$12,000`, Heavy powder) | Brush Lv 3 (`L`), Workspace Lv 3 (`120×120`), Hardware tab |
+| **4** | `$200M` | **Carbon** (`$250,000`, Powder) | Brush Lv 4 (`XL`), Workspace Lv 4–5 (`168×168`, `224×224`), Walls & Spouts |
 
 ### Reaction Chains
 | Tier | Reaction | Role | Sell Value |
@@ -48,9 +49,15 @@
 | 4 | `Graphite + Brine → Catalyst` | Intermediate (sum) | `$262,730` |
 | 4 | `Catalyst + Ion Mist → Diamond` | Keystone (`×35.0`) | `$9.64M` |
 
-### Upgrades
-- **Workspace Sizes:** `36×36` (Free) → `56×56` (`$30k`) → `84×84` (`$1.25M`) → `120×120` (`$42.5M`) → `168×168` (`$1.4B`) → `224×224` (`$42.5B`)
-- **Brush Sizes:** `1px` (Free) → `S` (`$30k`) → `M` (`$1.25M`) → `L` (`$42.5M`) → `XL` (`$1.4B`)
+### Upgrades & Automation
+- **Workspace Sizes:** `36×36` (Free) → `56×56` (`$30k`, Phase 1) → `84×84` (`$1.25M`, Phase 2) → `120×120` (`$42.5M`, Phase 3) → `168×168` (`$1.4B`, Phase 4) → `224×224` (`$42.5B`, Phase 4). You can switch between any unlocked size in the Shop (downsizing prompts confirmation and refunds all materials & hardware).
+- **Brush Sizes:** `1px` (Free) → `S` (`$30k`, Phase 1) → `M` (`$1.25M`, Phase 2) → `L` (`$42.5M`, Phase 3) → `XL` (`$1.4B`, Phase 4).
+- **Hardware (Phase 3–4):**
+  - **Filtered Drains** (`$100M` each, Phase 3) — instant collection with independent size upgrades & Basic/Intermediate/Keystone filters.
+  - **Permanent Walls** (`$100k`/cell, Phase 4) — non-melting dividers preserved across Sell.
+  - **Material Spouts** (`$1B` each, Phase 4) — emit any unlocked base material (except Ice), starting at 1 cell / 10 ticks with independent throughput upgrades.
+  - **Inspect & Drag:** Tap or drag placed Drains/Spouts to move & configure them; unified **Erase** and **Sell** both support separate Material and Hardware filters (100% refund).
+- **Reactor Blueprints:** Save up to 3 named layouts (Walls, Drains, Spouts & Ice dividers) in the **Space** tab and load them economy-safely anytime.
 
 ---
 

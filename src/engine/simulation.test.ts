@@ -1,7 +1,29 @@
 import { describe, expect, it } from 'vitest';
+import {
+  applyBlueprint,
+  canLoadBlueprint,
+  captureBlueprint,
+  computeHardwareRefundValue,
+} from './blueprints';
+import {
+  DEFAULT_DRAIN_FILTER,
+  DRAIN_BASE_COST,
+  DRAIN_SIZE_TIERS,
+  SPOUT_BASE_COST,
+  SPOUT_THROUGHPUT_TIERS,
+  WALL_COST,
+} from './hardware';
 import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
 import { REACTIONS } from './reactions';
 import { DustSimulation } from './simulation';
+import {
+  BRUSH_TIERS,
+  HARDWARE_UNLOCK_PHASE,
+  PHASE_TIERS,
+  WORKSPACE_TIERS,
+  getUnlockedMaterialsForPhase,
+} from './upgrades';
+import { inferLegacyPhase } from '../state/persistence';
 
 describe('dust economy rules (README compliance)', () => {
   it('makes dust free to place while all buyable base materials sell for their exact buy price', () => {
@@ -242,5 +264,395 @@ describe('DustSimulation physics & reactions', () => {
       magmaMeltSim.getCount(MaterialId.WATER) + magmaMeltSim.getCount(MaterialId.STEAM)
     ).toBeGreaterThanOrEqual(1);
     expect(magmaMeltSim.getSummary().totalValue).toBeGreaterThanOrEqual(magmaValueBefore);
+  });
+});
+
+describe('Phase 0–4 progression & gating', () => {
+  it('defines Phases 0 through 4 with exact unlock prices and material unlocks', () => {
+    expect(PHASE_TIERS.map((p) => p.phase)).toEqual([0, 1, 2, 3, 4]);
+    expect(PHASE_TIERS.map((p) => p.cost)).toEqual([
+      0,
+      3_500,
+      180_000,
+      5_500_000,
+      200_000_000,
+    ]);
+
+    expect(Array.from(getUnlockedMaterialsForPhase(0))).toEqual([MaterialId.DUST]);
+    expect(getUnlockedMaterialsForPhase(1).has(MaterialId.WATER)).toBe(true);
+    expect(getUnlockedMaterialsForPhase(1).has(MaterialId.MAGMA)).toBe(false);
+
+    const phase2 = getUnlockedMaterialsForPhase(2);
+    expect(phase2.has(MaterialId.MAGMA)).toBe(true);
+    expect(phase2.has(MaterialId.ICE)).toBe(true);
+    expect(phase2.has(MaterialId.SALT)).toBe(false);
+
+    expect(getUnlockedMaterialsForPhase(3).has(MaterialId.SALT)).toBe(true);
+    expect(getUnlockedMaterialsForPhase(3).has(MaterialId.CARBON)).toBe(false);
+    expect(getUnlockedMaterialsForPhase(4).has(MaterialId.CARBON)).toBe(true);
+    expect(HARDWARE_UNLOCK_PHASE).toBe(3);
+  });
+
+  it('gates Brush and Workspace upgrades behind their required Phases', () => {
+    expect(BRUSH_TIERS.map((b) => b.requiredPhase)).toEqual([0, 1, 2, 3, 4]);
+    expect(WORKSPACE_TIERS.map((w) => w.requiredPhase)).toEqual([0, 1, 2, 3, 4, 4]);
+  });
+
+  it('migrates legacy saves without a phase field accurately', () => {
+    expect(inferLegacyPhase([MaterialId.DUST], 0, 0)).toBe(0);
+    expect(inferLegacyPhase([MaterialId.DUST, MaterialId.WATER], 1, 0)).toBe(1);
+    expect(inferLegacyPhase([MaterialId.DUST, MaterialId.MAGMA], 1, 1)).toBe(2);
+    expect(inferLegacyPhase([MaterialId.DUST, MaterialId.SALT], 2, 2)).toBe(3);
+    expect(inferLegacyPhase([MaterialId.DUST, MaterialId.CARBON], 4, 3)).toBe(4);
+  });
+});
+
+describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
+  it('builds permanent non-melting Walls that survive sellAll and refund exact value via Hardware Eraser', () => {
+    const sim = new DustSimulation(16, 16);
+    // Place Dust where wall will go to verify exact displacement refund
+    sim.setCell(sim.index(8, 10), MaterialId.DUST);
+
+    const wallRes = sim.paintWallDisc(8, 10, 0, WALL_COST);
+    expect(wallRes.placed).toBe(1);
+    expect(wallRes.spent).toBe(WALL_COST);
+    expect(wallRes.refunded).toBe(MATERIALS[MaterialId.DUST].sellValue);
+    expect(sim.getWallCount()).toBe(1);
+
+    // Put Magma directly above the Wall — wall must block it and never melt
+    sim.paintWallDisc(7, 10, 0, WALL_COST);
+    sim.paintWallDisc(9, 10, 0, WALL_COST);
+    sim.setCell(sim.index(8, 9), MaterialId.MAGMA);
+    for (let i = 0; i < 10; i++) {
+      sim.step(0);
+    }
+    expect(sim.getWallCount()).toBe(3);
+
+    // Material eraser never removes walls
+    sim.eraseDisc(8, 10, 2);
+    expect(sim.getWallCount()).toBe(3);
+
+    // sellAll clears loose particles while preserving walls
+    sim.setCell(sim.index(2, 2), MaterialId.DUST);
+    const sold = sim.sellAll();
+    expect(sold.particlesSold).toBeGreaterThanOrEqual(1);
+    expect(sim.getWallCount()).toBe(3);
+
+    // Hardware eraser removes walls for exact WALL_COST refund and leaves loose Dust intact
+    sim.setCell(sim.index(8, 8), MaterialId.DUST);
+    const hwErase = sim.eraseHardwareDisc(8, 10, 1);
+    expect(hwErase.removedWalls).toBe(3);
+    expect(hwErase.refunded).toBe(WALL_COST * 3);
+    expect(sim.getWallCount()).toBe(0);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+  });
+
+  it('runs Filtered Drains instantly every tick, upgrades independently, and refunds exact investment', () => {
+    expect(DEFAULT_DRAIN_FILTER).toEqual({
+      base: true,
+      intermediate: true,
+      keystone: true,
+    });
+    const sim = new DustSimulation(20, 20);
+    const placed = sim.placeDrain(
+      10,
+      10,
+      { base: false, intermediate: false, keystone: true },
+      DRAIN_BASE_COST
+    );
+    expect(placed).not.toBeNull();
+    const drainId = placed!.node.id;
+
+    // Place Dust (base) and Obsidian (keystone) inside drain radius r=1
+    sim.setCell(sim.index(10, 10), MaterialId.OBSIDIAN);
+    sim.setCell(sim.index(11, 10), MaterialId.DUST);
+
+    // Single tick immediately collects Obsidian while leaving Dust alone
+    const tickRes = sim.step(0);
+    expect(tickRes.autoSoldParticles).toBe(1);
+    expect(tickRes.autoSoldValue).toBe(MATERIALS[MaterialId.OBSIDIAN].sellValue);
+    expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(0);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+
+    // Independent size upgrade increases radius and investedCost
+    const nextSize = DRAIN_SIZE_TIERS[1];
+    const upg = sim.upgradeDrainSize(drainId, nextSize.upgradeCost);
+    expect(upg).not.toBeNull();
+    expect(upg!.spent).toBe(nextSize.upgradeCost);
+    expect(upg!.node.investedCost).toBe(DRAIN_BASE_COST + nextSize.upgradeCost);
+
+    // Survives sellAll and resize, then refunds exact invested cost on hardware erase
+    sim.sellAll();
+    sim.resize(30, 30);
+    expect(sim.drains.length).toBe(1);
+    const d = sim.drains[0];
+    const hwErase = sim.eraseHardwareDisc(d.x, d.y, 0);
+    expect(hwErase.removedDrains).toBe(1);
+    expect(hwErase.refunded).toBe(DRAIN_BASE_COST + nextSize.upgradeCost);
+  });
+
+  it('emits from Material Spouts at 1 cell / 10 ticks base rate, respects funds, and upgrades independently', () => {
+    const sim = new DustSimulation(20, 20);
+    const placed = sim.placeSpout(10, 4, MaterialId.WATER, SPOUT_BASE_COST);
+    expect(placed).not.toBeNull();
+    const spoutId = placed!.node.id;
+    const waterCost = MATERIALS[MaterialId.WATER].buyCost!;
+
+    // First 9 ticks: no emission yet
+    for (let i = 0; i < 9; i++) {
+      const r = sim.step(waterCost * 10);
+      expect(r.autoSpentValue).toBe(0);
+    }
+    expect(sim.getCount(MaterialId.WATER)).toBe(0);
+
+    // 10th tick: emits 1 Water and spends exact unit cost
+    const tick10 = sim.step(waterCost * 10);
+    expect(tick10.autoSpentValue).toBe(waterCost);
+    expect(sim.getCount(MaterialId.WATER)).toBe(1);
+
+    // Out of funds: skips emission without going negative
+    for (let i = 0; i < 10; i++) {
+      const r = sim.step(0);
+      expect(r.autoSpentValue).toBe(0);
+    }
+    expect(sim.getCount(MaterialId.WATER)).toBe(1);
+
+    // Independent throughput upgrade (Lv 1: 1 cell every 5 ticks)
+    const nextRate = SPOUT_THROUGHPUT_TIERS[1];
+    const upg = sim.upgradeSpoutThroughput(spoutId, nextRate.upgradeCost);
+    expect(upg).not.toBeNull();
+    let totalSpent = 0;
+    for (let i = 0; i < 5; i++) {
+      totalSpent += sim.step(waterCost * 10).autoSpentValue;
+    }
+    expect(totalSpent).toBe(waterCost);
+    expect(sim.getCount(MaterialId.WATER)).toBe(2);
+
+    // Exact refund on removal
+    const refunded = sim.removeSpout(spoutId);
+    expect(refunded).toBe(SPOUT_BASE_COST + nextRate.upgradeCost);
+    expect(sim.spouts.length).toBe(0);
+  });
+
+  it('filters hardware erasing by Drain / Spout / Wall and supports moving placed devices', () => {
+    const sim = new DustSimulation(24, 24);
+    sim.paintWallDisc(10, 10, 0, WALL_COST);
+    const drain = sim.placeDrain(
+      10,
+      10,
+      { base: false, intermediate: false, keystone: true },
+      DRAIN_BASE_COST
+    )!;
+    const spout = sim.placeSpout(14, 10, MaterialId.DUST, SPOUT_BASE_COST)!;
+
+    // Move drain & spout to valid empty locations
+    expect(sim.moveDrain(drain.node.id, 6, 6)).toBe(true);
+    expect(sim.moveSpout(spout.node.id, 18, 6)).toBe(true);
+    expect(sim.drains[0].x).toBe(6);
+    expect(sim.drains[0].y).toBe(6);
+    expect(sim.spouts[0].x).toBe(18);
+    expect(sim.spouts[0].y).toBe(6);
+
+    // Hardware erase filter with wall-only removes wall but keeps drain & spout
+    const resWall = sim.eraseHardwareDisc(10, 10, 10, {
+      drain: false,
+      spout: false,
+      wall: true,
+    });
+    expect(resWall.removedWalls).toBe(1);
+    expect(resWall.removedDrains).toBe(0);
+    expect(resWall.removedSpouts).toBe(0);
+    expect(sim.drains.length).toBe(1);
+    expect(sim.spouts.length).toBe(1);
+
+    // Drain-only removes drain and leaves spout
+    const resDrain = sim.eraseHardwareDisc(6, 6, 2, {
+      drain: true,
+      spout: false,
+      wall: false,
+    });
+    expect(resDrain.removedDrains).toBe(1);
+    expect(sim.drains.length).toBe(0);
+    expect(sim.spouts.length).toBe(1);
+  });
+
+  it('sells only matching categories when sellAll receives a filter', () => {
+    const sim = new DustSimulation(12, 12);
+    sim.setCell(sim.index(2, 11), MaterialId.DUST); // base
+    sim.setCell(sim.index(3, 11), MaterialId.SLAG); // intermediate
+    sim.setCell(sim.index(4, 11), MaterialId.OBSIDIAN); // keystone
+
+    // Sell only keystones
+    const soldKeystone = sim.sellAll({
+      base: false,
+      intermediate: false,
+      keystone: true,
+    });
+    expect(soldKeystone.particlesSold).toBe(1);
+    expect(soldKeystone.totalValue).toBe(MATERIALS[MaterialId.OBSIDIAN].sellValue);
+    expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(0);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+    expect(sim.getCount(MaterialId.SLAG)).toBe(1);
+
+    // Sell basic + intermediate
+    const soldRest = sim.sellAll({
+      base: true,
+      intermediate: true,
+      keystone: false,
+    });
+    expect(soldRest.particlesSold).toBe(2);
+    expect(soldRest.totalValue).toBe(
+      MATERIALS[MaterialId.DUST].sellValue + MATERIALS[MaterialId.SLAG].sellValue
+    );
+    expect(sim.getSummary().totalParticles).toBe(0);
+  });
+
+  it('sells only matching hardware types via sellHardware with exact refund', () => {
+    const sim = new DustSimulation(20, 20);
+    sim.paintWallDisc(4, 4, 0, WALL_COST);
+    sim.placeDrain(8, 8, { base: false, intermediate: false, keystone: true }, DRAIN_BASE_COST);
+    sim.placeSpout(12, 8, MaterialId.DUST, SPOUT_BASE_COST);
+
+    const wallOnly = sim.sellHardware({ drain: false, spout: false, wall: true });
+    expect(wallOnly.removedWalls).toBe(1);
+    expect(wallOnly.removedDrains).toBe(0);
+    expect(wallOnly.removedSpouts).toBe(0);
+    expect(wallOnly.refunded).toBe(WALL_COST);
+    expect(sim.drains.length).toBe(1);
+    expect(sim.spouts.length).toBe(1);
+
+    const rest = sim.sellHardware({ drain: true, spout: true, wall: false });
+    expect(rest.removedDrains).toBe(1);
+    expect(rest.removedSpouts).toBe(1);
+    expect(rest.refunded).toBe(DRAIN_BASE_COST + SPOUT_BASE_COST);
+    expect(sim.drains.length).toBe(0);
+    expect(sim.spouts.length).toBe(0);
+  });
+});
+
+describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
+  it('captures Walls, Drains, Spouts, and Ice while excluding loose reaction products', () => {
+    const sim = new DustSimulation(56, 56);
+    sim.paintWallDisc(10, 20, 0, WALL_COST);
+    sim.paintWallDisc(11, 20, 0, WALL_COST);
+    sim.setCell(sim.index(20, 20), MaterialId.ICE);
+    sim.setCell(sim.index(21, 20), MaterialId.DIAMOND); // loose keystone — must NOT be saved!
+    sim.setCell(sim.index(22, 20), MaterialId.DUST); // loose dust — must NOT be saved!
+
+    const drain = sim.placeDrain(
+      15,
+      15,
+      { base: false, intermediate: false, keystone: true },
+      DRAIN_BASE_COST
+    )!;
+    sim.upgradeDrainSize(drain.node.id, DRAIN_SIZE_TIERS[1].upgradeCost);
+
+    const spout = sim.placeSpout(30, 10, MaterialId.CARBON, SPOUT_BASE_COST)!;
+    sim.upgradeSpoutThroughput(spout.node.id, SPOUT_THROUGHPUT_TIERS[1].upgradeCost);
+
+    const bp = captureBlueprint(sim, 1, 0, 'Diamond Funnel');
+    expect(bp.name).toBe('Diamond Funnel');
+    expect(bp.size).toBe(56);
+    expect(bp.wallCount).toBe(2);
+    expect(bp.iceCount).toBe(1);
+    expect(bp.drains.length).toBe(1);
+    expect(bp.drains[0].sizeLevel).toBe(1);
+    expect(bp.spouts.length).toBe(1);
+    expect(bp.spouts[0].throughputLevel).toBe(1);
+    expect(bp.spouts[0].materialId).toBe(MaterialId.CARBON);
+
+    const expectedCost =
+      2 * WALL_COST +
+      MATERIALS[MaterialId.ICE].buyCost! +
+      DRAIN_BASE_COST +
+      DRAIN_SIZE_TIERS[1].upgradeCost +
+      SPOUT_BASE_COST +
+      SPOUT_THROUGHPUT_TIERS[1].upgradeCost;
+    expect(bp.totalCost).toBe(expectedCost);
+  });
+
+  it('validates phase, workspace size, and funds and conserves exact net worth on load', () => {
+    const source = new DustSimulation(56, 56);
+    source.paintWallDisc(10, 20, 0, WALL_COST);
+    source.setCell(source.index(20, 20), MaterialId.ICE);
+    const drain = source.placeDrain(
+      15,
+      15,
+      { base: false, intermediate: true, keystone: true },
+      DRAIN_BASE_COST
+    )!;
+    source.upgradeDrainSize(drain.node.id, DRAIN_SIZE_TIERS[1].upgradeCost);
+    const bp = captureBlueprint(source, 1, 0, 'Test Reactor');
+
+    // Target workspace is smaller (36x36) with some existing loose Diamond and cash
+    const target = new DustSimulation(36, 36);
+    target.setCell(target.index(5, 5), MaterialId.DIAMOND);
+
+    // Blocked if maxWorkspaceLevel < bp.workspaceLevel
+    expect(
+      canLoadBlueprint(bp, {
+        phase: 4,
+        maxWorkspaceLevel: 0,
+        money: bp.totalCost,
+        sim: target,
+      }).ok
+    ).toBe(false);
+
+    // Blocked if phase too low for Walls (Phase 4)
+    expect(
+      canLoadBlueprint(bp, {
+        phase: 3,
+        maxWorkspaceLevel: 1,
+        money: bp.totalCost,
+        sim: target,
+      }).ok
+    ).toBe(false);
+
+    // Blocked if projected funds < bp.totalCost
+    expect(
+      canLoadBlueprint(bp, {
+        phase: 4,
+        maxWorkspaceLevel: 1,
+        money: 0,
+        sim: target,
+      }).ok
+    ).toBe(false);
+
+    // Succeeds when funds + current loose value >= bp.totalCost
+    const startingMoney = bp.totalCost + 500;
+    const netWorthBefore =
+      startingMoney +
+      target.getSummary().totalValue +
+      computeHardwareRefundValue(target);
+
+    expect(
+      canLoadBlueprint(bp, {
+        phase: 4,
+        maxWorkspaceLevel: 1,
+        money: startingMoney,
+        sim: target,
+      }).ok
+    ).toBe(true);
+
+    const applied = applyBlueprint(target, bp);
+    const moneyAfter = startingMoney + applied.netMoneyDelta;
+    const netWorthAfter =
+      moneyAfter +
+      target.getSummary().totalValue +
+      computeHardwareRefundValue(target);
+
+    // Exact conservation of net worth (zero dollars created or destroyed)
+    expect(netWorthAfter).toBe(netWorthBefore);
+    expect(target.width).toBe(56);
+    expect(target.getWallCount()).toBe(1);
+    expect(target.getCount(MaterialId.ICE)).toBe(1);
+    expect(target.getCount(MaterialId.DIAMOND)).toBe(0);
+    expect(target.drains.length).toBe(1);
+    expect(target.drains[0].sizeLevel).toBe(1);
+    expect(target.drains[0].filter).toEqual({
+      base: false,
+      intermediate: true,
+      keystone: true,
+    });
   });
 });

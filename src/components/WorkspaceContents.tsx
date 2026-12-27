@@ -1,6 +1,22 @@
-import React from 'react';
-import { AlertTriangle, Layers, RotateCcw, Sparkles } from 'lucide-react';
-import { ALL_NON_EMPTY_MATERIALS } from '../engine/materials';
+import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Bookmark,
+  Check,
+  Download,
+  Layers,
+  Pencil,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  BlueprintLoadCheck,
+  ReactorBlueprint,
+} from '../engine/blueprints';
+import { ALL_NON_EMPTY_MATERIALS, MaterialId } from '../engine/materials';
 import { WorkspaceSummary } from '../engine/simulation';
 import { formatCount, formatMoney } from '../utils/format';
 
@@ -10,7 +26,14 @@ interface WorkspaceContentsProps {
   totalSoldParticles: number;
   discoveredCount: number;
   totalMaterials: number;
+  blueprints: Array<ReactorBlueprint | null>;
+  getBlueprintLoadCheck: (bp: ReactorBlueprint) => BlueprintLoadCheck;
+  onSaveBlueprint: (slotIndex: number) => void;
+  onLoadBlueprint: (slotIndex: number) => void;
+  onRenameBlueprint: (slotIndex: number, name: string) => void;
+  onDeleteBlueprint: (slotIndex: number) => void;
   onResetGame: () => void;
+  onDevCheat: () => void;
 }
 
 export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
@@ -19,8 +42,49 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
   totalSoldParticles,
   discoveredCount,
   totalMaterials,
+  blueprints,
+  getBlueprintLoadCheck,
+  onSaveBlueprint,
+  onLoadBlueprint,
+  onRenameBlueprint,
+  onDeleteBlueprint,
   onResetGame,
+  onDevCheat,
 }) => {
+  const cheatRef = useRef<{ expect: 'lifetime' | 'discovered'; pairs: number }>({
+    expect: 'lifetime',
+    pairs: 0,
+  });
+  const [confirmLoadSlot, setConfirmLoadSlot] = useState<number | null>(null);
+  const [editingSlot, setEditingSlot] = useState<number | null>(null);
+  const [draftName, setDraftName] = useState<string>('');
+
+  const handleStatClick = (stat: 'lifetime' | 'sold' | 'discovered') => {
+    const state = cheatRef.current;
+    if (stat === 'lifetime') {
+      if (state.expect === 'lifetime') {
+        state.expect = 'discovered';
+      } else {
+        cheatRef.current = { expect: 'discovered', pairs: 0 };
+      }
+      return;
+    }
+    if (stat === 'discovered') {
+      if (state.expect === 'discovered') {
+        state.pairs += 1;
+        state.expect = 'lifetime';
+      } else {
+        cheatRef.current = { expect: 'lifetime', pairs: 0 };
+      }
+      return;
+    }
+    const triggered = state.expect === 'lifetime' && state.pairs >= 5;
+    cheatRef.current = { expect: 'lifetime', pairs: 0 };
+    if (triggered) {
+      onDevCheat();
+    }
+  };
+
   const rows = ALL_NON_EMPTY_MATERIALS.map((mat) => {
     const count = summary.counts[mat.id] ?? 0;
     return {
@@ -34,6 +98,26 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
 
   const fillPct =
     summary.capacity > 0 ? (summary.totalParticles / summary.capacity) * 100 : 0;
+
+  const iceCount = summary.counts[MaterialId.ICE] ?? 0;
+  const hasSavableLayout =
+    summary.wallCount > 0 ||
+    summary.drainCount > 0 ||
+    summary.spoutCount > 0 ||
+    iceCount > 0;
+  const hasAnythingInSpace =
+    summary.totalParticles > 0 ||
+    summary.wallCount > 0 ||
+    summary.drainCount > 0 ||
+    summary.spoutCount > 0;
+
+  const commitRename = (slotIndex: number) => {
+    const trimmed = draftName.trim();
+    if (trimmed) {
+      onRenameBlueprint(slotIndex, trimmed);
+    }
+    setEditingSlot(null);
+  };
 
   return (
     <div className="panel-scroll">
@@ -88,19 +172,215 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
       </section>
 
       <section className="panel-section stats-grid">
-        <div className="stat-box">
+        <div className="stat-box" onClick={() => handleStatClick('lifetime')}>
           <span className="stat-label">Lifetime Earned</span>
           <span className="stat-value">{formatMoney(lifetimeEarned)}</span>
         </div>
-        <div className="stat-box">
+        <div className="stat-box" onClick={() => handleStatClick('sold')}>
           <span className="stat-label">Particles Sold</span>
           <span className="stat-value">{formatCount(totalSoldParticles)}</span>
         </div>
-        <div className="stat-box">
+        <div className="stat-box" onClick={() => handleStatClick('discovered')}>
           <span className="stat-label">Discovered</span>
           <span className="stat-value">
             {discoveredCount} / {totalMaterials}
           </span>
+        </div>
+      </section>
+
+      {/* Reactor Blueprints */}
+      <section className="panel-section">
+        <div className="section-heading">
+          <Bookmark size={14} />
+          <span>Reactor Blueprints</span>
+        </div>
+        <p className="section-hint">
+          Saves placed Walls, Drains, Spouts &amp; Ice dividers. Loading sells current
+          materials and refunds existing hardware before building the saved layout.
+        </p>
+
+        <div className="bp-list">
+          {blueprints.map((bp, slotIndex) => {
+            if (!bp) {
+              return (
+                <div key={slotIndex} className="upgrade-card bp-card empty">
+                  <div className="upgrade-header">
+                    <div>
+                      <div className="upgrade-title">Slot {slotIndex + 1}</div>
+                      <div className="upgrade-desc">Empty blueprint slot</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="buy-btn"
+                    disabled={!hasSavableLayout}
+                    onClick={() => onSaveBlueprint(slotIndex)}
+                    title={
+                      hasSavableLayout
+                        ? 'Save current Walls, Drains, Spouts & Ice dividers'
+                        : 'Place Walls, Drains, Spouts, or Ice first'
+                    }
+                  >
+                    <Save size={13} /> Save Current Layout
+                  </button>
+                </div>
+              );
+            }
+
+            const check = getBlueprintLoadCheck(bp);
+            const parts = [
+              bp.drains.length > 0 && `${bp.drains.length}D`,
+              bp.spouts.length > 0 && `${bp.spouts.length}S`,
+              bp.wallCount > 0 && `${bp.wallCount}W`,
+              bp.iceCount > 0 && `${bp.iceCount} Ice`,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            const isEditing = editingSlot === slotIndex;
+            const isConfirmingLoad = confirmLoadSlot === slotIndex;
+
+            return (
+              <div key={slotIndex} className="upgrade-card bp-card">
+                <div className="upgrade-header">
+                  <div className="bp-title-wrap">
+                    {isEditing ? (
+                      <div className="bp-rename-row">
+                        <input
+                          type="text"
+                          className="bp-name-input"
+                          value={draftName}
+                          maxLength={28}
+                          autoFocus
+                          onChange={(e) => setDraftName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitRename(slotIndex);
+                            if (e.key === 'Escape') setEditingSlot(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="bp-icon-btn"
+                          aria-label="Save name"
+                          onClick={() => commitRename(slotIndex)}
+                        >
+                          <Check size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="bp-icon-btn"
+                          aria-label="Cancel rename"
+                          onClick={() => setEditingSlot(null)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="upgrade-title">
+                        <span>{bp.name}</span>
+                        <span className="tier-pill">
+                          {bp.size}×{bp.size}
+                        </span>
+                        <button
+                          type="button"
+                          className="bp-icon-btn subtle"
+                          aria-label={`Rename ${bp.name}`}
+                          title="Rename blueprint"
+                          onClick={() => {
+                            setEditingSlot(slotIndex);
+                            setDraftName(bp.name);
+                          }}
+                        >
+                          <Pencil size={11} />
+                        </button>
+                      </div>
+                    )}
+                    <div className="upgrade-desc">
+                      {parts || 'Empty'} · Cost {formatMoney(bp.totalCost)}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="bp-icon-btn danger"
+                    aria-label={`Delete ${bp.name}`}
+                    title="Delete blueprint"
+                    onClick={() => {
+                      if (confirmLoadSlot === slotIndex) setConfirmLoadSlot(null);
+                      onDeleteBlueprint(slotIndex);
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+
+                {!check.ok && (
+                  <div className="bp-blocked-note">
+                    {check.shortfall !== undefined
+                      ? `Need ${formatMoney(check.shortfall)} more to build`
+                      : check.reason}
+                  </div>
+                )}
+
+                {isConfirmingLoad ? (
+                  <div className="downsize-warning-box" role="alert">
+                    <div className="downsize-warning-text">
+                      <AlertTriangle size={14} />
+                      <span>
+                        Loading sells all current materials and replaces existing
+                        hardware with <strong>{bp.name}</strong>.
+                      </span>
+                    </div>
+                    <div className="downsize-actions">
+                      <button
+                        type="button"
+                        className="downsize-confirm-btn"
+                        onClick={() => {
+                          setConfirmLoadSlot(null);
+                          onLoadBlueprint(slotIndex);
+                        }}
+                      >
+                        Confirm Load
+                      </button>
+                      <button
+                        type="button"
+                        className="downsize-cancel-btn"
+                        onClick={() => setConfirmLoadSlot(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bp-actions">
+                    <button
+                      type="button"
+                      className="buy-btn"
+                      disabled={!check.ok}
+                      onClick={() => {
+                        if (hasAnythingInSpace) {
+                          setConfirmLoadSlot(slotIndex);
+                        } else {
+                          onLoadBlueprint(slotIndex);
+                        }
+                      }}
+                    >
+                      <Download size={13} /> Load
+                    </button>
+                    <button
+                      type="button"
+                      className="bp-secondary-btn"
+                      disabled={!hasSavableLayout}
+                      onClick={() => onSaveBlueprint(slotIndex)}
+                      title="Overwrite this slot with your current layout"
+                    >
+                      <Save size={13} /> Overwrite
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

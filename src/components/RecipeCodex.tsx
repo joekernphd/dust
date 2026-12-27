@@ -11,10 +11,10 @@ interface RecipeCodexProps {
 }
 
 const TIER_LABELS: Record<number, string> = {
-  1: 'Tier 1 — Starter Reaction',
-  2: 'Tier 2 — Thermal Synthesis',
-  3: 'Tier 3 — Salt & Vertical Vapor',
-  4: 'Tier 4 — Grand Synthesis',
+  1: 'Phase 1 — Starter Reaction',
+  2: 'Phase 2 — Thermal Synthesis',
+  3: 'Phase 3 — Salt & Vertical Vapor',
+  4: 'Phase 4 — Grand Synthesis',
 };
 
 const RecipeCard: React.FC<{

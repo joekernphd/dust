@@ -1,15 +1,38 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
+  Cpu,
   FlaskConical,
   Layers,
   Pause,
   Pin,
   Play,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
+import {
+  BLUEPRINT_SLOT_COUNT,
+  ReactorBlueprint,
+  applyBlueprint,
+  canLoadBlueprint,
+  captureBlueprint,
+} from './engine/blueprints';
+import {
+  DEFAULT_DRAIN_FILTER,
+  DEFAULT_HARDWARE_ERASE_FILTER,
+  DRAIN_BASE_COST,
+  DRAIN_SIZE_TIERS,
+  DrainNode,
+  HardwareEraseFilter,
+  HardwareFilter,
+  SPOUT_BASE_COST,
+  SPOUT_THROUGHPUT_TIERS,
+  SPOUT_UNLOCK_PHASE,
+  SpoutNode,
+  WALL_COST,
+} from './engine/hardware';
 import {
   ALL_NON_EMPTY_MATERIALS,
   BASE_MATERIAL_IDS,
@@ -24,7 +47,13 @@ import {
   EraserFilter,
   WorkspaceSummary,
 } from './engine/simulation';
-import { BRUSH_TIERS, MATERIAL_UNLOCKS, WORKSPACE_TIERS } from './engine/upgrades';
+import {
+  BRUSH_TIERS,
+  HARDWARE_UNLOCK_PHASE,
+  PHASE_TIERS,
+  WORKSPACE_TIERS,
+  getUnlockedMaterialsForPhase,
+} from './engine/upgrades';
 import {
   clearSavedGame,
   decodeGrid,
@@ -33,13 +62,14 @@ import {
   saveGame,
 } from './state/persistence';
 import { formatMoney } from './utils/format';
-import { BrushTool, SandboxCanvas } from './components/SandboxCanvas';
+import { BrushTool, SandboxCanvas, SelectedHardware } from './components/SandboxCanvas';
 import { MaterialPalette } from './components/MaterialPalette';
 import { ShopPanel } from './components/ShopPanel';
+import { HardwarePanel } from './components/HardwarePanel';
 import { RecipeCodex } from './components/RecipeCodex';
 import { WorkspaceContents } from './components/WorkspaceContents';
 
-type SideTab = 'shop' | 'recipes' | 'contents';
+type SideTab = 'shop' | 'hardware' | 'recipes' | 'contents';
 
 interface ToastMessage {
   id: number;
@@ -59,17 +89,30 @@ function createInitialState() {
         // Fallback to clean grid if corrupt
       }
     }
+    try {
+      const rawWalls =
+        saved.wallsBase64 && saved.gridWidth === tier.size && saved.gridHeight === tier.size
+          ? decodeGrid(saved.wallsBase64)
+          : null;
+      sim.loadHardware(rawWalls, saved.drains, saved.spouts);
+    } catch {
+      // Fallback to no hardware if corrupt
+    }
     return {
       sim,
       money: saved.money,
       lifetimeEarned: saved.lifetimeEarned,
       totalSoldParticles: saved.totalSoldParticles,
+      phase: saved.phase,
       workspaceLevel: saved.workspaceLevel,
+      maxWorkspaceLevel: saved.maxWorkspaceLevel,
       brushLevel: saved.brushLevel,
-      unlockedMaterials: new Set<MaterialId>(saved.unlockedMaterials),
       discoveredMaterials: new Set<MaterialId>(saved.discoveredMaterials),
       discoveredRecipes: new Set<string>(saved.discoveredRecipes),
       pinnedRecipes: new Set<string>(saved.pinnedRecipes),
+      sellFilter: saved.sellFilter,
+      sellHardwareFilter: saved.sellHardwareFilter,
+      blueprints: saved.blueprints,
     };
   }
 
@@ -79,12 +122,18 @@ function createInitialState() {
     money: 0,
     lifetimeEarned: 0,
     totalSoldParticles: 0,
+    phase: 0,
     workspaceLevel: 0,
+    maxWorkspaceLevel: 0,
     brushLevel: 0,
-    unlockedMaterials: new Set<MaterialId>([MaterialId.DUST]),
     discoveredMaterials: new Set<MaterialId>([MaterialId.DUST]),
     discoveredRecipes: new Set<string>(),
     pinnedRecipes: new Set<string>(),
+    sellFilter: { ...ALL_ERASER_FILTER },
+    sellHardwareFilter: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    blueprints: Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null) as Array<
+      ReactorBlueprint | null
+    >,
   };
 }
 
@@ -105,14 +154,19 @@ export const App: React.FC = () => {
   const [totalSoldParticles, setTotalSoldParticles] = useState<number>(
     initialRef.current.totalSoldParticles
   );
+  const [phase, setPhase] = useState<number>(initialRef.current.phase);
   const [workspaceLevel, setWorkspaceLevel] = useState<number>(
     initialRef.current.workspaceLevel
+  );
+  const [maxWorkspaceLevel, setMaxWorkspaceLevel] = useState<number>(
+    initialRef.current.maxWorkspaceLevel
   );
   const [brushLevel, setBrushLevel] = useState<number>(
     initialRef.current.brushLevel
   );
-  const [unlockedMaterials, setUnlockedMaterials] = useState<Set<MaterialId>>(
-    initialRef.current.unlockedMaterials
+  const unlockedMaterials = useMemo(
+    () => getUnlockedMaterialsForPhase(phase),
+    [phase]
   );
   const [discoveredMaterials, setDiscoveredMaterials] = useState<Set<MaterialId>>(
     initialRef.current.discoveredMaterials
@@ -123,11 +177,36 @@ export const App: React.FC = () => {
   const [pinnedRecipes, setPinnedRecipes] = useState<Set<string>>(
     initialRef.current.pinnedRecipes
   );
+  const [blueprints, setBlueprints] = useState<Array<ReactorBlueprint | null>>(
+    initialRef.current.blueprints
+  );
 
   const [selectedTool, setSelectedTool] = useState<BrushTool>(MaterialId.DUST);
   const [eraserFilter, setEraserFilter] = useState<EraserFilter>(() => ({
     ...ALL_ERASER_FILTER,
   }));
+  const [sellFilter, setSellFilter] = useState<EraserFilter>(() => ({
+    ...initialRef.current!.sellFilter,
+  }));
+  const [sellHardwareFilter, setSellHardwareFilter] = useState<HardwareEraseFilter>(
+    () => ({ ...initialRef.current!.sellHardwareFilter })
+  );
+  const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
+  const [hardwareEraseFilter, setHardwareEraseFilter] =
+    useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
+  const [placementDrainFilter, setPlacementDrainFilter] = useState<HardwareFilter>(
+    () => ({ ...DEFAULT_DRAIN_FILTER })
+  );
+  const [placementSpoutMaterial, setPlacementSpoutMaterial] = useState<MaterialId>(
+    MaterialId.DUST
+  );
+  const [selectedHardware, setSelectedHardware] = useState<SelectedHardware>(null);
+  const [drains, setDrains] = useState<DrainNode[]>(() =>
+    simRef.current.drains.map((d) => ({ ...d, filter: { ...d.filter } }))
+  );
+  const [spouts, setSpouts] = useState<SpoutNode[]>(() =>
+    simRef.current.spouts.map((s) => ({ ...s }))
+  );
   const [brushRadius, setBrushRadius] = useState<number>(
     () => BRUSH_TIERS[initialRef.current!.brushLevel]?.radius ?? 0
   );
@@ -150,8 +229,9 @@ export const App: React.FC = () => {
     }, 3400);
   }, []);
 
+  const nextPhase = PHASE_TIERS[phase + 1] ?? null;
   const currentTier = WORKSPACE_TIERS[workspaceLevel];
-  const nextTier = WORKSPACE_TIERS[workspaceLevel + 1] ?? null;
+  const nextTier = WORKSPACE_TIERS[maxWorkspaceLevel + 1] ?? null;
   const nextBrush = BRUSH_TIERS[brushLevel + 1] ?? null;
 
   const persistNow = useCallback(
@@ -159,41 +239,63 @@ export const App: React.FC = () => {
       money?: number;
       lifetimeEarned?: number;
       totalSoldParticles?: number;
+      phase?: number;
       workspaceLevel?: number;
+      maxWorkspaceLevel?: number;
       brushLevel?: number;
-      unlockedMaterials?: Set<MaterialId>;
       discoveredMaterials?: Set<MaterialId>;
       discoveredRecipes?: Set<string>;
       pinnedRecipes?: Set<string>;
+      sellFilter?: EraserFilter;
+      sellHardwareFilter?: HardwareEraseFilter;
+      blueprints?: Array<ReactorBlueprint | null>;
     }) => {
       const sim = simRef.current;
+      const effectivePhase = overrides?.phase ?? phase;
+      const effectiveWs = overrides?.workspaceLevel ?? workspaceLevel;
+      const effectiveMaxWs = Math.max(
+        effectiveWs,
+        overrides?.maxWorkspaceLevel ?? maxWorkspaceLevel
+      );
       saveGame({
         version: 1,
         money: overrides?.money ?? moneyRef.current,
         lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarned,
         totalSoldParticles: overrides?.totalSoldParticles ?? totalSoldParticles,
-        workspaceLevel: overrides?.workspaceLevel ?? workspaceLevel,
+        phase: effectivePhase,
+        workspaceLevel: effectiveWs,
+        maxWorkspaceLevel: effectiveMaxWs,
         brushLevel: overrides?.brushLevel ?? brushLevel,
-        unlockedMaterials: Array.from(overrides?.unlockedMaterials ?? unlockedMaterials),
+        unlockedMaterials: Array.from(getUnlockedMaterialsForPhase(effectivePhase)),
         discoveredMaterials: Array.from(
           overrides?.discoveredMaterials ?? discoveredMaterials
         ),
         discoveredRecipes: Array.from(overrides?.discoveredRecipes ?? discoveredRecipes),
         pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
+        sellFilter: overrides?.sellFilter ?? sellFilter,
+        sellHardwareFilter: overrides?.sellHardwareFilter ?? sellHardwareFilter,
         gridWidth: sim.width,
         gridHeight: sim.height,
         gridBase64: encodeGrid(sim.cells),
+        wallsBase64: encodeGrid(sim.walls),
+        drains: sim.drains.map((d) => ({ ...d, filter: { ...d.filter } })),
+        spouts: sim.spouts.map((s) => ({ ...s })),
+        blueprints: overrides?.blueprints ?? blueprints,
       });
     },
     [
       lifetimeEarned,
       totalSoldParticles,
+      phase,
       workspaceLevel,
+      maxWorkspaceLevel,
       brushLevel,
-      unlockedMaterials,
       discoveredMaterials,
       discoveredRecipes,
       pinnedRecipes,
+      sellFilter,
+      sellHardwareFilter,
+      blueprints,
     ]
   );
 
@@ -225,6 +327,197 @@ export const App: React.FC = () => {
       return next;
     });
   }, []);
+
+  const syncHardwareSnapshots = useCallback(() => {
+    const sim = simRef.current;
+    setDrains(sim.drains.map((d) => ({ ...d, filter: { ...d.filter } })));
+    setSpouts(sim.spouts.map((s) => ({ ...s })));
+    setSummary(sim.getSummary());
+    setSelectedHardware((prev) => {
+      if (!prev) return null;
+      if (prev.kind === 'drain' && !sim.drains.some((d) => d.id === prev.id)) {
+        return null;
+      }
+      if (prev.kind === 'spout' && !sim.spouts.some((s) => s.id === prev.id)) {
+        return null;
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleAutoEconomy = useCallback(
+    (soldValue: number, soldParticles: number, spentValue: number) => {
+      setMoney(moneyRef.current);
+      if (soldValue > 0) {
+        setLifetimeEarned((prev) => prev + soldValue);
+      }
+      if (soldParticles > 0) {
+        setTotalSoldParticles((prev) => prev + soldParticles);
+      }
+      // Keep spentValue referenced for clarity; moneyRef is already updated per-tick
+      void spentValue;
+    },
+    []
+  );
+
+  const handleTogglePlacementDrainFilter = useCallback(
+    (category: MaterialCategory) => {
+      setPlacementDrainFilter((prev) => ({
+        ...prev,
+        [category]: !prev[category],
+      }));
+    },
+    []
+  );
+
+  const handlePlaceDrain = useCallback(
+    (x: number, y: number) => {
+      if (moneyRef.current < DRAIN_BASE_COST) {
+        showToast(`Need ${formatMoney(DRAIN_BASE_COST)} to place a Drain`, '#f87171');
+        return;
+      }
+      const res = simRef.current.placeDrain(
+        x,
+        y,
+        placementDrainFilter,
+        moneyRef.current
+      );
+      if (!res) {
+        showToast('Too close to another device', '#fb923c');
+        return;
+      }
+      const nextMoney = Math.max(0, moneyRef.current - res.spent);
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      setSelectedHardware({ kind: 'drain', id: res.node.id });
+      setSelectedTool('hw-select');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [placementDrainFilter, showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handlePlaceSpout = useCallback(
+    (x: number, y: number) => {
+      if (phase < SPOUT_UNLOCK_PHASE) return;
+      if (moneyRef.current < SPOUT_BASE_COST) {
+        showToast(`Need ${formatMoney(SPOUT_BASE_COST)} to place a Spout`, '#f87171');
+        return;
+      }
+      const res = simRef.current.placeSpout(
+        x,
+        y,
+        placementSpoutMaterial,
+        moneyRef.current
+      );
+      if (!res) {
+        showToast('Too close to another device', '#fb923c');
+        return;
+      }
+      const nextMoney = Math.max(0, moneyRef.current - res.spent);
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      setSelectedHardware({ kind: 'spout', id: res.node.id });
+      setSelectedTool('hw-select');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [phase, placementSpoutMaterial, showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleUpgradeDrain = useCallback(
+    (id: number) => {
+      const res = simRef.current.upgradeDrainSize(id, moneyRef.current);
+      if (!res) return;
+      const nextMoney = Math.max(0, moneyRef.current - res.spent);
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      const tier = DRAIN_SIZE_TIERS[res.node.sizeLevel];
+      showToast(`Drain #${id} upgraded to ${tier.label} (r=${tier.radius})!`, '#34d399');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleToggleDrainFilter = useCallback(
+    (id: number, category: MaterialCategory) => {
+      const drain = simRef.current.drains.find((d) => d.id === id);
+      if (!drain) return;
+      simRef.current.setDrainFilter(id, {
+        ...drain.filter,
+        [category]: !drain.filter[category],
+      });
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleRemoveDrain = useCallback(
+    (id: number) => {
+      const refunded = simRef.current.removeDrain(id);
+      if (refunded <= 0) return;
+      const nextMoney = moneyRef.current + refunded;
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      showToast(`Removed Drain #${id} (+${formatMoney(refunded)})`, '#34d399');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleUpgradeSpout = useCallback(
+    (id: number) => {
+      const res = simRef.current.upgradeSpoutThroughput(id, moneyRef.current);
+      if (!res) return;
+      const nextMoney = Math.max(0, moneyRef.current - res.spent);
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      const tier = SPOUT_THROUGHPUT_TIERS[res.node.throughputLevel];
+      showToast(`Spout #${id} upgraded to ${tier.label}!`, '#c084fc');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleChangeSpoutMaterial = useCallback(
+    (id: number, matId: MaterialId) => {
+      if (!unlockedMaterials.has(matId)) return;
+      simRef.current.setSpoutMaterial(id, matId);
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [unlockedMaterials, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleRemoveSpout = useCallback(
+    (id: number) => {
+      const refunded = simRef.current.removeSpout(id);
+      if (refunded <= 0) return;
+      const nextMoney = moneyRef.current + refunded;
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      showToast(`Removed Spout #${id} (+${formatMoney(refunded)})`, '#c084fc');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleClearAllHardware = useCallback(() => {
+    const refunded = simRef.current.clearHardware();
+    if (refunded <= 0) return;
+    const nextMoney = moneyRef.current + refunded;
+    moneyRef.current = nextMoney;
+    setMoney(nextMoney);
+    setSelectedHardware(null);
+    showToast(`Cleared all hardware (+${formatMoney(refunded)})`, '#fb923c');
+    syncHardwareSnapshots();
+    persistNow({ money: nextMoney });
+  }, [showToast, syncHardwareSnapshots, persistNow]);
 
   const handleSimTick = useCallback(
     (formedMaterials: MaterialId[], triggeredRecipes: string[]) => {
@@ -278,10 +571,14 @@ export const App: React.FC = () => {
   );
 
   const handleSellWorkspace = useCallback(() => {
-    const result = simRef.current.sellAll();
-    if (result.particlesSold === 0) return;
+    const result = simRef.current.sellAll(sellFilter);
+    const hwResult = simRef.current.sellHardware(sellHardwareFilter);
+    const totalRefund = result.totalValue + hwResult.refunded;
+    const hwRemovedCount =
+      hwResult.removedWalls + hwResult.removedDrains + hwResult.removedSpouts;
+    if (result.particlesSold === 0 && hwRemovedCount === 0) return;
 
-    const nextMoney = moneyRef.current + result.totalValue;
+    const nextMoney = moneyRef.current + totalRefund;
     moneyRef.current = nextMoney;
     const nextLifetime = lifetimeEarned + result.totalValue;
     const nextSold = totalSoldParticles + result.particlesSold;
@@ -289,34 +586,141 @@ export const App: React.FC = () => {
     setMoney(nextMoney);
     setLifetimeEarned(nextLifetime);
     setTotalSoldParticles(nextSold);
-    setSummary(simRef.current.getSummary());
-    setSellPop({ id: Date.now(), amount: result.totalValue });
+    if (hwRemovedCount > 0) {
+      syncHardwareSnapshots();
+    } else {
+      setSummary(simRef.current.getSummary());
+    }
+    setSellPop({ id: Date.now(), amount: totalRefund });
 
     persistNow({
       money: nextMoney,
       lifetimeEarned: nextLifetime,
       totalSoldParticles: nextSold,
     });
-  }, [lifetimeEarned, totalSoldParticles, persistNow]);
+  }, [
+    sellFilter,
+    sellHardwareFilter,
+    lifetimeEarned,
+    totalSoldParticles,
+    syncHardwareSnapshots,
+    persistNow,
+  ]);
+
+  const handleToggleSellCategory = useCallback(
+    (category: MaterialCategory) => {
+      setSellFilter((prev) => {
+        const next = { ...prev, [category]: !prev[category] };
+        persistNow({ sellFilter: next });
+        return next;
+      });
+    },
+    [persistNow]
+  );
+
+  const handleToggleSellHardwareCategory = useCallback(
+    (category: keyof HardwareEraseFilter) => {
+      setSellHardwareFilter((prev) => {
+        const next = { ...prev, [category]: !prev[category] };
+        persistNow({ sellHardwareFilter: next });
+        return next;
+      });
+    },
+    [persistNow]
+  );
 
   const handleBuyWorkspaceUpgrade = useCallback(() => {
-    if (!nextTier || moneyRef.current < nextTier.cost) return;
+    if (
+      !nextTier ||
+      nextTier.requiredPhase > phase ||
+      moneyRef.current < nextTier.cost
+    ) {
+      return;
+    }
 
     const nextMoney = moneyRef.current - nextTier.cost;
     moneyRef.current = nextMoney;
-    const nextLevel = workspaceLevel + 1;
+    const nextLevel = maxWorkspaceLevel + 1;
 
     simRef.current.resize(nextTier.size, nextTier.size);
     setMoney(nextMoney);
     setWorkspaceLevel(nextLevel);
-    setSummary(simRef.current.getSummary());
+    setMaxWorkspaceLevel(nextLevel);
+    syncHardwareSnapshots();
 
     showToast(
       `Upgraded to ${nextTier.name} (${nextTier.size}×${nextTier.size})!`,
       '#38bdf8'
     );
-    persistNow({ money: nextMoney, workspaceLevel: nextLevel });
-  }, [nextTier, workspaceLevel, showToast, persistNow]);
+    persistNow({
+      money: nextMoney,
+      workspaceLevel: nextLevel,
+      maxWorkspaceLevel: nextLevel,
+    });
+  }, [nextTier, phase, maxWorkspaceLevel, showToast, syncHardwareSnapshots, persistNow]);
+
+  const handleSwitchWorkspaceSize = useCallback(
+    (targetLevel: number) => {
+      if (
+        targetLevel < 0 ||
+        targetLevel > maxWorkspaceLevel ||
+        targetLevel === workspaceLevel
+      ) {
+        return;
+      }
+
+      const targetTier = WORKSPACE_TIERS[targetLevel];
+      const sim = simRef.current;
+
+      if (targetLevel < workspaceLevel) {
+        const matRes = sim.sellAll();
+        const hwRefund = sim.clearHardware();
+        const totalRefund = matRes.totalValue + hwRefund;
+        const nextMoney = moneyRef.current + totalRefund;
+        moneyRef.current = nextMoney;
+        const nextLifetime = lifetimeEarned + matRes.totalValue;
+        const nextSold = totalSoldParticles + matRes.particlesSold;
+
+        sim.resize(targetTier.size, targetTier.size);
+        setMoney(nextMoney);
+        setLifetimeEarned(nextLifetime);
+        setTotalSoldParticles(nextSold);
+        setWorkspaceLevel(targetLevel);
+        setSelectedHardware(null);
+        if (totalRefund > 0) {
+          setSellPop({ id: Date.now(), amount: totalRefund });
+        }
+        syncHardwareSnapshots();
+        showToast(
+          `Downsized to ${targetTier.size}×${targetTier.size}${
+            totalRefund > 0 ? ` (+${formatMoney(totalRefund)})` : ''
+          }`,
+          '#fb923c'
+        );
+        persistNow({
+          money: nextMoney,
+          lifetimeEarned: nextLifetime,
+          totalSoldParticles: nextSold,
+          workspaceLevel: targetLevel,
+        });
+      } else {
+        sim.resize(targetTier.size, targetTier.size);
+        setWorkspaceLevel(targetLevel);
+        syncHardwareSnapshots();
+        showToast(`Switched to ${targetTier.size}×${targetTier.size}`, '#38bdf8');
+        persistNow({ workspaceLevel: targetLevel });
+      }
+    },
+    [
+      maxWorkspaceLevel,
+      workspaceLevel,
+      lifetimeEarned,
+      totalSoldParticles,
+      syncHardwareSnapshots,
+      showToast,
+      persistNow,
+    ]
+  );
 
   const handleToggleEraserCategory = useCallback((category: MaterialCategory) => {
     setEraserFilter((prev) => ({
@@ -324,6 +728,16 @@ export const App: React.FC = () => {
       [category]: !prev[category],
     }));
   }, []);
+
+  const handleToggleHardwareEraseCategory = useCallback(
+    (category: keyof HardwareEraseFilter) => {
+      setHardwareEraseFilter((prev) => ({
+        ...prev,
+        [category]: !prev[category],
+      }));
+    },
+    []
+  );
 
   const handleTogglePinRecipe = useCallback(
     (recipeId: string) => {
@@ -342,7 +756,13 @@ export const App: React.FC = () => {
   );
 
   const handleBuyBrushUpgrade = useCallback(() => {
-    if (!nextBrush || moneyRef.current < nextBrush.cost) return;
+    if (
+      !nextBrush ||
+      nextBrush.requiredPhase > phase ||
+      moneyRef.current < nextBrush.cost
+    ) {
+      return;
+    }
 
     const nextMoney = moneyRef.current - nextBrush.cost;
     moneyRef.current = nextMoney;
@@ -357,43 +777,153 @@ export const App: React.FC = () => {
       '#38bdf8'
     );
     persistNow({ money: nextMoney, brushLevel: nextLevel });
-  }, [nextBrush, brushLevel, showToast, persistNow]);
+  }, [nextBrush, phase, brushLevel, showToast, persistNow]);
 
-  const handleUnlockMaterial = useCallback(
-    (matId: MaterialId) => {
-      const def = MATERIAL_UNLOCKS.find((u) => u.materialId === matId);
-      if (
-        !def ||
-        unlockedMaterials.has(matId) ||
-        (def.requiresMaterial !== undefined &&
-          !unlockedMaterials.has(def.requiresMaterial)) ||
-        moneyRef.current < def.unlockCost
-      ) {
+  const handleAdvancePhase = useCallback(() => {
+    if (!nextPhase || moneyRef.current < nextPhase.cost) {
+      return;
+    }
+
+    const nextMoney = moneyRef.current - nextPhase.cost;
+    moneyRef.current = nextMoney;
+    const newPhase = nextPhase.phase;
+
+    const nextDiscovered = new Set(discoveredMaterials);
+    for (const matId of nextPhase.unlocksMaterials) {
+      nextDiscovered.add(matId);
+    }
+
+    setMoney(nextMoney);
+    setPhase(newPhase);
+    setDiscoveredMaterials(nextDiscovered);
+
+    const firstUnlocked = nextPhase.unlocksMaterials[0];
+    if (firstUnlocked !== undefined) {
+      setSelectedTool(firstUnlocked);
+    }
+
+    showToast(
+      `Unlocked ${nextPhase.name}!`,
+      firstUnlocked !== undefined ? MATERIALS[firstUnlocked].hex : '#38bdf8'
+    );
+    persistNow({
+      money: nextMoney,
+      phase: newPhase,
+      discoveredMaterials: nextDiscovered,
+    });
+  }, [nextPhase, discoveredMaterials, showToast, persistNow]);
+
+  const handleSaveBlueprint = useCallback(
+    (slotIndex: number) => {
+      const existingName = blueprints[slotIndex]?.name ?? `Blueprint ${slotIndex + 1}`;
+      const bp = captureBlueprint(
+        simRef.current,
+        workspaceLevel,
+        slotIndex,
+        existingName
+      );
+      const next = blueprints.map((item, i) => (i === slotIndex ? bp : item));
+      setBlueprints(next);
+      showToast(`Saved "${bp.name}" (${bp.size}×${bp.size})`, '#38bdf8');
+      persistNow({ blueprints: next });
+    },
+    [blueprints, workspaceLevel, showToast, persistNow]
+  );
+
+  const handleGetBlueprintLoadCheck = useCallback(
+    (bp: ReactorBlueprint) =>
+      canLoadBlueprint(bp, {
+        phase,
+        maxWorkspaceLevel,
+        money,
+        sim: simRef.current,
+      }),
+    [phase, maxWorkspaceLevel, money]
+  );
+
+  const handleLoadBlueprint = useCallback(
+    (slotIndex: number) => {
+      const bp = blueprints[slotIndex];
+      if (!bp) return;
+
+      const check = canLoadBlueprint(bp, {
+        phase,
+        maxWorkspaceLevel,
+        money: moneyRef.current,
+        sim: simRef.current,
+      });
+      if (!check.ok) {
+        showToast(check.reason ?? 'Cannot load blueprint', '#f87171');
         return;
       }
 
-      const nextMoney = moneyRef.current - def.unlockCost;
+      const applied = applyBlueprint(simRef.current, bp);
+      const nextMoney = Math.max(0, moneyRef.current + applied.netMoneyDelta);
       moneyRef.current = nextMoney;
-      const nextUnlocked = new Set(unlockedMaterials);
-      nextUnlocked.add(matId);
-      const nextDiscovered = new Set(discoveredMaterials);
-      nextDiscovered.add(matId);
+      const nextLifetime = lifetimeEarned + applied.looseSoldValue;
+      const nextSold = totalSoldParticles + applied.looseSoldParticles;
 
       setMoney(nextMoney);
-      setUnlockedMaterials(nextUnlocked);
-      setDiscoveredMaterials(nextDiscovered);
-      setSelectedTool(matId);
+      setLifetimeEarned(nextLifetime);
+      setTotalSoldParticles(nextSold);
+      setWorkspaceLevel(bp.workspaceLevel);
+      setSelectedHardware(null);
+      syncHardwareSnapshots();
 
-      const mat = MATERIALS[matId];
-      showToast(`Unlocked ${mat.name}! (${formatMoney(mat.buyCost ?? 0)}/cell)`, mat.hex);
+      showToast(`Loaded "${bp.name}" (${bp.size}×${bp.size})`, '#34d399');
       persistNow({
         money: nextMoney,
-        unlockedMaterials: nextUnlocked,
-        discoveredMaterials: nextDiscovered,
+        lifetimeEarned: nextLifetime,
+        totalSoldParticles: nextSold,
+        workspaceLevel: bp.workspaceLevel,
       });
     },
-    [unlockedMaterials, discoveredMaterials, showToast, persistNow]
+    [
+      blueprints,
+      phase,
+      maxWorkspaceLevel,
+      lifetimeEarned,
+      totalSoldParticles,
+      syncHardwareSnapshots,
+      showToast,
+      persistNow,
+    ]
   );
+
+  const handleRenameBlueprint = useCallback(
+    (slotIndex: number, name: string) => {
+      const existing = blueprints[slotIndex];
+      if (!existing) return;
+      const next = blueprints.map((item, i) =>
+        i === slotIndex ? { ...item!, name } : item
+      );
+      setBlueprints(next);
+      persistNow({ blueprints: next });
+    },
+    [blueprints, persistNow]
+  );
+
+  const handleDeleteBlueprint = useCallback(
+    (slotIndex: number) => {
+      const existing = blueprints[slotIndex];
+      if (!existing) return;
+      const next = blueprints.map((item, i) => (i === slotIndex ? null : item));
+      setBlueprints(next);
+      showToast(`Deleted "${existing.name}"`, '#fb923c');
+      persistNow({ blueprints: next });
+    },
+    [blueprints, showToast, persistNow]
+  );
+
+  const handleDevCheat = useCallback(() => {
+    const bonus = 100_000_000_000;
+    const nextMoney = moneyRef.current + bonus;
+    moneyRef.current = nextMoney;
+    setMoney(nextMoney);
+    setSellPop({ id: Date.now(), amount: bonus });
+    showToast(`Dev grant: +${formatMoney(bonus)}`, '#facc15');
+    persistNow({ money: nextMoney });
+  }, [showToast, persistNow]);
 
   const handleResetGame = useCallback(() => {
     if (!window.confirm('Reset all progress, money, and workspace upgrades?')) {
@@ -406,14 +936,20 @@ export const App: React.FC = () => {
     setMoney(0);
     setLifetimeEarned(0);
     setTotalSoldParticles(0);
+    setPhase(0);
     setWorkspaceLevel(0);
+    setMaxWorkspaceLevel(0);
     setBrushLevel(0);
     setBrushRadius(BRUSH_TIERS[0].radius);
-    setUnlockedMaterials(new Set([MaterialId.DUST]));
     setDiscoveredMaterials(new Set([MaterialId.DUST]));
     setDiscoveredRecipes(new Set());
     setPinnedRecipes(new Set());
+    setBlueprints(Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null));
     setSelectedTool(MaterialId.DUST);
+    setSelectedHardware(null);
+    setDrains([]);
+    setSpouts([]);
+    setActiveTab('shop');
     setPaused(false);
     setSummary(simRef.current.getSummary());
     showToast('Progress reset. Welcome back to dust!');
@@ -442,21 +978,24 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [unlockedMaterials]);
 
+  const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
+
   const canBuySomething =
-    (nextTier !== null && money >= nextTier.cost) ||
-    (nextBrush !== null && money >= nextBrush.cost) ||
-    MATERIAL_UNLOCKS.some(
-      (u) =>
-        !unlockedMaterials.has(u.materialId) &&
-        (u.requiresMaterial === undefined ||
-          unlockedMaterials.has(u.requiresMaterial)) &&
-        money >= u.unlockCost
-    );
+    (nextPhase !== null && money >= nextPhase.cost) ||
+    (nextTier !== null &&
+      nextTier.requiredPhase <= phase &&
+      money >= nextTier.cost) ||
+    (nextBrush !== null &&
+      nextBrush.requiredPhase <= phase &&
+      money >= nextBrush.cost);
 
   const activeEraserLabels = [
     eraserFilter.base && 'Basic',
     eraserFilter.intermediate && 'Intermediate',
     eraserFilter.keystone && 'Keystone',
+    hardwareUnlocked && hardwareEraseFilter.drain && 'Drain',
+    hardwareUnlocked && hardwareEraseFilter.spout && 'Spout',
+    hardwareUnlocked && hardwareEraseFilter.wall && 'Wall',
   ].filter(Boolean) as string[];
 
   const pinnedReactionList = REACTIONS.filter(
@@ -466,12 +1005,47 @@ export const App: React.FC = () => {
   const fillPct =
     summary.capacity > 0 ? Math.round((summary.totalParticles / summary.capacity) * 100) : 0;
 
+  const isSellFiltered =
+    !sellFilter.base ||
+    !sellFilter.intermediate ||
+    !sellFilter.keystone ||
+    (hardwareUnlocked &&
+      (sellHardwareFilter.drain ||
+        sellHardwareFilter.spout ||
+        sellHardwareFilter.wall));
+
+  let filteredSellValue = 0;
+  let filteredSellCount = 0;
+  for (const mat of ALL_NON_EMPTY_MATERIALS) {
+    if (!sellFilter[mat.category]) continue;
+    const c = summary.counts[mat.id] ?? 0;
+    if (c > 0) {
+      filteredSellCount += c;
+      filteredSellValue += c * mat.sellValue;
+    }
+  }
+  if (hardwareUnlocked) {
+    if (sellHardwareFilter.drain && drains.length > 0) {
+      filteredSellCount += drains.length;
+      filteredSellValue += drains.reduce((sum, d) => sum + d.investedCost, 0);
+    }
+    if (sellHardwareFilter.spout && spouts.length > 0) {
+      filteredSellCount += spouts.length;
+      filteredSellValue += spouts.reduce((sum, s) => sum + s.investedCost, 0);
+    }
+    if (sellHardwareFilter.wall && summary.wallCount > 0) {
+      filteredSellCount += summary.wallCount;
+      filteredSellValue += summary.wallCount * WALL_COST;
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand">
           <span className="brand-dot" />
           <h1>dust</h1>
+          <span className="phase-badge">Phase {phase}</span>
           <span className="workspace-badge">
             {currentTier.size}×{currentTier.size}
           </span>
@@ -490,17 +1064,28 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className={`sell-cta ${summary.totalValue > 0 ? 'ready' : ''}`}
-            disabled={summary.totalParticles === 0}
+            className={`sell-cta ${filteredSellValue > 0 ? 'ready' : ''}`}
+            disabled={filteredSellCount === 0}
             onClick={handleSellWorkspace}
-            title="Sell all materials in your workspace and clear space"
+            title="Sell materials matching your Sell filter"
           >
             <span>Sell</span>
-            <strong className="sell-cta-val">{formatMoney(summary.totalValue)}</strong>
+            <strong className="sell-cta-val">{formatMoney(filteredSellValue)}</strong>
           </button>
         </div>
 
         <div className="top-actions">
+          <button
+            type="button"
+            className={`icon-btn ${sellFilterOpen ? 'active-accent' : ''}`}
+            onClick={() => setSellFilterOpen((o) => !o)}
+            title="Filter which material categories Sell removes"
+            aria-label="Toggle sell filter"
+            aria-expanded={sellFilterOpen}
+          >
+            <SlidersHorizontal size={15} />
+            {isSellFiltered && <span className="filter-active-dot" />}
+          </button>
           <button
             type="button"
             className={`icon-btn ${paused ? 'active-warn' : ''}`}
@@ -512,6 +1097,57 @@ export const App: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {sellFilterOpen && (
+        <div className="sell-filter-bar" role="group" aria-label="Sell filter">
+          <div className="eraser-filter-group">
+            <span className="brush-label">Sell Materials</span>
+            <div className="eraser-filter-pills">
+              {(['base', 'intermediate', 'keystone'] as const).map((key) => {
+                const label =
+                  key === 'base' ? 'Basic' : key === 'intermediate' ? 'Intermediate' : 'Keystone';
+                const active = sellFilter[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active}
+                    className={`filter-pill filter-${key} ${active ? 'active' : ''}`}
+                    onClick={() => handleToggleSellCategory(key)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {hardwareUnlocked && (
+            <div className="eraser-filter-group">
+              <span className="brush-label">Sell Hardware</span>
+              <div className="eraser-filter-pills">
+                {(['drain', 'spout', 'wall'] as const).map((key) => {
+                  if (key !== 'drain' && phase < SPOUT_UNLOCK_PHASE) return null;
+                  const label =
+                    key === 'drain' ? 'Drain' : key === 'spout' ? 'Spout' : 'Wall';
+                  const active = sellHardwareFilter[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      className={`filter-pill filter-hw ${active ? 'active' : ''}`}
+                      onClick={() => handleToggleSellHardwareCategory(key)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div
@@ -531,11 +1167,28 @@ export const App: React.FC = () => {
             selectedTool={selectedTool}
             brushRadius={brushRadius}
             eraserFilter={eraserFilter}
+            hardwareEraseFilter={hardwareEraseFilter}
             paused={paused}
             workspaceSize={currentTier.size}
             moneyRef={moneyRef}
+            drains={drains}
+            spouts={spouts}
+            selectedHardware={selectedHardware}
             onSpend={handleSpend}
             onRefund={handleRefund}
+            onAutoEconomy={handleAutoEconomy}
+            onPlaceDrain={handlePlaceDrain}
+            onPlaceSpout={handlePlaceSpout}
+            onSelectHardware={(target) => {
+              setSelectedHardware(target);
+              if (target && hardwareUnlocked) {
+                setActiveTab('hardware');
+              }
+            }}
+            onHardwareChanged={() => {
+              syncHardwareSnapshots();
+              persistNow();
+            }}
             onSimTick={handleSimTick}
           />
 
@@ -592,24 +1245,35 @@ export const App: React.FC = () => {
               <span className="tool-hint">
                 {selectedTool === 'eraser'
                   ? activeEraserLabels.length > 0
-                    ? `Eraser (${activeEraserLabels.join(', ')}): refunds exact sell value`
-                    : 'Eraser: select at least one material filter'
-                  : `${MATERIALS[selectedTool].name}: ${
-                      MATERIALS[selectedTool].buyCost === 0
-                        ? 'Free (sells $1)'
-                        : `${formatMoney(MATERIALS[selectedTool].buyCost ?? 0)} buy / ${formatMoney(
-                            MATERIALS[selectedTool].sellValue
-                          )} sell`
-                    }`}
+                    ? `Eraser (${activeEraserLabels.join(', ')}): 100% refund`
+                    : 'Eraser: select at least one filter'
+                  : selectedTool === 'hw-select'
+                    ? 'Inspect: tap or drag any Drain/Spout to move & upgrade'
+                    : selectedTool === 'hw-drain'
+                      ? `Filtered Drain (${formatMoney(DRAIN_BASE_COST)}): tap canvas to place`
+                      : selectedTool === 'hw-spout'
+                        ? `Material Spout (${formatMoney(SPOUT_BASE_COST)}): tap canvas to place`
+                        : selectedTool === 'hw-wall'
+                          ? `Permanent Wall (${formatMoney(WALL_COST)}/cell): drag to build`
+                          : `${MATERIALS[selectedTool].name}: ${
+                              MATERIALS[selectedTool].buyCost === 0
+                                ? 'Free (sells $1)'
+                                : `${formatMoney(MATERIALS[selectedTool].buyCost ?? 0)} buy / ${formatMoney(
+                                    MATERIALS[selectedTool].sellValue
+                                  )} sell`
+                            }`}
               </span>
             </div>
 
             <MaterialPalette
+              phase={phase}
               unlockedMaterials={unlockedMaterials}
               selectedTool={selectedTool}
               onSelectTool={setSelectedTool}
               eraserFilter={eraserFilter}
               onToggleEraserCategory={handleToggleEraserCategory}
+              hardwareEraseFilter={hardwareEraseFilter}
+              onToggleHardwareEraseCategory={handleToggleHardwareEraseCategory}
               brushLevel={brushLevel}
               brushRadius={brushRadius}
               onSelectBrushRadius={setBrushRadius}
@@ -632,6 +1296,18 @@ export const App: React.FC = () => {
               <span>Shop</span>
               {canBuySomething && <span className="notify-dot" />}
             </button>
+            {hardwareUnlocked && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'hardware'}
+                className={`tab-btn ${activeTab === 'hardware' ? 'active' : ''}`}
+                onClick={() => setActiveTab('hardware')}
+              >
+                <Cpu size={15} />
+                <span>Hardware</span>
+              </button>
+            )}
             <button
               type="button"
               role="tab"
@@ -658,14 +1334,41 @@ export const App: React.FC = () => {
             {activeTab === 'shop' && (
               <ShopPanel
                 money={money}
+                phase={phase}
                 workspaceLevel={workspaceLevel}
+                maxWorkspaceLevel={maxWorkspaceLevel}
                 brushLevel={brushLevel}
                 brushRadius={brushRadius}
-                unlockedMaterials={unlockedMaterials}
+                onAdvancePhase={handleAdvancePhase}
                 onBuyWorkspaceUpgrade={handleBuyWorkspaceUpgrade}
+                onSwitchWorkspaceSize={handleSwitchWorkspaceSize}
                 onBuyBrushUpgrade={handleBuyBrushUpgrade}
                 onSelectBrushRadius={setBrushRadius}
-                onUnlockMaterial={handleUnlockMaterial}
+              />
+            )}
+            {activeTab === 'hardware' && hardwareUnlocked && (
+              <HardwarePanel
+                phase={phase}
+                money={money}
+                selectedTool={selectedTool}
+                onSelectTool={setSelectedTool}
+                unlockedMaterials={unlockedMaterials}
+                drains={drains}
+                spouts={spouts}
+                wallCount={summary.wallCount}
+                selectedHardware={selectedHardware}
+                onSelectHardware={setSelectedHardware}
+                placementDrainFilter={placementDrainFilter}
+                onTogglePlacementDrainFilter={handleTogglePlacementDrainFilter}
+                placementSpoutMaterial={placementSpoutMaterial}
+                onSelectPlacementSpoutMaterial={setPlacementSpoutMaterial}
+                onUpgradeDrain={handleUpgradeDrain}
+                onToggleDrainFilter={handleToggleDrainFilter}
+                onRemoveDrain={handleRemoveDrain}
+                onUpgradeSpout={handleUpgradeSpout}
+                onChangeSpoutMaterial={handleChangeSpoutMaterial}
+                onRemoveSpout={handleRemoveSpout}
+                onClearAllHardware={handleClearAllHardware}
               />
             )}
             {activeTab === 'recipes' && (
@@ -682,7 +1385,14 @@ export const App: React.FC = () => {
                 totalSoldParticles={totalSoldParticles}
                 discoveredCount={discoveredMaterials.size}
                 totalMaterials={ALL_NON_EMPTY_MATERIALS.length}
+                blueprints={blueprints}
+                getBlueprintLoadCheck={handleGetBlueprintLoadCheck}
+                onSaveBlueprint={handleSaveBlueprint}
+                onLoadBlueprint={handleLoadBlueprint}
+                onRenameBlueprint={handleRenameBlueprint}
+                onDeleteBlueprint={handleDeleteBlueprint}
                 onResetGame={handleResetGame}
+                onDevCheat={handleDevCheat}
               />
             )}
           </div>

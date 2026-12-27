@@ -112,8 +112,8 @@ Introduce **new cellular automata physics** rather than reskinning World 1's `A 
 ## Current Milestone Checklist
 
 - [x] **World 1 Core** — Base materials, Ice dividers & melt cascades, Eraser category filters, Recipe pinning, Exponential economy, Android APK & GitHub Pages PWA
-- [ ] **Phase 1A — Phase Progression** — Replace individual material unlocks with Phases 0–4 gating materials, Brush/Workspace upgrade levels, and Hardware tab
-- [ ] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell), Hardware Eraser, independently upgradeable Drains (\$100M each, instant collection, size & filter upgrades), independently upgradeable Spouts (\$1B each, 1 cell/10 ticks base throughput & material config)
-- [ ] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$100B
+- [x] **Phase 1A — Phase Progression** — Replace individual material unlocks with Phases 0–4 gating materials, Brush/Workspace upgrade levels, and Hardware tab
+- [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell), Hardware Eraser, independently upgradeable Drains (\$100M each, instant collection, size & filter upgrades), independently upgradeable Spouts (\$1B each, 1 cell/10 ticks base throughput & material config)
+- [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$100B
 - [ ] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$100B portal)
 - [ ] **Phase 3** — World 3 (Botany & Living Growth)

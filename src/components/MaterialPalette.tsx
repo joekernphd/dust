@@ -1,6 +1,27 @@
 import React from 'react';
-import { Eraser, Lock } from 'lucide-react';
-import { BASE_MATERIAL_IDS, MATERIALS, MaterialCategory, MaterialId } from '../engine/materials';
+import {
+  Eraser,
+  Filter,
+  Lock,
+  MousePointerClick,
+  Square,
+  Workflow,
+} from 'lucide-react';
+import {
+  DRAIN_BASE_COST,
+  DRAIN_UNLOCK_PHASE,
+  HardwareEraseFilter,
+  SPOUT_BASE_COST,
+  SPOUT_UNLOCK_PHASE,
+  WALL_COST,
+  WALL_UNLOCK_PHASE,
+} from '../engine/hardware';
+import {
+  BASE_MATERIAL_IDS,
+  MATERIALS,
+  MaterialCategory,
+  MaterialId,
+} from '../engine/materials';
 import { EraserFilter } from '../engine/simulation';
 import { BRUSH_TIERS } from '../engine/upgrades';
 import { formatMoney } from '../utils/format';
@@ -12,12 +33,21 @@ const ERASER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
   { key: 'keystone', label: 'Keystone' },
 ];
 
+const HW_ERASER_CATEGORIES: Array<{ key: keyof HardwareEraseFilter; label: string }> = [
+  { key: 'drain', label: 'Drain' },
+  { key: 'spout', label: 'Spout' },
+  { key: 'wall', label: 'Wall' },
+];
+
 interface MaterialPaletteProps {
+  phase: number;
   unlockedMaterials: Set<MaterialId>;
   selectedTool: BrushTool;
   onSelectTool: (tool: BrushTool) => void;
   eraserFilter: EraserFilter;
   onToggleEraserCategory: (category: MaterialCategory) => void;
+  hardwareEraseFilter: HardwareEraseFilter;
+  onToggleHardwareEraseCategory: (category: keyof HardwareEraseFilter) => void;
   brushLevel: number;
   brushRadius: number;
   onSelectBrushRadius: (r: number) => void;
@@ -26,23 +56,33 @@ interface MaterialPaletteProps {
 }
 
 export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
+  phase,
   unlockedMaterials,
   selectedTool,
   onSelectTool,
   eraserFilter,
   onToggleEraserCategory,
+  hardwareEraseFilter,
+  onToggleHardwareEraseCategory,
   brushLevel,
   brushRadius,
   onSelectBrushRadius,
   money,
   onOpenShop,
 }) => {
+  const unlockedBaseMaterials = BASE_MATERIAL_IDS.filter((id) =>
+    unlockedMaterials.has(id)
+  );
+  const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
+  const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
+  const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
+
   return (
     <div className="palette-bar">
-        <div className="palette-materials">
-        {BASE_MATERIAL_IDS.map((id) => {
+      {/* Only show unlocked materials */}
+      <div className="palette-materials">
+        {unlockedBaseMaterials.map((id) => {
           const mat = MATERIALS[id];
-          const unlocked = unlockedMaterials.has(id);
           const isSelected = selectedTool === id;
           const cost = mat.buyCost ?? 0;
           const canAfford = cost === 0 || money >= cost;
@@ -52,35 +92,24 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               key={id}
               type="button"
               className={`mat-btn ${isSelected ? 'selected' : ''} ${
-                !unlocked ? 'locked' : ''
-              } ${unlocked && !canAfford ? 'cant-afford' : ''}`}
-              onClick={() => {
-                if (unlocked) {
-                  onSelectTool(id);
-                } else {
-                  onOpenShop();
-                }
-              }}
-              title={
-                unlocked
-                  ? `${mat.name}: ${cost === 0 ? 'Free' : `${formatMoney(cost)}/cell`} — ${mat.description}`
-                  : `Unlock ${mat.name} in the Shop`
-              }
+                !canAfford ? 'cant-afford' : ''
+              }`}
+              onClick={() => onSelectTool(id)}
+              title={`${mat.name}: ${
+                cost === 0 ? 'Free' : `${formatMoney(cost)}/cell`
+              } — ${mat.description}`}
             >
               <span
                 className="mat-swatch"
                 style={{
-                  backgroundColor: unlocked ? mat.hex : '#2a3347',
-                  boxShadow:
-                    unlocked && isSelected ? `0 0 12px ${mat.hex}99` : undefined,
+                  backgroundColor: mat.hex,
+                  boxShadow: isSelected ? `0 0 12px ${mat.hex}99` : undefined,
                 }}
-              >
-                {!unlocked && <Lock size={12} />}
-              </span>
+              />
               <span className="mat-btn-meta">
                 <span className="mat-btn-name">{mat.name}</span>
                 <span className="mat-btn-cost">
-                  {!unlocked ? 'Locked' : cost === 0 ? 'FREE' : formatMoney(cost)}
+                  {cost === 0 ? 'FREE' : formatMoney(cost)}
                 </span>
               </span>
             </button>
@@ -88,12 +117,13 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         })}
       </div>
 
+      {/* Erase + Brush Size */}
       <div className="palette-controls-row">
         <button
           type="button"
           className={`mat-btn eraser-btn ${selectedTool === 'eraser' ? 'selected' : ''}`}
           onClick={() => onSelectTool('eraser')}
-          title="Erase particles and refund their exact sell value"
+          title="Erase materials & hardware with category filters (100% refund)"
         >
           <span className="mat-swatch eraser-swatch">
             <Eraser size={14} />
@@ -114,9 +144,9 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                   key={b.label}
                   type="button"
                   aria-pressed={unlocked && brushRadius === b.radius}
-                  className={`brush-pill ${unlocked && brushRadius === b.radius ? 'active' : ''} ${
-                    !unlocked ? 'locked' : ''
-                  }`}
+                  className={`brush-pill ${
+                    unlocked && brushRadius === b.radius ? 'active' : ''
+                  } ${!unlocked ? 'locked' : ''}`}
                   onClick={() => {
                     if (unlocked) {
                       onSelectBrushRadius(b.radius);
@@ -138,26 +168,102 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         </div>
       </div>
 
+      {/* Always-visible Hardware quick selectors (only unlocked hardware) */}
+      {drainUnlocked && (
+        <div className="hw-quick-row" role="group" aria-label="Hardware quick select">
+          <button
+            type="button"
+            className={`hw-quick-btn ${selectedTool === 'hw-select' ? 'selected' : ''}`}
+            onClick={() => onSelectTool('hw-select')}
+          >
+            <MousePointerClick size={13} className="hw-icon gold" />
+            <span>Inspect</span>
+          </button>
+
+          <button
+            type="button"
+            className={`hw-quick-btn ${selectedTool === 'hw-drain' ? 'selected' : ''}`}
+            onClick={() => onSelectTool('hw-drain')}
+            title={`Place Drain (${formatMoney(DRAIN_BASE_COST)})`}
+          >
+            <Filter size={13} className="hw-icon green" />
+            <span>Drain</span>
+          </button>
+
+          {spoutUnlocked && (
+            <button
+              type="button"
+              className={`hw-quick-btn ${selectedTool === 'hw-spout' ? 'selected' : ''}`}
+              onClick={() => onSelectTool('hw-spout')}
+              title={`Place Spout (${formatMoney(SPOUT_BASE_COST)})`}
+            >
+              <Workflow size={13} className="hw-icon purple" />
+              <span>Spout</span>
+            </button>
+          )}
+
+          {wallUnlocked && (
+            <button
+              type="button"
+              className={`hw-quick-btn ${selectedTool === 'hw-wall' ? 'selected' : ''}`}
+              onClick={() => onSelectTool('hw-wall')}
+              title={`Build Wall (${formatMoney(WALL_COST)}/cell)`}
+            >
+              <Square size={13} className="hw-icon muted" />
+              <span>Wall</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Unified Eraser Filters: separate Material and Hardware groups */}
       {selectedTool === 'eraser' && (
-        <div className="eraser-filter-group" role="group" aria-label="Eraser material filter">
-          <span className="brush-label">Erase filter</span>
-          <div className="eraser-filter-pills">
-            {ERASER_CATEGORIES.map((cat) => {
-              const active = eraserFilter[cat.key];
-              return (
-                <button
-                  key={cat.key}
-                  type="button"
-                  aria-pressed={active}
-                  className={`filter-pill filter-${cat.key} ${active ? 'active' : ''}`}
-                  onClick={() => onToggleEraserCategory(cat.key)}
-                  title={`${active ? 'Erasing' : 'Keeping'} ${cat.label.toLowerCase()} materials`}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
+        <div className="eraser-filter-stack">
+          <div className="eraser-filter-group" role="group" aria-label="Material erase filter">
+            <span className="brush-label">Materials</span>
+            <div className="eraser-filter-pills">
+              {ERASER_CATEGORIES.map((cat) => {
+                const active = eraserFilter[cat.key];
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    aria-pressed={active}
+                    className={`filter-pill filter-${cat.key} ${active ? 'active' : ''}`}
+                    onClick={() => onToggleEraserCategory(cat.key)}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {drainUnlocked && (
+            <div className="eraser-filter-group hw-sub" role="group" aria-label="Hardware erase filter">
+              <span className="brush-label">Hardware</span>
+              <div className="eraser-filter-pills">
+                {HW_ERASER_CATEGORIES.map((cat) => {
+                  const locked =
+                    (cat.key === 'spout' && !spoutUnlocked) ||
+                    (cat.key === 'wall' && !wallUnlocked);
+                  if (locked) return null;
+                  const active = hardwareEraseFilter[cat.key];
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      aria-pressed={active}
+                      className={`filter-pill filter-hw ${active ? 'active' : ''}`}
+                      onClick={() => onToggleHardwareEraseCategory(cat.key)}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

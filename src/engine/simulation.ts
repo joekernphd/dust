@@ -1,3 +1,14 @@
+import {
+  DRAIN_BASE_COST,
+  DRAIN_SIZE_TIERS,
+  DrainNode,
+  HardwareEraseFilter,
+  HardwareFilter,
+  SPOUT_BASE_COST,
+  SPOUT_THROUGHPUT_TIERS,
+  SpoutNode,
+  WALL_COST,
+} from './hardware';
 import { MATERIAL_COUNT, MATERIALS, MaterialCategory, MaterialId } from './materials';
 import { getReaction } from './reactions';
 
@@ -14,12 +25,18 @@ export interface WorkspaceSummary {
   capacity: number;
   totalValue: number;
   counts: Record<MaterialId, number>;
+  wallCount: number;
+  drainCount: number;
+  spoutCount: number;
 }
 
 export interface StepResult {
   reactionsCount: number;
   formedMaterials: MaterialId[];
   triggeredRecipes: string[];
+  autoSoldValue: number;
+  autoSoldParticles: number;
+  autoSpentValue: number;
 }
 
 export interface PaintResult {
@@ -27,8 +44,21 @@ export interface PaintResult {
   spent: number;
 }
 
+export interface WallPaintResult {
+  placed: number;
+  spent: number;
+  refunded: number;
+}
+
 export interface EraseResult {
   removed: number;
+  refunded: number;
+}
+
+export interface HardwareEraseResult {
+  removedWalls: number;
+  removedDrains: number;
+  removedSpouts: number;
   refunded: number;
 }
 
@@ -42,12 +72,21 @@ export interface SellResult {
 const DX = [0, 1, 0, -1, 1, -1, 1, -1];
 const DY = [-1, 0, 1, 0, -1, -1, 1, 1];
 
+// Spout emission candidate offsets (prefer downward pouring, then center/sides, then upward)
+const SPOUT_DX = [0, -1, 1, 0, -1, 1, -1, 1, 0];
+const SPOUT_DY = [1, 1, 1, 0, 0, 0, -1, -1, -1];
+
 export class DustSimulation {
   width: number;
   height: number;
   cells: Uint8Array;
+  walls: Uint8Array;
   colorVar: Uint8Array;
   flash: Uint8Array;
+  drains: DrainNode[] = [];
+  spouts: SpoutNode[] = [];
+  private wallCount = 0;
+  private nextHardwareId = 1;
   private updated: Uint8Array;
   private counts: Uint32Array;
   tickCount = 0;
@@ -57,6 +96,7 @@ export class DustSimulation {
     this.height = height;
     const len = width * height;
     this.cells = new Uint8Array(len);
+    this.walls = new Uint8Array(len);
     this.colorVar = new Uint8Array(len);
     this.flash = new Uint8Array(len);
     this.updated = new Uint8Array(len);
@@ -70,6 +110,10 @@ export class DustSimulation {
 
   getCount(id: MaterialId): number {
     return this.counts[id];
+  }
+
+  getWallCount(): number {
+    return this.wallCount;
   }
 
   inBounds(x: number, y: number): boolean {
@@ -111,7 +155,7 @@ export class DustSimulation {
   }
 
   /**
-   * Paints a circular brush of `mat` into EMPTY cells only.
+   * Paints a circular brush of `mat` into EMPTY non-wall cells only.
    * Respects `availableFunds` so the player can never spend more than they have.
    */
   paintDisc(
@@ -146,7 +190,7 @@ export class DustSimulation {
         }
 
         const idx = y * this.width + x;
-        if (this.cells[idx] !== MaterialId.EMPTY) continue;
+        if (this.walls[idx] !== 0 || this.cells[idx] !== MaterialId.EMPTY) continue;
 
         if (unitCost > 0 && spent + unitCost > availableFunds) {
           return { placed, spent };
@@ -205,7 +249,109 @@ export class DustSimulation {
   }
 
   /**
-   * Erases cells in a disc matching `filter` and returns their exact sell value as a full refund.
+   * Paints permanent non-melting Wall hardware cells ($100k each).
+   * Any displaced loose material is refunded its exact sell value.
+   */
+  paintWallDisc(
+    cx: number,
+    cy: number,
+    radius: number,
+    availableFunds: number
+  ): WallPaintResult {
+    let placed = 0;
+    let spent = 0;
+    let refunded = 0;
+
+    const r = Math.max(0, Math.floor(radius));
+    const rSq = r === 0 ? 0 : (r + 0.35) * (r + 0.35);
+
+    const minX = Math.max(0, cx - r);
+    const maxX = Math.min(this.width - 1, cx + r);
+    const minY = Math.max(0, cy - r);
+    const maxY = Math.min(this.height - 1, cy + r);
+
+    for (let y = minY; y <= maxY; y++) {
+      const dy = y - cy;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - cx;
+        if (dx * dx + dy * dy > rSq) continue;
+
+        const idx = y * this.width + x;
+        if (this.walls[idx] !== 0) continue;
+
+        const existingMat = this.cells[idx] as MaterialId;
+        const displaceRefund =
+          existingMat !== MaterialId.EMPTY ? MATERIALS[existingMat].sellValue : 0;
+
+        if (spent + WALL_COST > availableFunds + refunded + displaceRefund) {
+          return { placed, spent, refunded };
+        }
+
+        if (existingMat !== MaterialId.EMPTY) {
+          this.setCell(idx, MaterialId.EMPTY);
+          this.flash[idx] = 0;
+          refunded += displaceRefund;
+        }
+
+        this.walls[idx] = 1;
+        this.wallCount++;
+        placed++;
+        spent += WALL_COST;
+      }
+    }
+
+    return { placed, spent, refunded };
+  }
+
+  paintWallLine(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    radius: number,
+    availableFunds: number
+  ): WallPaintResult {
+    let totalPlaced = 0;
+    let totalSpent = 0;
+    let totalRefunded = 0;
+
+    let cx = x0;
+    let cy = y0;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+
+    while (true) {
+      const res = this.paintWallDisc(
+        cx,
+        cy,
+        radius,
+        availableFunds + totalRefunded - totalSpent
+      );
+      totalPlaced += res.placed;
+      totalSpent += res.spent;
+      totalRefunded += res.refunded;
+
+      if (cx === x1 && cy === y1) break;
+      const e2 = 2 * err;
+      if (e2 > -dy) {
+        err -= dy;
+        cx += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        cy += sy;
+      }
+    }
+
+    return { placed: totalPlaced, spent: totalSpent, refunded: totalRefunded };
+  }
+
+  /**
+   * Erases loose material cells in a disc matching `filter` and returns their exact sell value.
+   * Never touches hardware (Walls, Drains, Spouts).
    */
   eraseDisc(
     cx: number,
@@ -287,9 +433,359 @@ export class DustSimulation {
   }
 
   /**
-   * Advances the cellular automata simulation by 1 tick.
+   * Hardware Eraser: removes Walls, Drains, and Spouts in a disc matching `filter`
+   * and refunds exact invested value. Never touches loose materials.
    */
-  step(): StepResult {
+  eraseHardwareDisc(
+    cx: number,
+    cy: number,
+    radius: number,
+    filter?: HardwareEraseFilter
+  ): HardwareEraseResult {
+    let removedWalls = 0;
+    let removedDrains = 0;
+    let removedSpouts = 0;
+    let refunded = 0;
+
+    const allowWall = filter ? filter.wall : true;
+    const allowDrain = filter ? filter.drain : true;
+    const allowSpout = filter ? filter.spout : true;
+    if (!allowWall && !allowDrain && !allowSpout) {
+      return { removedWalls, removedDrains, removedSpouts, refunded };
+    }
+
+    const r = Math.max(0, Math.floor(radius));
+    const rSq = r === 0 ? 0 : (r + 0.35) * (r + 0.35);
+
+    if (allowWall) {
+      const minX = Math.max(0, cx - r);
+      const maxX = Math.min(this.width - 1, cx + r);
+      const minY = Math.max(0, cy - r);
+      const maxY = Math.min(this.height - 1, cy + r);
+
+      for (let y = minY; y <= maxY; y++) {
+        const dy = y - cy;
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - cx;
+          if (dx * dx + dy * dy > rSq) continue;
+          const idx = y * this.width + x;
+          if (this.walls[idx] !== 0) {
+            this.walls[idx] = 0;
+            this.wallCount--;
+            removedWalls++;
+            refunded += WALL_COST;
+          }
+        }
+      }
+    }
+
+    const nodeRadius = Math.max(r, 2);
+    const nodeRSq = (nodeRadius + 0.5) * (nodeRadius + 0.5);
+
+    if (allowDrain) {
+      for (let i = this.drains.length - 1; i >= 0; i--) {
+        const d = this.drains[i];
+        const dx = d.x - cx;
+        const dy = d.y - cy;
+        if (dx * dx + dy * dy <= nodeRSq) {
+          refunded += d.investedCost;
+          this.drains.splice(i, 1);
+          removedDrains++;
+        }
+      }
+    }
+
+    if (allowSpout) {
+      for (let i = this.spouts.length - 1; i >= 0; i--) {
+        const s = this.spouts[i];
+        const dx = s.x - cx;
+        const dy = s.y - cy;
+        if (dx * dx + dy * dy <= nodeRSq) {
+          refunded += s.investedCost;
+          this.spouts.splice(i, 1);
+          removedSpouts++;
+        }
+      }
+    }
+
+    return { removedWalls, removedDrains, removedSpouts, refunded };
+  }
+
+  eraseHardwareLine(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    radius: number,
+    filter?: HardwareEraseFilter
+  ): HardwareEraseResult {
+    let removedWalls = 0;
+    let removedDrains = 0;
+    let removedSpouts = 0;
+    let refunded = 0;
+
+    let cx = x0;
+    let cy = y0;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+
+    while (true) {
+      const res = this.eraseHardwareDisc(cx, cy, radius, filter);
+      removedWalls += res.removedWalls;
+      removedDrains += res.removedDrains;
+      removedSpouts += res.removedSpouts;
+      refunded += res.refunded;
+
+      if (cx === x1 && cy === y1) break;
+      const e2 = 2 * err;
+      if (e2 > -dy) {
+        err -= dy;
+        cx += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        cy += sy;
+      }
+    }
+
+    return { removedWalls, removedDrains, removedSpouts, refunded };
+  }
+
+  private hasNodeNear(
+    x: number,
+    y: number,
+    minDist = 2,
+    excludeKind?: 'drain' | 'spout',
+    excludeId?: number
+  ): boolean {
+    const minSq = minDist * minDist;
+    for (const d of this.drains) {
+      if (excludeKind === 'drain' && d.id === excludeId) continue;
+      const dx = d.x - x;
+      const dy = d.y - y;
+      if (dx * dx + dy * dy <= minSq) return true;
+    }
+    for (const s of this.spouts) {
+      if (excludeKind === 'spout' && s.id === excludeId) continue;
+      const dx = s.x - x;
+      const dy = s.y - y;
+      if (dx * dx + dy * dy <= minSq) return true;
+    }
+    return false;
+  }
+
+  moveDrain(id: number, x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return false;
+    const drain = this.drains.find((d) => d.id === id);
+    if (!drain) return false;
+    if (drain.x === x && drain.y === y) return false;
+    if (this.hasNodeNear(x, y, 2, 'drain', id)) return false;
+    drain.x = x;
+    drain.y = y;
+    return true;
+  }
+
+  moveSpout(id: number, x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return false;
+    const spout = this.spouts.find((s) => s.id === id);
+    if (!spout) return false;
+    if (spout.x === x && spout.y === y) return false;
+    if (this.hasNodeNear(x, y, 2, 'spout', id)) return false;
+    spout.x = x;
+    spout.y = y;
+    return true;
+  }
+
+  placeDrain(
+    x: number,
+    y: number,
+    filter: HardwareFilter,
+    availableFunds: number
+  ): { node: DrainNode; spent: number } | null {
+    if (!this.inBounds(x, y)) return null;
+    if (availableFunds < DRAIN_BASE_COST) return null;
+    if (this.hasNodeNear(x, y, 2)) return null;
+
+    const node: DrainNode = {
+      id: this.nextHardwareId++,
+      x,
+      y,
+      sizeLevel: 0,
+      filter: { ...filter },
+      investedCost: DRAIN_BASE_COST,
+    };
+    this.drains.push(node);
+    return { node, spent: DRAIN_BASE_COST };
+  }
+
+  placeSpout(
+    x: number,
+    y: number,
+    materialId: MaterialId,
+    availableFunds: number
+  ): { node: SpoutNode; spent: number } | null {
+    if (!this.inBounds(x, y)) return null;
+    if (availableFunds < SPOUT_BASE_COST) return null;
+    if (this.hasNodeNear(x, y, 2)) return null;
+
+    const node: SpoutNode = {
+      id: this.nextHardwareId++,
+      x,
+      y,
+      materialId,
+      throughputLevel: 0,
+      cooldown: 0,
+      investedCost: SPOUT_BASE_COST,
+    };
+    this.spouts.push(node);
+    return { node, spent: SPOUT_BASE_COST };
+  }
+
+  upgradeDrainSize(
+    id: number,
+    availableFunds: number
+  ): { node: DrainNode; spent: number } | null {
+    const drain = this.drains.find((d) => d.id === id);
+    if (!drain) return null;
+    const nextTier = DRAIN_SIZE_TIERS[drain.sizeLevel + 1];
+    if (!nextTier || availableFunds < nextTier.upgradeCost) return null;
+
+    drain.sizeLevel = nextTier.level;
+    drain.investedCost += nextTier.upgradeCost;
+    return { node: drain, spent: nextTier.upgradeCost };
+  }
+
+  setDrainFilter(id: number, filter: HardwareFilter): boolean {
+    const drain = this.drains.find((d) => d.id === id);
+    if (!drain) return false;
+    drain.filter = { ...filter };
+    return true;
+  }
+
+  upgradeSpoutThroughput(
+    id: number,
+    availableFunds: number
+  ): { node: SpoutNode; spent: number } | null {
+    const spout = this.spouts.find((s) => s.id === id);
+    if (!spout) return null;
+    const nextTier = SPOUT_THROUGHPUT_TIERS[spout.throughputLevel + 1];
+    if (!nextTier || availableFunds < nextTier.upgradeCost) return null;
+
+    spout.throughputLevel = nextTier.level;
+    spout.investedCost += nextTier.upgradeCost;
+    return { node: spout, spent: nextTier.upgradeCost };
+  }
+
+  setSpoutMaterial(id: number, materialId: MaterialId): boolean {
+    const spout = this.spouts.find((s) => s.id === id);
+    if (!spout) return false;
+    spout.materialId = materialId;
+    return true;
+  }
+
+  removeDrain(id: number): number {
+    const idx = this.drains.findIndex((d) => d.id === id);
+    if (idx === -1) return 0;
+    const [removed] = this.drains.splice(idx, 1);
+    return removed.investedCost;
+  }
+
+  removeSpout(id: number): number {
+    const idx = this.spouts.findIndex((s) => s.id === id);
+    if (idx === -1) return 0;
+    const [removed] = this.spouts.splice(idx, 1);
+    return removed.investedCost;
+  }
+
+  findHardwareAt(
+    x: number,
+    y: number,
+    maxDist = 5
+  ): { kind: 'drain' | 'spout'; id: number } | null {
+    let best: { kind: 'drain' | 'spout'; id: number } | null = null;
+    let bestDistSq = maxDist * maxDist;
+
+    for (const d of this.drains) {
+      const dx = d.x - x;
+      const dy = d.y - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestDistSq) {
+        bestDistSq = distSq;
+        best = { kind: 'drain', id: d.id };
+      }
+    }
+
+    for (const s of this.spouts) {
+      const dx = s.x - x;
+      const dy = s.y - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestDistSq) {
+        bestDistSq = distSq;
+        best = { kind: 'spout', id: s.id };
+      }
+    }
+
+    return best;
+  }
+
+  /**
+   * Sells placed hardware matching `filter` and returns exact invested cost refund.
+   */
+  sellHardware(filter: HardwareEraseFilter): HardwareEraseResult {
+    let removedWalls = 0;
+    let removedDrains = 0;
+    let removedSpouts = 0;
+    let refunded = 0;
+
+    if (filter.wall && this.wallCount > 0) {
+      removedWalls = this.wallCount;
+      refunded += removedWalls * WALL_COST;
+      this.walls.fill(0);
+      this.wallCount = 0;
+    }
+
+    if (filter.drain && this.drains.length > 0) {
+      for (const d of this.drains) {
+        refunded += d.investedCost;
+        removedDrains++;
+      }
+      this.drains = [];
+    }
+
+    if (filter.spout && this.spouts.length > 0) {
+      for (const s of this.spouts) {
+        refunded += s.investedCost;
+        removedSpouts++;
+      }
+      this.spouts = [];
+    }
+
+    return { removedWalls, removedDrains, removedSpouts, refunded };
+  }
+
+  clearHardware(): number {
+    let refunded = this.wallCount * WALL_COST;
+    for (const d of this.drains) {
+      refunded += d.investedCost;
+    }
+    for (const s of this.spouts) {
+      refunded += s.investedCost;
+    }
+
+    this.walls.fill(0);
+    this.wallCount = 0;
+    this.drains = [];
+    this.spouts = [];
+    return refunded;
+  }
+
+  /**
+   * Advances the cellular automata simulation + hardware by 1 tick.
+   */
+  step(availableFunds = Infinity): StepResult {
     this.tickCount++;
     const stamp = (this.tickCount % 255) + 1;
     if (stamp === 1) {
@@ -372,10 +868,82 @@ export class DustSimulation {
       }
     }
 
+    // Pass 3: Filtered Drains (instant collection every tick)
+    let autoSoldValue = 0;
+    let autoSoldParticles = 0;
+    const drains = this.drains;
+    for (let dIdx = 0; dIdx < drains.length; dIdx++) {
+      const drain = drains[dIdx];
+      const tier = DRAIN_SIZE_TIERS[drain.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
+      const r = tier.radius;
+      const rSq = (r + 0.35) * (r + 0.35);
+      const minX = Math.max(0, drain.x - r);
+      const maxX = Math.min(w - 1, drain.x + r);
+      const minY = Math.max(0, drain.y - r);
+      const maxY = Math.min(h - 1, drain.y + r);
+
+      for (let y = minY; y <= maxY; y++) {
+        const dy = y - drain.y;
+        const rowOffset = y * w;
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - drain.x;
+          if (dx * dx + dy * dy > rSq) continue;
+          const idx = rowOffset + x;
+          const mat = this.cells[idx] as MaterialId;
+          if (mat === MaterialId.EMPTY) continue;
+
+          const def = MATERIALS[mat];
+          if (!drain.filter[def.category]) continue;
+
+          autoSoldValue += def.sellValue;
+          autoSoldParticles++;
+          this.setCell(idx, MaterialId.EMPTY);
+          this.flash[idx] = 180;
+        }
+      }
+    }
+
+    // Pass 4: Material Spouts (emit per independent throughput interval)
+    let autoSpentValue = 0;
+    let remainingFunds = availableFunds + autoSoldValue;
+    const spouts = this.spouts;
+    for (let sIdx = 0; sIdx < spouts.length; sIdx++) {
+      const spout = spouts[sIdx];
+      const tier =
+        SPOUT_THROUGHPUT_TIERS[spout.throughputLevel] ?? SPOUT_THROUGHPUT_TIERS[0];
+      spout.cooldown++;
+      if (spout.cooldown < tier.intervalTicks) continue;
+      spout.cooldown = 0;
+
+      const matDef = MATERIALS[spout.materialId];
+      const unitCost = matDef.buyCost ?? 0;
+      let emitted = 0;
+
+      for (let k = 0; k < SPOUT_DX.length && emitted < tier.cellsPerBurst; k++) {
+        if (unitCost > 0 && remainingFunds < unitCost) break;
+
+        const nx = spout.x + SPOUT_DX[k];
+        const ny = spout.y + SPOUT_DY[k];
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+
+        const nIdx = ny * w + nx;
+        if (this.walls[nIdx] !== 0 || this.cells[nIdx] !== MaterialId.EMPTY) continue;
+
+        this.setCell(nIdx, spout.materialId);
+        this.flash[nIdx] = 140;
+        remainingFunds -= unitCost;
+        autoSpentValue += unitCost;
+        emitted++;
+      }
+    }
+
     return {
       reactionsCount,
       formedMaterials: Array.from(formedSet),
       triggeredRecipes: Array.from(triggeredSet),
+      autoSoldValue,
+      autoSoldParticles,
+      autoSpentValue,
     };
   }
 
@@ -394,6 +962,7 @@ export class DustSimulation {
       if (nx < 0 || nx >= this.width || ny < 0 || ny >= this.height) continue;
 
       const nIdx = ny * this.width + nx;
+      if (this.walls[nIdx] !== 0) continue;
       const nMat = this.cells[nIdx] as MaterialId;
       if (nMat === MaterialId.EMPTY || nMat === mat) continue;
 
@@ -424,6 +993,7 @@ export class DustSimulation {
   }
 
   private canDisplace(targetIdx: number, moverDensity: number): boolean {
+    if (this.walls[targetIdx] !== 0) return false;
     const targetMat = this.cells[targetIdx] as MaterialId;
     if (targetMat === MaterialId.EMPTY) return true;
     const targetDef = MATERIALS[targetMat];
@@ -524,6 +1094,7 @@ export class DustSimulation {
         const nx = x + d * dist;
         if (nx < 0 || nx >= w) break;
         const sideIdx = y * w + nx;
+        if (this.walls[sideIdx] !== 0) break;
         const sideMat = this.cells[sideIdx] as MaterialId;
         if (sideMat === MaterialId.EMPTY) {
           bestIdx = sideIdx;
@@ -563,16 +1134,18 @@ export class DustSimulation {
     // Gases rise gently with organic drift
     if (y > 0 && Math.random() < 0.85) {
       const aboveIdx = idx - w;
-      const aboveMat = this.cells[aboveIdx] as MaterialId;
-      if (
-        aboveMat === MaterialId.EMPTY ||
-        (MATERIALS[aboveMat].behavior === 'gas' &&
-          density < MATERIALS[aboveMat].density)
-      ) {
-        this.swapCells(idx, aboveIdx);
-        this.updated[aboveIdx] = stamp;
-        this.updated[idx] = stamp;
-        return;
+      if (this.walls[aboveIdx] === 0) {
+        const aboveMat = this.cells[aboveIdx] as MaterialId;
+        if (
+          aboveMat === MaterialId.EMPTY ||
+          (MATERIALS[aboveMat].behavior === 'gas' &&
+            density < MATERIALS[aboveMat].density)
+        ) {
+          this.swapCells(idx, aboveIdx);
+          this.updated[aboveIdx] = stamp;
+          this.updated[idx] = stamp;
+          return;
+        }
       }
 
       const dir = Math.random() < 0.5 ? -1 : 1;
@@ -581,7 +1154,7 @@ export class DustSimulation {
         const nx = x + d;
         if (nx >= 0 && nx < w) {
           const diagUp = aboveIdx + d;
-          if (this.cells[diagUp] === MaterialId.EMPTY) {
+          if (this.walls[diagUp] === 0 && this.cells[diagUp] === MaterialId.EMPTY) {
             this.swapCells(idx, diagUp);
             this.updated[diagUp] = stamp;
             this.updated[idx] = stamp;
@@ -601,7 +1174,7 @@ export class DustSimulation {
         const nx = x + d * dist;
         if (nx < 0 || nx >= w) break;
         const sideIdx = y * w + nx;
-        if (this.cells[sideIdx] === MaterialId.EMPTY) {
+        if (this.walls[sideIdx] === 0 && this.cells[sideIdx] === MaterialId.EMPTY) {
           bestIdx = sideIdx;
         } else {
           break;
@@ -635,42 +1208,79 @@ export class DustSimulation {
 
     return {
       totalParticles,
-      capacity: this.capacity,
+      capacity: Math.max(1, this.capacity - this.wallCount),
       totalValue,
       counts,
+      wallCount: this.wallCount,
+      drainCount: this.drains.length,
+      spoutCount: this.spouts.length,
     };
   }
 
-  sellAll(): SellResult {
+  /**
+   * Sells loose materials matching `filter` while leaving placed hardware intact.
+   * When `filter` is omitted or all categories are enabled, clears all loose materials.
+   */
+  sellAll(filter?: EraserFilter): SellResult {
+    const sellAllCategories =
+      !filter || (filter.base && filter.intermediate && filter.keystone);
+
     let totalValue = 0;
     let particlesSold = 0;
     const breakdown: SellResult['breakdown'] = [];
 
-    for (let id = 1; id < MATERIAL_COUNT; id++) {
-      const matId = id as MaterialId;
-      const count = this.counts[id];
-      if (count > 0) {
-        const value = count * MATERIALS[matId].sellValue;
-        totalValue += value;
-        particlesSold += count;
-        breakdown.push({ materialId: matId, count, value });
+    if (sellAllCategories) {
+      for (let id = 1; id < MATERIAL_COUNT; id++) {
+        const matId = id as MaterialId;
+        const count = this.counts[id];
+        if (count > 0) {
+          const value = count * MATERIALS[matId].sellValue;
+          totalValue += value;
+          particlesSold += count;
+          breakdown.push({ materialId: matId, count, value });
+        }
+      }
+
+      this.cells.fill(MaterialId.EMPTY);
+      this.colorVar.fill(0);
+      this.flash.fill(0);
+      this.updated.fill(0);
+      this.counts.fill(0);
+      this.counts[MaterialId.EMPTY] = this.capacity;
+    } else {
+      const soldByMat = new Uint32Array(MATERIAL_COUNT);
+      for (let i = 0; i < this.cells.length; i++) {
+        const matId = this.cells[i] as MaterialId;
+        if (matId === MaterialId.EMPTY) continue;
+        const def = MATERIALS[matId];
+        if (!filter[def.category]) continue;
+
+        this.setCell(i, MaterialId.EMPTY);
+        this.flash[i] = 0;
+        soldByMat[matId]++;
+        particlesSold++;
+        totalValue += def.sellValue;
+      }
+
+      for (let id = 1; id < MATERIAL_COUNT; id++) {
+        const count = soldByMat[id];
+        if (count > 0) {
+          const matId = id as MaterialId;
+          breakdown.push({
+            materialId: matId,
+            count,
+            value: count * MATERIALS[matId].sellValue,
+          });
+        }
       }
     }
 
     breakdown.sort((a, b) => b.value - a.value);
-
-    this.cells.fill(MaterialId.EMPTY);
-    this.colorVar.fill(0);
-    this.flash.fill(0);
-    this.updated.fill(0);
-    this.counts.fill(0);
-    this.counts[MaterialId.EMPTY] = this.capacity;
-
     return { totalValue, particlesSold, breakdown };
   }
 
   /**
-   * Resizes the workspace while preserving existing particles anchored at the bottom-center.
+   * Resizes the workspace while preserving particles and placed hardware anchored at bottom-center.
    */
   resize(newWidth: number, newHeight: number): void {
     if (newWidth === this.width && newHeight === this.height) return;
@@ -678,12 +1288,15 @@ export class DustSimulation {
     const oldWidth = this.width;
     const oldHeight = this.height;
     const oldCells = this.cells;
+    const oldWalls = this.walls;
     const oldVar = this.colorVar;
 
     const newLen = newWidth * newHeight;
     this.width = newWidth;
     this.height = newHeight;
     this.cells = new Uint8Array(newLen);
+    this.walls = new Uint8Array(newLen);
+    this.wallCount = 0;
     this.colorVar = new Uint8Array(newLen);
     this.flash = new Uint8Array(newLen);
     this.updated = new Uint8Array(newLen);
@@ -700,11 +1313,26 @@ export class DustSimulation {
         const nx = x + xOffset;
         if (nx < 0 || nx >= newWidth) continue;
         const oldIdx = y * oldWidth + x;
-        const mat = oldCells[oldIdx] as MaterialId;
-        if (mat !== MaterialId.EMPTY) {
-          this.setCell(ny * newWidth + nx, mat, oldVar[oldIdx]);
+        const newIdx = ny * newWidth + nx;
+        if (oldWalls[oldIdx] !== 0) {
+          this.walls[newIdx] = 1;
+          this.wallCount++;
+        } else {
+          const mat = oldCells[oldIdx] as MaterialId;
+          if (mat !== MaterialId.EMPTY) {
+            this.setCell(newIdx, mat, oldVar[oldIdx]);
+          }
         }
       }
+    }
+
+    for (const d of this.drains) {
+      d.x = Math.max(0, Math.min(newWidth - 1, d.x + xOffset));
+      d.y = Math.max(0, Math.min(newHeight - 1, d.y + yOffset));
+    }
+    for (const s of this.spouts) {
+      s.x = Math.max(0, Math.min(newWidth - 1, s.x + xOffset));
+      s.y = Math.max(0, Math.min(newHeight - 1, s.y + yOffset));
     }
   }
 
@@ -713,6 +1341,10 @@ export class DustSimulation {
     this.width = width;
     this.height = height;
     this.cells = new Uint8Array(len);
+    this.walls = new Uint8Array(len);
+    this.wallCount = 0;
+    this.drains = [];
+    this.spouts = [];
     this.colorVar = new Uint8Array(len);
     this.flash = new Uint8Array(len);
     this.updated = new Uint8Array(len);
@@ -728,6 +1360,57 @@ export class DustSimulation {
     }
   }
 
+  loadHardware(
+    rawWalls: Uint8Array | null,
+    drains: DrainNode[],
+    spouts: SpoutNode[]
+  ): void {
+    const len = this.width * this.height;
+    this.walls = new Uint8Array(len);
+    this.wallCount = 0;
+
+    if (rawWalls) {
+      const copyLen = Math.min(len, rawWalls.length);
+      for (let i = 0; i < copyLen; i++) {
+        if (rawWalls[i] !== 0) {
+          this.walls[i] = 1;
+          this.wallCount++;
+          if (this.cells[i] !== MaterialId.EMPTY) {
+            this.setCell(i, MaterialId.EMPTY);
+          }
+        }
+      }
+    }
+
+    let maxId = 0;
+    this.drains = drains
+      .filter((d) => this.inBounds(d.x, d.y))
+      .map((d) => {
+        maxId = Math.max(maxId, d.id);
+        return {
+          ...d,
+          sizeLevel: Math.max(0, Math.min(DRAIN_SIZE_TIERS.length - 1, d.sizeLevel)),
+          filter: { ...d.filter },
+        };
+      });
+
+    this.spouts = spouts
+      .filter((s) => this.inBounds(s.x, s.y))
+      .map((s) => {
+        maxId = Math.max(maxId, s.id);
+        return {
+          ...s,
+          throughputLevel: Math.max(
+            0,
+            Math.min(SPOUT_THROUGHPUT_TIERS.length - 1, s.throughputLevel)
+          ),
+          cooldown: 0,
+        };
+      });
+
+    this.nextHardwareId = maxId + 1;
+  }
+
   /**
    * Renders the current simulation grid into an RGBA ImageData buffer (little-endian ABGR Uint32Array).
    */
@@ -736,6 +1419,7 @@ export class DustSimulation {
     const w = this.width;
     const h = this.height;
     const cells = this.cells;
+    const walls = this.walls;
     const colorVar = this.colorVar;
     const flash = this.flash;
     const phase = this.tickCount * 0.14;
@@ -745,6 +1429,16 @@ export class DustSimulation {
       const tileY = (y >> 3) & 1;
       for (let x = 0; x < w; x++) {
         const idx = rowOffset + x;
+
+        if (walls[idx] !== 0) {
+          const brick = ((x + (y & 2)) & 3) === 0 || (y & 1) === 0;
+          const r = brick ? 96 : 74;
+          const g = brick ? 112 : 88;
+          const b = brick ? 136 : 110;
+          pixels[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
+          continue;
+        }
+
         const mat = cells[idx] as MaterialId;
 
         if (mat === MaterialId.EMPTY) {
