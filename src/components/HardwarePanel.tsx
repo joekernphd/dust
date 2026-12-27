@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ArrowDownCircle,
   ArrowUpCircle,
   Check,
   Cpu,
@@ -56,9 +57,11 @@ interface HardwarePanelProps {
   placementSpoutMaterial: MaterialId;
   onSelectPlacementSpoutMaterial: (matId: MaterialId) => void;
   onUpgradeDrain: (id: number) => void;
+  onDowngradeDrain: (id: number) => void;
   onToggleDrainFilter: (id: number, category: MaterialCategory) => void;
   onRemoveDrain: (id: number) => void;
   onUpgradeSpout: (id: number) => void;
+  onDowngradeSpout: (id: number) => void;
   onChangeSpoutMaterial: (id: number, matId: MaterialId) => void;
   onRemoveSpout: (id: number) => void;
   onClearDevices: () => void;
@@ -84,9 +87,11 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   placementSpoutMaterial,
   onSelectPlacementSpoutMaterial,
   onUpgradeDrain,
+  onDowngradeDrain,
   onToggleDrainFilter,
   onRemoveDrain,
   onUpgradeSpout,
+  onDowngradeSpout,
   onChangeSpoutMaterial,
   onRemoveSpout,
   onClearDevices,
@@ -351,6 +356,18 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   </div>
                 )}
 
+                {selectedDrain.sizeLevel > 0 && (
+                  <button
+                    type="button"
+                    className="bp-secondary-btn"
+                    onClick={() => onDowngradeDrain(selectedDrain.id)}
+                  >
+                    <ArrowDownCircle size={13} /> Downgrade to{' '}
+                    {DRAIN_SIZE_TIERS[selectedDrain.sizeLevel - 1].label} (+
+                    {formatMoney(tier.upgradeCost)})
+                  </button>
+                )}
+
                 <button
                   type="button"
                   className="hw-remove-btn"
@@ -429,6 +446,18 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   <div className="maxed-note">
                     <Check size={14} /> Max spout throughput ({tier.label}) reached!
                   </div>
+                )}
+
+                {selectedSpout.throughputLevel > 0 && (
+                  <button
+                    type="button"
+                    className="bp-secondary-btn"
+                    onClick={() => onDowngradeSpout(selectedSpout.id)}
+                  >
+                    <ArrowDownCircle size={13} /> Downgrade to{' '}
+                    {SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel - 1].label} (+
+                    {formatMoney(tier.upgradeCost)})
+                  </button>
                 )}
 
                 <button

@@ -57,6 +57,138 @@ button {
   gap: 10px;
 }
 
+@media (min-width: 901px) and (min-height: 520px) {
+  /* Default PC view: full-window wide layout with top header */
+  .app-shell.wide-mode {
+    max-width: none;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .app-shell.wide-mode .main-grid {
+    grid-template-columns: minmax(320px, 1fr) 360px;
+    overflow: hidden;
+  }
+
+  .app-shell.wide-mode .stage-column {
+    min-height: 0;
+  }
+
+  .app-shell.wide-mode .canvas-frame {
+    min-height: 280px;
+    min-width: 280px;
+    padding: 8px;
+    container-type: size;
+  }
+
+  .app-shell.wide-mode .canvas-aspect {
+    width: max(260px, min(100cqw, 100cqh));
+    height: max(260px, min(100cqw, 100cqh));
+    aspect-ratio: 1 / 1;
+  }
+
+  .app-shell.wide-mode .side-panel {
+    max-height: none;
+    height: 100%;
+  }
+
+  /* Toggled PC view (reference sketch): Play area full-height on left; header + palette + menus on right */
+  .app-shell.split-mode {
+    max-width: none;
+    height: 100dvh;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(360px, 1fr) minmax(360px, 440px);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'canvas header'
+      'canvas sellfilter'
+      'canvas palette'
+      'canvas side';
+    gap: 10px;
+  }
+
+  .app-shell.split-mode .main-grid,
+  .app-shell.split-mode .stage-column {
+    display: contents;
+  }
+
+  .app-shell.split-mode .top-bar {
+    grid-area: header;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'brand actions'
+      'metrics metrics';
+    gap: 8px;
+  }
+
+  .app-shell.split-mode .top-bar .brand {
+    grid-area: brand;
+  }
+
+  .app-shell.split-mode .top-bar .top-actions {
+    grid-area: actions;
+    justify-self: end;
+  }
+
+  .app-shell.split-mode .top-bar .hud-metrics {
+    grid-area: metrics;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .app-shell.split-mode .top-bar .wallet-pill,
+  .app-shell.split-mode .top-bar .sell-cta {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .app-shell.split-mode .sell-filter-bar {
+    grid-area: sellfilter;
+  }
+
+  .app-shell.split-mode .stage-footer {
+    grid-area: palette;
+  }
+
+  .app-shell.split-mode .palette-materials {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  .app-shell.split-mode .palette-materials .mat-btn {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .app-shell.split-mode .canvas-frame {
+    grid-area: canvas;
+    min-height: 300px;
+    min-width: 300px;
+    height: 100%;
+    padding: 8px;
+    container-type: size;
+  }
+
+  .app-shell.split-mode .canvas-aspect {
+    width: max(280px, min(100cqw, 100cqh));
+    height: max(280px, min(100cqw, 100cqh));
+    aspect-ratio: 1 / 1;
+  }
+
+  .app-shell.split-mode .side-panel {
+    grid-area: side;
+    max-height: none;
+    height: 100%;
+    min-height: 0;
+  }
+}
+
 .top-bar {
   display: flex;
   align-items: center;
@@ -1807,6 +1939,12 @@ button {
 }
 
 /* --- MOBILE / ANDROID RESPONSIVE --- */
+@media (max-width: 900px), (max-height: 519px) {
+  .desktop-only-btn {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .app-shell {
     padding: calc(10px + env(safe-area-inset-top, 0px))

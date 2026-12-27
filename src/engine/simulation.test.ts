@@ -374,21 +374,30 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
     expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(0);
     expect(sim.getCount(MaterialId.DUST)).toBe(1);
 
-    // Independent size upgrade increases radius and investedCost
+    // Independent size upgrade increases radius and investedCost (doubles radius & cost)
+    expect(DRAIN_SIZE_TIERS.map((t) => t.radius)).toEqual([2, 4, 8, 16, 32]);
     const nextSize = DRAIN_SIZE_TIERS[1];
+    expect(nextSize.upgradeCost).toBe(DRAIN_BASE_COST);
     const upg = sim.upgradeDrainSize(drainId, nextSize.upgradeCost);
     expect(upg).not.toBeNull();
     expect(upg!.spent).toBe(nextSize.upgradeCost);
     expect(upg!.node.investedCost).toBe(DRAIN_BASE_COST + nextSize.upgradeCost);
 
-    // Survives sellAll and resize, then refunds exact invested cost on hardware erase
+    // Survives sellAll and resize, then downgrades cleanly before exact refund on erase
+    const downDrain = sim.downgradeDrainSize(drainId);
+    expect(downDrain).not.toBeNull();
+    expect(downDrain!.refunded).toBe(nextSize.upgradeCost);
+    expect(downDrain!.node.sizeLevel).toBe(0);
+    expect(downDrain!.node.investedCost).toBe(DRAIN_BASE_COST);
+    expect(sim.downgradeDrainSize(drainId)).toBeNull();
+
     sim.sellAll();
     sim.resize(30, 30);
     expect(sim.drains.length).toBe(1);
     const d = sim.drains[0];
     const hwErase = sim.eraseHardwareDisc(d.x, d.y, 0);
     expect(hwErase.removedDrains).toBe(1);
-    expect(hwErase.refunded).toBe(DRAIN_BASE_COST + nextSize.upgradeCost);
+    expect(hwErase.refunded).toBe(DRAIN_BASE_COST);
   });
 
   it('emits from Material Spouts at 1 cell / 8 ticks base rate, respects funds, and doubles on each upgrade', () => {

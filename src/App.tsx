@@ -4,6 +4,8 @@ import {
   Cpu,
   FlaskConical,
   Layers,
+  Maximize2,
+  Minimize2,
   Pause,
   Pin,
   Play,
@@ -112,6 +114,7 @@ function createInitialState() {
       pinnedRecipes: new Set<string>(saved.pinnedRecipes),
       sellFilter: saved.sellFilter,
       sellHardwareFilter: saved.sellHardwareFilter,
+      wideMode: saved.wideMode,
       blueprints: saved.blueprints,
     };
   }
@@ -131,6 +134,7 @@ function createInitialState() {
     pinnedRecipes: new Set<string>(),
     sellFilter: { ...ALL_ERASER_FILTER },
     sellHardwareFilter: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    wideMode: true,
     blueprints: Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null) as Array<
       ReactorBlueprint | null
     >,
@@ -192,6 +196,7 @@ export const App: React.FC = () => {
     () => ({ ...initialRef.current!.sellHardwareFilter })
   );
   const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
+  const [wideMode, setWideMode] = useState<boolean>(initialRef.current.wideMode);
   const [hardwareEraseFilter, setHardwareEraseFilter] =
     useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
   const [placementDrainFilter, setPlacementDrainFilter] = useState<HardwareFilter>(
@@ -250,6 +255,7 @@ export const App: React.FC = () => {
       pinnedRecipes?: Set<string>;
       sellFilter?: EraserFilter;
       sellHardwareFilter?: HardwareEraseFilter;
+      wideMode?: boolean;
       blueprints?: Array<ReactorBlueprint | null>;
     }) => {
       const sim = simRef.current;
@@ -276,6 +282,7 @@ export const App: React.FC = () => {
         pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
         sellFilter: overrides?.sellFilter ?? sellFilter,
         sellHardwareFilter: overrides?.sellHardwareFilter ?? sellHardwareFilter,
+        wideMode: overrides?.wideMode ?? wideMode,
         gridWidth: sim.width,
         gridHeight: sim.height,
         gridBase64: encodeGrid(sim.cells),
@@ -297,6 +304,7 @@ export const App: React.FC = () => {
       pinnedRecipes,
       sellFilter,
       sellHardwareFilter,
+      wideMode,
       blueprints,
     ]
   );
@@ -446,6 +454,24 @@ export const App: React.FC = () => {
     [showToast, syncHardwareSnapshots, persistNow]
   );
 
+  const handleDowngradeDrain = useCallback(
+    (id: number) => {
+      const res = simRef.current.downgradeDrainSize(id);
+      if (!res) return;
+      const nextMoney = moneyRef.current + res.refunded;
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      const tier = DRAIN_SIZE_TIERS[res.node.sizeLevel];
+      showToast(
+        `Drain #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded)})`,
+        '#34d399'
+      );
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
   const handleToggleDrainFilter = useCallback(
     (id: number, category: MaterialCategory) => {
       const drain = simRef.current.drains.find((d) => d.id === id);
@@ -483,6 +509,24 @@ export const App: React.FC = () => {
       setMoney(nextMoney);
       const tier = SPOUT_THROUGHPUT_TIERS[res.node.throughputLevel];
       showToast(`Spout #${id} upgraded to ${tier.label}!`, '#c084fc');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleDowngradeSpout = useCallback(
+    (id: number) => {
+      const res = simRef.current.downgradeSpoutThroughput(id);
+      if (!res) return;
+      const nextMoney = moneyRef.current + res.refunded;
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      const tier = SPOUT_THROUGHPUT_TIERS[res.node.throughputLevel];
+      showToast(
+        `Spout #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded)})`,
+        '#c084fc'
+      );
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
@@ -1080,7 +1124,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${wideMode ? 'wide-mode' : 'split-mode'}`}>
       <header className="top-bar">
         <div className="brand">
           <span className="brand-dot" />
@@ -1115,6 +1159,29 @@ export const App: React.FC = () => {
         </div>
 
         <div className="top-actions">
+          <button
+            type="button"
+            className={`icon-btn desktop-only-btn ${wideMode ? 'active-accent' : ''}`}
+            onClick={() => {
+              setWideMode((prev) => {
+                const next = !prev;
+                persistNow({ wideMode: next });
+                return next;
+              });
+            }}
+            title={
+              wideMode
+                ? 'Switch to side-by-side full-height play area'
+                : 'Switch to wide top-header layout'
+            }
+            aria-label={
+              wideMode
+                ? 'Switch to side-by-side full-height play area'
+                : 'Switch to wide top-header layout'
+            }
+          >
+            {wideMode ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+          </button>
           <button
             type="button"
             className={`icon-btn ${sellFilterOpen ? 'active-accent' : ''}`}
@@ -1407,9 +1474,11 @@ export const App: React.FC = () => {
                 placementSpoutMaterial={placementSpoutMaterial}
                 onSelectPlacementSpoutMaterial={setPlacementSpoutMaterial}
                 onUpgradeDrain={handleUpgradeDrain}
+                onDowngradeDrain={handleDowngradeDrain}
                 onToggleDrainFilter={handleToggleDrainFilter}
                 onRemoveDrain={handleRemoveDrain}
                 onUpgradeSpout={handleUpgradeSpout}
+                onDowngradeSpout={handleDowngradeSpout}
                 onChangeSpoutMaterial={handleChangeSpoutMaterial}
                 onRemoveSpout={handleRemoveSpout}
                 onClearDevices={handleClearDevices}

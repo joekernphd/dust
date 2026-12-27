@@ -39,6 +39,7 @@ export interface SavedGameState {
   pinnedRecipes: string[];
   sellFilter: { base: boolean; intermediate: boolean; keystone: boolean };
   sellHardwareFilter: { drain: boolean; spout: boolean; wall: boolean };
+  wideMode: boolean;
   gridWidth: number;
   gridHeight: number;
   gridBase64: string;
@@ -356,6 +357,8 @@ export function loadGame(): SavedGameState | null {
               wall: Boolean(parsed.sellHardwareFilter.wall),
             }
           : { drain: false, spout: false, wall: false },
+      wideMode:
+        typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
       gridWidth: Number(parsed.gridWidth) || expectedSize,
       gridHeight: Number(parsed.gridHeight) || expectedSize,
       gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',

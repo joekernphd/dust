@@ -811,6 +811,17 @@ export class DustSimulation {
     return { node: drain, spent: nextTier.upgradeCost };
   }
 
+  downgradeDrainSize(id: number): { node: DrainNode; refunded: number } | null {
+    const drain = this.drains.find((d) => d.id === id);
+    if (!drain || drain.sizeLevel <= 0) return null;
+    const currentTier = DRAIN_SIZE_TIERS[drain.sizeLevel];
+    const refund = currentTier?.upgradeCost ?? 0;
+
+    drain.sizeLevel -= 1;
+    drain.investedCost = Math.max(DRAIN_BASE_COST, drain.investedCost - refund);
+    return { node: drain, refunded: refund };
+  }
+
   setDrainFilter(id: number, filter: HardwareFilter): boolean {
     const drain = this.drains.find((d) => d.id === id);
     if (!drain) return false;
@@ -830,6 +841,18 @@ export class DustSimulation {
     spout.throughputLevel = nextTier.level;
     spout.investedCost += nextTier.upgradeCost;
     return { node: spout, spent: nextTier.upgradeCost };
+  }
+
+  downgradeSpoutThroughput(id: number): { node: SpoutNode; refunded: number } | null {
+    const spout = this.spouts.find((s) => s.id === id);
+    if (!spout || spout.throughputLevel <= 0) return null;
+    const currentTier = SPOUT_THROUGHPUT_TIERS[spout.throughputLevel];
+    const refund = currentTier?.upgradeCost ?? 0;
+
+    spout.throughputLevel -= 1;
+    spout.cooldown = 0;
+    spout.investedCost = Math.max(SPOUT_BASE_COST, spout.investedCost - refund);
+    return { node: spout, refunded: refund };
   }
 
   setSpoutMaterial(id: number, materialId: MaterialId): boolean {
