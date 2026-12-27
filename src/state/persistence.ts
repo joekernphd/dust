@@ -4,16 +4,16 @@ import {
   computeBlueprintCost,
   computeDrainInvestedCost,
   computeSpoutInvestedCost,
+  decodeUint8Base64,
+  encodeUint8Base64,
 } from '../engine/blueprints';
 import {
-  DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   DrainNode,
-  SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SpoutNode,
 } from '../engine/hardware';
-import { MATERIAL_COUNT, MaterialId } from '../engine/materials';
+import { BASE_MATERIAL_IDS, MATERIAL_COUNT, MaterialId } from '../engine/materials';
 import { REACTIONS } from '../engine/reactions';
 import {
   BRUSH_TIERS,
@@ -49,31 +49,22 @@ export interface SavedGameState {
   blueprints: Array<ReactorBlueprint | null>;
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    binary += String.fromCharCode(...slice);
-  }
-  return btoa(binary);
-}
+const VALID_SPOUT_MATERIALS = new Set<MaterialId>(
+  BASE_MATERIAL_IDS.filter((id) => id !== MaterialId.ICE)
+);
 
-function base64ToUint8(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+function sanitizeSpoutMaterial(matId: unknown): MaterialId {
+  return typeof matId === 'number' && VALID_SPOUT_MATERIALS.has(matId as MaterialId)
+    ? (matId as MaterialId)
+    : MaterialId.DUST;
 }
 
 export function encodeGrid(cells: Uint8Array): string {
-  return uint8ToBase64(cells);
+  return encodeUint8Base64(cells);
 }
 
 export function decodeGrid(base64: string): Uint8Array {
-  return base64ToUint8(base64);
+  return decodeUint8Base64(base64);
 }
 
 export function saveGame(state: SavedGameState): void {
@@ -183,31 +174,34 @@ export function loadGame(): SavedGameState | null {
               typeof d.x === 'number' &&
               typeof d.y === 'number'
           )
-          .map((d) => ({
-            id: d.id,
-            x: Math.floor(d.x),
-            y: Math.floor(d.y),
-            sizeLevel: Math.max(
+          .map((d) => {
+            const sizeLevel = Math.max(
               0,
               Math.min(DRAIN_SIZE_TIERS.length - 1, Number(d.sizeLevel) || 0)
-            ),
-            filter: {
-              base: Boolean(d.filter?.base),
-              intermediate: Boolean(d.filter?.intermediate),
-              keystone: Boolean(d.filter?.keystone),
-            },
-            materialFilter: Array.isArray(d.materialFilter)
-              ? (Array.from(
-                  new Set(
-                    d.materialFilter.filter(
-                      (id): id is MaterialId =>
-                        typeof id === 'number' && id > 0 && id < MATERIAL_COUNT
+            );
+            return {
+              id: d.id,
+              x: Math.floor(d.x),
+              y: Math.floor(d.y),
+              sizeLevel,
+              filter: {
+                base: Boolean(d.filter?.base),
+                intermediate: Boolean(d.filter?.intermediate),
+                keystone: Boolean(d.filter?.keystone),
+              },
+              materialFilter: Array.isArray(d.materialFilter)
+                ? (Array.from(
+                    new Set(
+                      d.materialFilter.filter(
+                        (id): id is MaterialId =>
+                          typeof id === 'number' && id > 0 && id < MATERIAL_COUNT
+                      )
                     )
-                  )
-                ) as MaterialId[])
-              : undefined,
-            investedCost: Math.max(DRAIN_BASE_COST, Number(d.investedCost) || DRAIN_BASE_COST),
-          }))
+                  ) as MaterialId[])
+                : undefined,
+              investedCost: computeDrainInvestedCost(sizeLevel),
+            };
+          })
       : [];
 
     const spouts: SpoutNode[] = Array.isArray(parsed.spouts)
@@ -220,27 +214,25 @@ export function loadGame(): SavedGameState | null {
               typeof s.x === 'number' &&
               typeof s.y === 'number'
           )
-          .map((s) => ({
-            id: s.id,
-            x: Math.floor(s.x),
-            y: Math.floor(s.y),
-            materialId:
-              typeof s.materialId === 'number' &&
-              s.materialId > 0 &&
-              s.materialId < MATERIAL_COUNT
-                ? (s.materialId as MaterialId)
-                : MaterialId.DUST,
-            throughputLevel: Math.max(
+          .map((s) => {
+            const throughputLevel = Math.max(
               0,
               Math.min(
                 SPOUT_THROUGHPUT_TIERS.length - 1,
                 Number(s.throughputLevel) || 0
               )
-            ),
-            cooldown: 0,
-            paused: Boolean(s.paused),
-            investedCost: Math.max(SPOUT_BASE_COST, Number(s.investedCost) || SPOUT_BASE_COST),
-          }))
+            );
+            return {
+              id: s.id,
+              x: Math.floor(s.x),
+              y: Math.floor(s.y),
+              materialId: sanitizeSpoutMaterial(s.materialId),
+              throughputLevel,
+              cooldown: 0,
+              paused: Boolean(s.paused),
+              investedCost: computeSpoutInvestedCost(throughputLevel),
+            };
+          })
       : [];
 
     const blueprints: Array<ReactorBlueprint | null> = Array.from(
@@ -311,12 +303,7 @@ export function loadGame(): SavedGameState | null {
                   id: Number(s.id) || i + 1,
                   x: Math.floor(s.x),
                   y: Math.floor(s.y),
-                  materialId:
-                    typeof s.materialId === 'number' &&
-                    s.materialId > 0 &&
-                    s.materialId < MATERIAL_COUNT
-                      ? (s.materialId as MaterialId)
-                      : MaterialId.DUST,
+                  materialId: sanitizeSpoutMaterial(s.materialId),
                   throughputLevel,
                   cooldown: 0,
                   paused: Boolean(s.paused),
@@ -324,8 +311,30 @@ export function loadGame(): SavedGameState | null {
                 };
               })
           : [];
-        const wallCount = Math.max(0, Math.floor(Number(rawBp.wallCount) || 0));
-        const iceCount = Math.max(0, Math.floor(Number(rawBp.iceCount) || 0));
+        const bpSize = WORKSPACE_TIERS[bpWsLevel].size;
+        const bpLen = bpSize * bpSize;
+        const wallsBase64 = typeof rawBp.wallsBase64 === 'string' ? rawBp.wallsBase64 : '';
+        const iceBase64 = typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '';
+
+        // Recompute exact wall & ice counts from masks so totalCost always matches applyBlueprint()
+        const rawWalls = wallsBase64 ? decodeUint8Base64(wallsBase64) : null;
+        let wallCount = 0;
+        if (rawWalls) {
+          const wLen = Math.min(bpLen, rawWalls.length);
+          for (let i = 0; i < wLen; i++) {
+            if (rawWalls[i] !== 0) wallCount++;
+          }
+        }
+        const rawIce = iceBase64 ? decodeUint8Base64(iceBase64) : null;
+        let iceCount = 0;
+        if (rawIce) {
+          const iLen = Math.min(bpLen, rawIce.length);
+          for (let i = 0; i < iLen; i++) {
+            const hasWall = rawWalls !== null && i < rawWalls.length && rawWalls[i] !== 0;
+            if (rawIce[i] !== 0 && !hasWall) iceCount++;
+          }
+        }
+
         return {
           slotIndex: idx,
           name:
@@ -333,9 +342,9 @@ export function loadGame(): SavedGameState | null {
               ? rawBp.name.trim()
               : `Blueprint ${idx + 1}`,
           workspaceLevel: bpWsLevel,
-          size: WORKSPACE_TIERS[bpWsLevel].size,
-          wallsBase64: typeof rawBp.wallsBase64 === 'string' ? rawBp.wallsBase64 : '',
-          iceBase64: typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '',
+          size: bpSize,
+          wallsBase64: wallCount > 0 ? wallsBase64 : '',
+          iceBase64: iceCount > 0 ? iceBase64 : '',
           wallCount,
           iceCount,
           drains: bpDrains,

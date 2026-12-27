@@ -33,7 +33,7 @@ export interface ReactorBlueprint {
 
 export function encodeUint8Base64(bytes: Uint8Array): string {
   let binary = '';
-  const chunkSize = 0x8000;
+  const chunkSize = 0x4000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
     binary += String.fromCharCode(...slice);
@@ -43,12 +43,16 @@ export function encodeUint8Base64(bytes: Uint8Array): string {
 
 export function decodeUint8Base64(base64: string): Uint8Array {
   if (!base64) return new Uint8Array(0);
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return new Uint8Array(0);
   }
-  return bytes;
 }
 
 export function computeDrainInvestedCost(sizeLevel: number): number {

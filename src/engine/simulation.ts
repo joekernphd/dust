@@ -10,7 +10,7 @@ import {
   WALL_COST,
 } from './hardware';
 import { MATERIAL_COUNT, MATERIALS, MaterialCategory, MaterialId } from './materials';
-import { getReaction } from './reactions';
+import { REACTIONS, getReactionIndex } from './reactions';
 
 export type EraserFilter = Record<MaterialCategory, boolean>;
 
@@ -104,6 +104,20 @@ export class DustSimulation {
   private static readonly MAX_WALL_HISTORY = 30;
   private updated: Uint8Array;
   private counts: Uint32Array;
+  private formedFlags = new Uint8Array(MATERIAL_COUNT);
+  private triggeredFlags = new Uint8Array(REACTIONS.length);
+  private formedMaterialsBuf: MaterialId[] = [];
+  private triggeredRecipesBuf: string[] = [];
+  private stepResult: StepResult = {
+    reactionsCount: 0,
+    formedMaterials: [],
+    triggeredRecipes: [],
+    autoSoldValue: 0,
+    autoSoldParticles: 0,
+    autoSpentValue: 0,
+  };
+  private lastImageData: ImageData | null = null;
+  private lastPixelView: Uint32Array | null = null;
   tickCount = 0;
 
   constructor(width: number, height: number) {
@@ -197,15 +211,27 @@ export class DustSimulation {
   undoWalls(availableFunds: number): WallHistoryResult {
     const prev = this.wallUndoStack.pop();
     if (!prev) return { changed: false, spent: 0, refunded: 0 };
-    this.wallRedoStack.push(new Uint8Array(this.walls));
-    return this.applyWallSnapshot(prev, availableFunds);
+    const before = new Uint8Array(this.walls);
+    const res = this.applyWallSnapshot(prev, availableFunds);
+    if (!res.changed) {
+      this.wallUndoStack.push(prev);
+      return res;
+    }
+    this.wallRedoStack.push(before);
+    return res;
   }
 
   redoWalls(availableFunds: number): WallHistoryResult {
     const next = this.wallRedoStack.pop();
     if (!next) return { changed: false, spent: 0, refunded: 0 };
-    this.wallUndoStack.push(new Uint8Array(this.walls));
-    return this.applyWallSnapshot(next, availableFunds);
+    const before = new Uint8Array(this.walls);
+    const res = this.applyWallSnapshot(next, availableFunds);
+    if (!res.changed) {
+      this.wallRedoStack.push(next);
+      return res;
+    }
+    this.wallUndoStack.push(before);
+    return res;
   }
 
   private getLowestAvailableId(items: Array<{ id: number }>): number {
@@ -951,6 +977,7 @@ export class DustSimulation {
     let refunded = 0;
 
     if (filter.wall && this.wallCount > 0) {
+      this.pushWallHistory();
       removedWalls = this.wallCount;
       refunded += removedWalls * WALL_COST;
       this.walls.fill(0);
@@ -1026,8 +1053,16 @@ export class DustSimulation {
     const leftToRight = (this.tickCount & 1) === 0;
 
     let reactionsCount = 0;
-    const formedSet = new Set<MaterialId>();
-    const triggeredSet = new Set<string>();
+    if (this.formedMaterialsBuf.length > 0) {
+      for (let i = 0; i < this.formedMaterialsBuf.length; i++) {
+        this.formedFlags[this.formedMaterialsBuf[i]] = 0;
+      }
+      this.formedMaterialsBuf.length = 0;
+    }
+    if (this.triggeredRecipesBuf.length > 0) {
+      this.triggeredFlags.fill(0);
+      this.triggeredRecipesBuf.length = 0;
+    }
 
     // Decay reaction flash highlights
     const flash = this.flash;
@@ -1052,11 +1087,8 @@ export class DustSimulation {
         if (def.behavior === 'gas') continue;
 
         // 1) Check chemical/thermal reactions with neighbors
-        const reacted = this.tryReact(x, y, idx, mat, stamp);
-        if (reacted !== null) {
+        if (this.tryReact(x, y, idx, mat, stamp)) {
           reactionsCount++;
-          formedSet.add(reacted.product);
-          triggeredSet.add(reacted.recipeId);
           continue;
         }
 
@@ -1085,11 +1117,8 @@ export class DustSimulation {
         const def = MATERIALS[mat];
         if (def.behavior !== 'gas') continue;
 
-        const reacted = this.tryReact(x, y, idx, mat, stamp);
-        if (reacted !== null) {
+        if (this.tryReact(x, y, idx, mat, stamp)) {
           reactionsCount++;
-          formedSet.add(reacted.product);
-          triggeredSet.add(reacted.recipeId);
           continue;
         }
 
@@ -1179,14 +1208,14 @@ export class DustSimulation {
       }
     }
 
-    return {
-      reactionsCount,
-      formedMaterials: Array.from(formedSet),
-      triggeredRecipes: Array.from(triggeredSet),
-      autoSoldValue,
-      autoSoldParticles,
-      autoSpentValue,
-    };
+    const out = this.stepResult;
+    out.reactionsCount = reactionsCount;
+    out.formedMaterials = this.formedMaterialsBuf;
+    out.triggeredRecipes = this.triggeredRecipesBuf;
+    out.autoSoldValue = autoSoldValue;
+    out.autoSoldParticles = autoSoldParticles;
+    out.autoSpentValue = autoSpentValue;
+    return out;
   }
 
   private tryReact(
@@ -1195,7 +1224,7 @@ export class DustSimulation {
     idx: number,
     mat: MaterialId,
     stamp: number
-  ): { product: MaterialId; recipeId: string } | null {
+  ): boolean {
     const startOffset = (Math.random() * 8) | 0;
     for (let k = 0; k < 8; k++) {
       const dir = (startOffset + k) & 7;
@@ -1208,10 +1237,12 @@ export class DustSimulation {
       const nMat = this.cells[nIdx] as MaterialId;
       if (nMat === MaterialId.EMPTY || nMat === mat) continue;
 
-      const rule = getReaction(mat, nMat);
-      if (!rule) continue;
+      const ruleIdx = getReactionIndex(mat, nMat);
+      if (ruleIdx < 0) continue;
+      const rule = REACTIONS[ruleIdx];
 
       if (Math.random() < rule.chance) {
+        let product: MaterialId;
         if (rule.transformOnly) {
           const { from, to } = rule.transformOnly;
           const targetIdx = mat === from ? idx : nIdx;
@@ -1219,19 +1250,29 @@ export class DustSimulation {
           this.flash[targetIdx] = 255;
           this.updated[idx] = stamp;
           this.updated[nIdx] = stamp;
-          return { product: to, recipeId: rule.id };
+          product = to;
+        } else {
+          this.setCell(idx, rule.product);
+          this.setCell(nIdx, MaterialId.EMPTY);
+          this.flash[idx] = 255;
+          this.flash[nIdx] = 140;
+          this.updated[idx] = stamp;
+          this.updated[nIdx] = stamp;
+          product = rule.product;
         }
 
-        this.setCell(idx, rule.product);
-        this.setCell(nIdx, MaterialId.EMPTY);
-        this.flash[idx] = 255;
-        this.flash[nIdx] = 140;
-        this.updated[idx] = stamp;
-        this.updated[nIdx] = stamp;
-        return { product: rule.product, recipeId: rule.id };
+        if (this.formedFlags[product] === 0) {
+          this.formedFlags[product] = 1;
+          this.formedMaterialsBuf.push(product);
+        }
+        if (this.triggeredFlags[ruleIdx] === 0) {
+          this.triggeredFlags[ruleIdx] = 1;
+          this.triggeredRecipesBuf.push(rule.id);
+        }
+        return true;
       }
     }
-    return null;
+    return false;
   }
 
   private canDisplace(targetIdx: number, moverDensity: number): boolean {
@@ -1654,7 +1695,11 @@ export class DustSimulation {
    * Renders the current simulation grid into an RGBA ImageData buffer (little-endian ABGR Uint32Array).
    */
   renderToImageData(imageData: ImageData): void {
-    const pixels = new Uint32Array(imageData.data.buffer);
+    if (this.lastImageData !== imageData || !this.lastPixelView) {
+      this.lastImageData = imageData;
+      this.lastPixelView = new Uint32Array(imageData.data.buffer);
+    }
+    const pixels = this.lastPixelView;
     const w = this.width;
     const h = this.height;
     const cells = this.cells;

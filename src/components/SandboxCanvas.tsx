@@ -265,6 +265,14 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     setPan({ x: 0, y: 0 });
   };
 
+  // Cancel any in-progress line draft or drag when switching tools mid-gesture
+  useEffect(() => {
+    lineDraftRef.current = null;
+    setLineDraft(null);
+    draggingHwRef.current = null;
+    setSnapGuide({ snapX: null, snapY: null });
+  }, [selectedTool]);
+
   // Attach non-passive wheel listener for smooth zoom toward cursor
   useEffect(() => {
     const vp = viewportRef.current;
@@ -492,11 +500,18 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   }, [simRef]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Ignore right-click and other secondary mouse buttons (allow left & middle for pan)
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) {
+      return;
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
-    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === 'touch') {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
 
     // Two-finger touch gesture: pinch/spread to zoom & swipe to pan
-    if (activePointersRef.current.size === 2) {
+    if (e.pointerType === 'touch' && activePointersRef.current.size === 2) {
       const pts = Array.from(activePointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       pinchStartRef.current = {
@@ -527,8 +542,6 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       };
       return;
     }
-
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
 
     pointerDownRef.current = true;
     pointerIdRef.current = e.pointerId;
@@ -711,21 +724,23 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     lastGridPosRef.current = pos;
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    activePointersRef.current.delete(e.pointerId);
+  const finishPointer = (pointerId: number, commitLine: boolean) => {
+    activePointersRef.current.delete(pointerId);
     if (activePointersRef.current.size < 2) {
       pinchStartRef.current = null;
     }
-    if (panDragRef.current && panDragRef.current.pointerId === e.pointerId) {
+    if (panDragRef.current && panDragRef.current.pointerId === pointerId) {
       panDragRef.current = null;
     }
-    if (pointerIdRef.current === e.pointerId) {
+    if (pointerIdRef.current === pointerId) {
       if (lineDraftRef.current) {
         const { x0, y0, x1, y1 } = lineDraftRef.current;
         lineDraftRef.current = null;
         setLineDraft(null);
-        applyStroke(x0, y0, x1, y1);
-        onSimTickRef.current([], []);
+        if (commitLine) {
+          applyStroke(x0, y0, x1, y1);
+          onSimTickRef.current([], []);
+        }
       }
       pointerDownRef.current = false;
       pointerIdRef.current = null;
@@ -734,6 +749,14 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       wallHistoryPushedRef.current = false;
       setSnapGuide({ snapX: null, snapY: null });
     }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    finishPointer(e.pointerId, true);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    finishPointer(e.pointerId, false);
   };
 
   const handlePointerLeave = () => {
@@ -771,7 +794,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
       >
         <div

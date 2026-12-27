@@ -46,7 +46,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     perks: [
       'Unlocks Salt ($12,000/cell)',
       'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (120×120) in Shop',
-      'Unlocks Hardware tab, Hardware Eraser & Filtered Drains',
+      'Unlocks Hardware tab, Hardware Erase filters & Filtered Drains',
     ],
   },
   {

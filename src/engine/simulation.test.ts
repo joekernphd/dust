@@ -4,6 +4,8 @@ import {
   canLoadBlueprint,
   captureBlueprint,
   computeHardwareRefundValue,
+  decodeUint8Base64,
+  encodeUint8Base64,
 } from './blueprints';
 import {
   DEFAULT_DRAIN_FILTER,
@@ -23,7 +25,7 @@ import {
   WORKSPACE_TIERS,
   getUnlockedMaterialsForPhase,
 } from './upgrades';
-import { inferLegacyPhase } from '../state/persistence';
+import { inferLegacyPhase, loadGame } from '../state/persistence';
 
 describe('dust economy rules (README compliance)', () => {
   it('makes dust free to place while all buyable base materials sell for their exact buy price', () => {
@@ -804,7 +806,144 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     // Clearing back to undefined restores category filtering
     expect(sim.setDrainMaterialFilter(drainId, undefined)).toBe(true);
     expect(sim.drains[0].materialFilter).toBeUndefined();
+    sim.setCell(sim.index(10, 10), MaterialId.DUST);
     const restoredRes = sim.step(0);
     expect(restoredRes.autoSoldParticles).toBeGreaterThanOrEqual(1);
+  });
+
+  it('preserves wall undo stack when funds are too low and records wall sells in undo history', () => {
+    const sim = new DustSimulation(20, 20);
+    sim.pushWallHistory();
+    sim.paintWallDisc(10, 10, 0, WALL_COST);
+    expect(sim.getWallCount()).toBe(1);
+
+    // Selling walls via Sell Filter records undo history
+    const sold = sim.sellHardware({ drain: false, spout: false, wall: true });
+    expect(sold.removedWalls).toBe(1);
+    expect(sold.refunded).toBe(WALL_COST);
+    expect(sim.getWallCount()).toBe(0);
+    expect(sim.canUndoWalls).toBe(true);
+
+    // Attempting undo without enough funds must fail gracefully AND preserve the undo stack
+    const failedUndo = sim.undoWalls(0);
+    expect(failedUndo.changed).toBe(false);
+    expect(sim.canUndoWalls).toBe(true);
+    expect(sim.canRedoWalls).toBe(false);
+
+    // Once funds are available, undo succeeds and restores the wall
+    const okUndo = sim.undoWalls(WALL_COST);
+    expect(okUndo.changed).toBe(true);
+    expect(okUndo.spent).toBe(WALL_COST);
+    expect(sim.getWallCount()).toBe(1);
+  });
+
+  it('keeps keystone recipe tips in sync with multipliers and handles corrupt base64/saves safely', () => {
+    for (const rule of REACTIONS) {
+      const prod = MATERIALS[rule.product];
+      if (!rule.transformOnly && prod.category === 'keystone') {
+        expect(rule.tip).toContain(`${prod.multiplier}×`);
+      }
+    }
+
+    // Corrupt base64 returns empty buffer instead of throwing
+    expect(decodeUint8Base64('!!!not-valid-base64!!!')).toEqual(new Uint8Array(0));
+
+    // Persistence sanitization: rejects non-base/Ice spout materials, normalizes investedCost,
+    // and recomputes blueprint wall/ice counts & totalCost from actual masks
+    const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() {
+          return store.size;
+        },
+      } as Storage,
+    });
+
+    try {
+      const ws0Len = WORKSPACE_TIERS[0].size * WORKSPACE_TIERS[0].size;
+      const wallMask = new Uint8Array(ws0Len);
+      wallMask[0] = 1;
+      wallMask[1] = 1;
+      const iceMask = new Uint8Array(ws0Len);
+      iceMask[1] = 1; // overlaps wall -> must NOT be counted
+      iceMask[2] = 1; // valid ice cell
+
+      store.set(
+        'dust_game_save_v1',
+        JSON.stringify({
+          version: 1,
+          money: 1000,
+          phase: 4,
+          workspaceLevel: 0,
+          drains: [
+            {
+              id: 1,
+              x: 5,
+              y: 5,
+              sizeLevel: 1,
+              filter: DEFAULT_DRAIN_FILTER,
+              investedCost: 999_999_999_999,
+            },
+          ],
+          spouts: [
+            {
+              id: 1,
+              x: 10,
+              y: 5,
+              materialId: MaterialId.ICE, // invalid for spout
+              throughputLevel: 0,
+              investedCost: 1,
+            },
+          ],
+          blueprints: [
+            {
+              slotIndex: 0,
+              name: 'Tampered',
+              workspaceLevel: 0,
+              wallsBase64: encodeUint8Base64(wallMask),
+              iceBase64: encodeUint8Base64(iceMask),
+              wallCount: 0, // lied in JSON
+              iceCount: 0, // lied in JSON
+              drains: [],
+              spouts: [
+                { id: 1, x: 10, y: 5, materialId: MaterialId.DIAMOND, throughputLevel: 0 },
+              ],
+            },
+            null,
+            null,
+          ],
+        })
+      );
+
+      const loaded = loadGame();
+      expect(loaded).not.toBeNull();
+      expect(loaded!.drains[0].investedCost).toBe(
+        DRAIN_BASE_COST + DRAIN_SIZE_TIERS[1].upgradeCost
+      );
+      expect(loaded!.spouts[0].materialId).toBe(MaterialId.DUST);
+      expect(loaded!.spouts[0].investedCost).toBe(SPOUT_BASE_COST);
+
+      const bp = loaded!.blueprints[0]!;
+      expect(bp.wallCount).toBe(2);
+      expect(bp.iceCount).toBe(1);
+      expect(bp.spouts[0].materialId).toBe(MaterialId.DUST);
+      expect(bp.totalCost).toBe(
+        2 * WALL_COST + MATERIALS[MaterialId.ICE].buyCost! + SPOUT_BASE_COST
+      );
+    } finally {
+      if (prevDesc) {
+        Object.defineProperty(globalThis, 'localStorage', prevDesc);
+      } else {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    }
   });
 });

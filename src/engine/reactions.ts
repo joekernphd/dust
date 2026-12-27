@@ -54,7 +54,7 @@ export const REACTIONS: ReactionDef[] = [
     product: MaterialId.OBSIDIAN,
     chance: 0.5,
     tier: 2,
-    tip: 'Quench glowing Slag with Water to forge Obsidian (2×).',
+    tip: 'Quench glowing Slag with Water to forge Obsidian (4×).',
   },
 
   // Tier 3 — Salt chemistry & vertical multi-branch reactions
@@ -94,7 +94,7 @@ export const REACTIONS: ReactionDef[] = [
     product: MaterialId.QUARTZ,
     chance: 0.45,
     tier: 3,
-    tip: 'Heat Brine with Magma to grow crisp Quartz crystals (2.5×).',
+    tip: 'Heat Brine with Magma to grow crisp Quartz crystals (8×).',
   },
   {
     id: 'mist',
@@ -112,7 +112,7 @@ export const REACTIONS: ReactionDef[] = [
     product: MaterialId.GEODE,
     chance: 0.65,
     tier: 3,
-    tip: 'Drop Slag through a canopy of Ion Mist to crystallize Geodes (3.5×).',
+    tip: 'Drop Slag through a canopy of Ion Mist to crystallize Geodes (15×).',
   },
 
   // Tier 4 — Grand synthesis (uses all 5 base materials)
@@ -141,20 +141,28 @@ export const REACTIONS: ReactionDef[] = [
     product: MaterialId.DIAMOND,
     chance: 0.7,
     tier: 4,
-    tip: 'Bring rising Ion Mist into contact with Catalyst to grow Diamond (5×).',
+    tip: 'Bring rising Ion Mist into contact with Catalyst to grow Diamond (35×).',
   },
 ];
 
-// Flat O(1) symmetric lookup table indexed by (a * MATERIAL_COUNT + b)
+// Flat O(1) symmetric lookup tables indexed by (a * MATERIAL_COUNT + b)
 const reactionLookup: Array<ReactionDef | null> = new Array(
   MATERIAL_COUNT * MATERIAL_COUNT
 ).fill(null);
+const reactionIndexLookup = new Int16Array(MATERIAL_COUNT * MATERIAL_COUNT).fill(-1);
 
-for (const rule of REACTIONS) {
+for (let i = 0; i < REACTIONS.length; i++) {
+  const rule = REACTIONS[i];
   reactionLookup[rule.a * MATERIAL_COUNT + rule.b] = rule;
   reactionLookup[rule.b * MATERIAL_COUNT + rule.a] = rule;
+  reactionIndexLookup[rule.a * MATERIAL_COUNT + rule.b] = i;
+  reactionIndexLookup[rule.b * MATERIAL_COUNT + rule.a] = i;
 }
 
 export function getReaction(a: MaterialId, b: MaterialId): ReactionDef | null {
   return reactionLookup[a * MATERIAL_COUNT + b];
+}
+
+export function getReactionIndex(a: MaterialId, b: MaterialId): number {
+  return reactionIndexLookup[a * MATERIAL_COUNT + b];
 }

@@ -174,7 +174,7 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     colorJitter: 12,
     shimmer: true,
     hex: '#a8e0ff',
-    description: 'Solid divider that holds back reactions. Salt melts it into Water.',
+    description: 'Solid divider that holds back reactions. Salt or Magma melts it into Water.',
   },
 
   // --- INTERMEDIATE MATERIALS (sell = exact sum of ingredient cost sums) ---

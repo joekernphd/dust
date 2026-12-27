@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Expand, Layers, Lock, Paintbrush } from 'lucide-react';
 import { MATERIALS } from '../engine/materials';
 import { BRUSH_TIERS, PHASE_TIERS, WORKSPACE_TIERS } from '../engine/upgrades';
@@ -34,6 +34,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const [confirmDownsizeLevel, setConfirmDownsizeLevel] = useState<number | null>(
     null
   );
+
+  useEffect(() => {
+    setConfirmDownsizeLevel(null);
+  }, [workspaceLevel]);
 
   const currentPhase = PHASE_TIERS[phase];
   const nextPhase = PHASE_TIERS[phase + 1] ?? null;

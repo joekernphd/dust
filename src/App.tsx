@@ -160,9 +160,14 @@ export const App: React.FC = () => {
   const [lifetimeEarned, setLifetimeEarned] = useState<number>(
     initialRef.current.lifetimeEarned
   );
+  const lifetimeEarnedRef = useRef<number>(lifetimeEarned);
+  lifetimeEarnedRef.current = lifetimeEarned;
+
   const [totalSoldParticles, setTotalSoldParticles] = useState<number>(
     initialRef.current.totalSoldParticles
   );
+  const totalSoldParticlesRef = useRef<number>(totalSoldParticles);
+  totalSoldParticlesRef.current = totalSoldParticles;
   const [phase, setPhase] = useState<number>(initialRef.current.phase);
   const [workspaceLevel, setWorkspaceLevel] = useState<number>(
     initialRef.current.workspaceLevel
@@ -254,6 +259,14 @@ export const App: React.FC = () => {
     }, 3400);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const nextPhase = PHASE_TIERS[phase + 1] ?? null;
   const currentTier = WORKSPACE_TIERS[workspaceLevel];
   const nextTier = WORKSPACE_TIERS[maxWorkspaceLevel + 1] ?? null;
@@ -286,8 +299,9 @@ export const App: React.FC = () => {
       saveGame({
         version: 1,
         money: overrides?.money ?? moneyRef.current,
-        lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarned,
-        totalSoldParticles: overrides?.totalSoldParticles ?? totalSoldParticles,
+        lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarnedRef.current,
+        totalSoldParticles:
+          overrides?.totalSoldParticles ?? totalSoldParticlesRef.current,
         phase: effectivePhase,
         workspaceLevel: effectiveWs,
         maxWorkspaceLevel: effectiveMaxWs,
@@ -315,8 +329,6 @@ export const App: React.FC = () => {
       });
     },
     [
-      lifetimeEarned,
-      totalSoldParticles,
       phase,
       workspaceLevel,
       maxWorkspaceLevel,
@@ -331,33 +343,39 @@ export const App: React.FC = () => {
     ]
   );
 
-  // Periodic autosave + save on page hide
+  const persistNowRef = useRef(persistNow);
+  persistNowRef.current = persistNow;
+
+  // Periodic autosave + save on page hide / backgrounding (never starved by Drain ticks)
   useEffect(() => {
     const interval = window.setInterval(() => {
-      persistNow();
+      persistNowRef.current();
     }, 3000);
-    const onHide = () => persistNow();
+    const onHide = () => persistNowRef.current();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        persistNowRef.current();
+      }
+    };
     window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [persistNow]);
+  }, []);
 
   const handleSpend = useCallback((amount: number) => {
-    setMoney((prev) => {
-      const next = Math.max(0, prev - amount);
-      moneyRef.current = next;
-      return next;
-    });
+    const next = Math.max(0, moneyRef.current - amount);
+    moneyRef.current = next;
+    setMoney(next);
   }, []);
 
   const handleRefund = useCallback((amount: number) => {
-    setMoney((prev) => {
-      const next = prev + amount;
-      moneyRef.current = next;
-      return next;
-    });
+    const next = moneyRef.current + amount;
+    moneyRef.current = next;
+    setMoney(next);
   }, []);
 
   const syncHardwareSnapshots = useCallback(() => {
@@ -420,10 +438,14 @@ export const App: React.FC = () => {
     (soldValue: number, soldParticles: number, spentValue: number) => {
       setMoney(moneyRef.current);
       if (soldValue > 0) {
-        setLifetimeEarned((prev) => prev + soldValue);
+        const nextLifetime = lifetimeEarnedRef.current + soldValue;
+        lifetimeEarnedRef.current = nextLifetime;
+        setLifetimeEarned(nextLifetime);
       }
       if (soldParticles > 0) {
-        setTotalSoldParticles((prev) => prev + soldParticles);
+        const nextSold = totalSoldParticlesRef.current + soldParticles;
+        totalSoldParticlesRef.current = nextSold;
+        setTotalSoldParticles(nextSold);
       }
       if (soldValue > 0 || spentValue > 0) {
         const now = performance.now();
@@ -734,9 +756,29 @@ export const App: React.FC = () => {
     [showToast, recomputeRates]
   );
 
+  const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
+
+  const effectiveSellHardwareFilter = useMemo<HardwareEraseFilter>(
+    () => ({
+      drain: hardwareUnlocked && sellHardwareFilter.drain,
+      spout: phase >= SPOUT_UNLOCK_PHASE && sellHardwareFilter.spout,
+      wall: phase >= SPOUT_UNLOCK_PHASE && sellHardwareFilter.wall,
+    }),
+    [hardwareUnlocked, phase, sellHardwareFilter]
+  );
+
+  const effectiveHardwareEraseFilter = useMemo<HardwareEraseFilter>(
+    () => ({
+      drain: hardwareUnlocked && hardwareEraseFilter.drain,
+      spout: phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout,
+      wall: phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.wall,
+    }),
+    [hardwareUnlocked, phase, hardwareEraseFilter]
+  );
+
   const handleSellWorkspace = useCallback(() => {
     const result = simRef.current.sellAll(sellFilter);
-    const hwResult = simRef.current.sellHardware(sellHardwareFilter);
+    const hwResult = simRef.current.sellHardware(effectiveSellHardwareFilter);
     const totalRefund = result.totalValue + hwResult.refunded;
     const hwRemovedCount =
       hwResult.removedWalls + hwResult.removedDrains + hwResult.removedSpouts;
@@ -744,8 +786,10 @@ export const App: React.FC = () => {
 
     const nextMoney = moneyRef.current + totalRefund;
     moneyRef.current = nextMoney;
-    const nextLifetime = lifetimeEarned + result.totalValue;
-    const nextSold = totalSoldParticles + result.particlesSold;
+    const nextLifetime = lifetimeEarnedRef.current + result.totalValue;
+    lifetimeEarnedRef.current = nextLifetime;
+    const nextSold = totalSoldParticlesRef.current + result.particlesSold;
+    totalSoldParticlesRef.current = nextSold;
 
     setMoney(nextMoney);
     setLifetimeEarned(nextLifetime);
@@ -764,9 +808,7 @@ export const App: React.FC = () => {
     });
   }, [
     sellFilter,
-    sellHardwareFilter,
-    lifetimeEarned,
-    totalSoldParticles,
+    effectiveSellHardwareFilter,
     syncHardwareSnapshots,
     persistNow,
   ]);
@@ -842,8 +884,10 @@ export const App: React.FC = () => {
         const totalRefund = matRes.totalValue + hwRefund;
         const nextMoney = moneyRef.current + totalRefund;
         moneyRef.current = nextMoney;
-        const nextLifetime = lifetimeEarned + matRes.totalValue;
-        const nextSold = totalSoldParticles + matRes.particlesSold;
+        const nextLifetime = lifetimeEarnedRef.current + matRes.totalValue;
+        lifetimeEarnedRef.current = nextLifetime;
+        const nextSold = totalSoldParticlesRef.current + matRes.particlesSold;
+        totalSoldParticlesRef.current = nextSold;
 
         sim.resize(targetTier.size, targetTier.size);
         setMoney(nextMoney);
@@ -878,8 +922,6 @@ export const App: React.FC = () => {
     [
       maxWorkspaceLevel,
       workspaceLevel,
-      lifetimeEarned,
-      totalSoldParticles,
       syncHardwareSnapshots,
       showToast,
       persistNow,
@@ -1024,8 +1066,10 @@ export const App: React.FC = () => {
       const applied = applyBlueprint(simRef.current, bp);
       const nextMoney = Math.max(0, moneyRef.current + applied.netMoneyDelta);
       moneyRef.current = nextMoney;
-      const nextLifetime = lifetimeEarned + applied.looseSoldValue;
-      const nextSold = totalSoldParticles + applied.looseSoldParticles;
+      const nextLifetime = lifetimeEarnedRef.current + applied.looseSoldValue;
+      lifetimeEarnedRef.current = nextLifetime;
+      const nextSold = totalSoldParticlesRef.current + applied.looseSoldParticles;
+      totalSoldParticlesRef.current = nextSold;
 
       setMoney(nextMoney);
       setLifetimeEarned(nextLifetime);
@@ -1046,8 +1090,6 @@ export const App: React.FC = () => {
       blueprints,
       phase,
       maxWorkspaceLevel,
-      lifetimeEarned,
-      totalSoldParticles,
       syncHardwareSnapshots,
       showToast,
       persistNow,
@@ -1097,6 +1139,9 @@ export const App: React.FC = () => {
     const starter = WORKSPACE_TIERS[0];
     simRef.current = new DustSimulation(starter.size, starter.size);
     moneyRef.current = 0;
+    lifetimeEarnedRef.current = 0;
+    totalSoldParticlesRef.current = 0;
+    rateSamplesRef.current = [];
     setMoney(0);
     setLifetimeEarned(0);
     setTotalSoldParticles(0);
@@ -1110,9 +1155,22 @@ export const App: React.FC = () => {
     setPinnedRecipes(new Set());
     setBlueprints(Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null));
     setSelectedTool(MaterialId.DUST);
+    setEraserFilter({ ...ALL_ERASER_FILTER });
+    setHardwareEraseFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
+    setSellFilter({ ...ALL_ERASER_FILTER });
+    setSellHardwareFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
+    setSellFilterOpen(false);
+    setPlacementDrainFilter({ ...DEFAULT_DRAIN_FILTER });
+    setPlacementSpoutMaterial(MaterialId.DUST);
     setSelectedHardware(null);
     setDrains([]);
     setSpouts([]);
+    setCanUndoWalls(false);
+    setCanRedoWalls(false);
+    setLineMode(false);
+    setHoverInspect(null);
+    setSellPop(null);
+    setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
     setActiveTab('shop');
     setPaused(false);
     setSummary(simRef.current.getSummary());
@@ -1168,17 +1226,19 @@ export const App: React.FC = () => {
         handleNudgeHardware(selectedHardware.kind, selectedHardware.id, dx, dy);
         return;
       }
+      if (e.key === 'Escape') {
+        setSellFilterOpen(false);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         setPaused((p) => !p);
       } else if (e.key === 'e' || e.key === 'E') {
         setSelectedTool('eraser');
-      } else if (
-        (e.key === 's' || e.key === 'S') &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
+      } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         handleSellWorkspace();
       } else if (e.key >= '1' && e.key <= '6') {
@@ -1200,8 +1260,6 @@ export const App: React.FC = () => {
     handleNudgeHardware,
     handleSellWorkspace,
   ]);
-
-  const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
 
   const canBuySomething =
     (nextPhase !== null && money >= nextPhase.cost) ||
@@ -1232,10 +1290,9 @@ export const App: React.FC = () => {
     !sellFilter.base ||
     !sellFilter.intermediate ||
     !sellFilter.keystone ||
-    (hardwareUnlocked &&
-      (sellHardwareFilter.drain ||
-        sellHardwareFilter.spout ||
-        sellHardwareFilter.wall));
+    effectiveSellHardwareFilter.drain ||
+    effectiveSellHardwareFilter.spout ||
+    effectiveSellHardwareFilter.wall;
 
   let filteredSellValue = 0;
   let filteredSellCount = 0;
@@ -1247,19 +1304,17 @@ export const App: React.FC = () => {
       filteredSellValue += c * mat.sellValue;
     }
   }
-  if (hardwareUnlocked) {
-    if (sellHardwareFilter.drain && drains.length > 0) {
-      filteredSellCount += drains.length;
-      filteredSellValue += drains.reduce((sum, d) => sum + d.investedCost, 0);
-    }
-    if (sellHardwareFilter.spout && spouts.length > 0) {
-      filteredSellCount += spouts.length;
-      filteredSellValue += spouts.reduce((sum, s) => sum + s.investedCost, 0);
-    }
-    if (sellHardwareFilter.wall && summary.wallCount > 0) {
-      filteredSellCount += summary.wallCount;
-      filteredSellValue += summary.wallCount * WALL_COST;
-    }
+  if (effectiveSellHardwareFilter.drain && drains.length > 0) {
+    filteredSellCount += drains.length;
+    filteredSellValue += drains.reduce((sum, d) => sum + d.investedCost, 0);
+  }
+  if (effectiveSellHardwareFilter.spout && spouts.length > 0) {
+    filteredSellCount += spouts.length;
+    filteredSellValue += spouts.reduce((sum, s) => sum + s.investedCost, 0);
+  }
+  if (effectiveSellHardwareFilter.wall && summary.wallCount > 0) {
+    filteredSellCount += summary.wallCount;
+    filteredSellValue += summary.wallCount * WALL_COST;
   }
 
   const hoverReadout = (() => {
@@ -1475,7 +1530,7 @@ export const App: React.FC = () => {
             brushRadius={brushRadius}
             lineMode={lineMode}
             eraserFilter={eraserFilter}
-            hardwareEraseFilter={hardwareEraseFilter}
+            hardwareEraseFilter={effectiveHardwareEraseFilter}
             paused={paused}
             workspaceSize={currentTier.size}
             moneyRef={moneyRef}

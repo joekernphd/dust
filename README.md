@@ -53,10 +53,10 @@ Players start in **Phase 0** and advance through **Phases 1–4** to unlock new 
 - **Workspace Sizes:** `36×36` (Free) → `56×56` (`$30k`, Phase 1) → `84×84` (`$1.25M`, Phase 2) → `120×120` (`$42.5M`, Phase 3) → `168×168` (`$1.4B`, Phase 4) → `224×224` (`$42.5B`, Phase 4). You can switch between any unlocked size in the Shop (downsizing prompts confirmation and refunds all materials & hardware).
 - **Brush Sizes:** `1px` (Free) → `S` (`$30k`, Phase 1) → `M` (`$1.25M`, Phase 2) → `L` (`$42.5M`, Phase 3) → `XL` (`$1.4B`, Phase 4).
 - **Hardware (Phase 3–4):**
-  - **Filtered Drains** (`$100M` each, Phase 3) — instant collection with independent size upgrades & Basic/Intermediate/Keystone filters.
-  - **Permanent Walls** (`$100k`/cell, Phase 4) — non-melting dividers preserved across Sell.
-  - **Material Spouts** (`$1B` each, Phase 4) — emit any unlocked base material (except Ice), starting at `1 / 8t` and doubling each upgrade (`1/8t → 1/4t → 1/2t → 1/t → 2/t → 4/t → 8/t`).
-  - **Inspect & Drag:** Tap or drag placed Drains/Spouts to move & configure them; unified **Erase** and **Sell** both support separate Material and Hardware filters (100% refund).
+  - **Filtered Drains** (`$100M` each, Phase 3) — instant collection with independent doubling size upgrades (`r=2 → 4 → 8 → 16 → 32`), **Categories** (`Basic / Intermediate / Keystone`) or **Specific-material** filters, and single-tier downgrade refunds.
+  - **Permanent Walls** (`$100k`/cell, Phase 4) — non-melting dividers preserved across Sell, with 30-step Undo/Redo.
+  - **Material Spouts** (`$1B` each, Phase 4) — emit any unlocked base material (except Ice), starting at `1 / 8t` and doubling each upgrade (`1/8t → 1/4t → 1/2t → 1/t → 2/t → 4/t → 8/t`), with per-spout Pause/Resume and single-tier downgrade refunds.
+  - **Inspect, Nudge & Telemetry:** Tap or drag placed Drains/Spouts with gentle alignment snapping, nudge 1px via buttons or Arrow keys, draw straight lines via **Line** mode or `Shift+Drag`, view live rolling `$/s` throughput, and use unified **Erase** and **Sell** filters (separate Material and Hardware groups, 100% refund).
 - **Reactor Blueprints:** Save up to 3 named layouts (Walls, Drains, Spouts & Ice dividers) in the **Space** tab and load them economy-safely anytime.
 
 ---
@@ -68,21 +68,24 @@ src/
 ├── engine/
 │   ├── materials.ts        # Material definitions, physics properties, and pricing
 │   ├── reactions.ts        # O(1) symmetric pairwise reaction lookup table
-│   ├── upgrades.ts         # Workspace, brush, and material unlock tiers
-│   ├── simulation.ts       # Flat Uint8Array cellular automata engine & pixel renderer
-│   └── simulation.test.ts  # Vitest suite covering economy invariants & physics
+│   ├── upgrades.ts         # Phase 0–4, brush, and workspace unlock tiers
+│   ├── hardware.ts         # Drain, Spout, Wall definitions and tier curves
+│   ├── blueprints.ts       # Economy-safe Reactor Blueprint capture/load helpers
+│   ├── simulation.ts       # Flat TypedArray cellular automata engine & pixel renderer
+│   └── simulation.test.ts  # Vitest suite covering economy invariants, physics & saves
 ├── state/
 │   └── persistence.ts      # localStorage autosave / load (base64 grid + progression)
 ├── components/
-│   ├── SandboxCanvas.tsx   # 60 FPS Canvas renderer with touch/mouse Pointer Events
-│   ├── MaterialPalette.tsx # Material & brush selector dock
-│   ├── ShopPanel.tsx       # Workspace, brush, and material unlock shop
-│   ├── RecipeCodex.tsx     # Reaction reference & discovery tracker
-│   └── WorkspaceContents.tsx # Live workspace breakdown & lifetime stats
+│   ├── SandboxCanvas.tsx   # 60 FPS Canvas renderer, zoom/pan, overlays & Pointer Events
+│   ├── MaterialPalette.tsx # Material, brush, line mode, and hardware quick-select dock
+│   ├── ShopPanel.tsx       # Phase, brush, and workspace upgrade/switch shop
+│   ├── HardwarePanel.tsx   # Drain/Spout/Wall tools, inspector, filters & $/s telemetry
+│   ├── RecipeCodex.tsx     # Reaction reference, discovery tracker & pinned recipes
+│   └── WorkspaceContents.tsx # Live breakdown, lifetime stats & Reactor Blueprints
 ├── utils/
 │   └── format.ts           # Money and count formatting
 ├── App.tsx                 # Main layout, state orchestration, shortcuts, autosave
-└── index.css               # Responsive desktop + mobile dark laboratory theme
+└── index.css               # Responsive desktop (wide/split) + mobile dark theme
 android/                    # Capacitor native Android project (APK build)
 capacitor.config.ts         # Capacitor configuration (com.dust.game)
 ```
@@ -113,7 +116,7 @@ npm.cmd run build
 
 The app is configured with `vite-plugin-pwa` (service worker caching) and a relative `base: './'` build so it works **100% offline** with no PC server running once opened on your phone.
 
-1. Push this repo to GitHub on branch `main`.
+1. Push this repo to GitHub on branch `main` or `master`.
 2. In your GitHub repo, open **Settings → Pages** and set **Source** to **GitHub Actions**.
 3. The workflow in `.github/workflows/deploy.yml` runs tests, builds `dist/`, and publishes automatically to `https://<username>.github.io/<repo>/`.
 4. Open that URL once on your phone:
@@ -154,7 +157,13 @@ The APK is written to:
 3. Use Chrome's **Add to Home Screen** menu option to install it as a standalone full-screen PWA.
 
 ### Controls
-- **Click / Touch & Drag:** Pour selected material (hold to pour continuously)
-- **Erase Tool (`E`):** Removes particles and refunds their exact sell value
+- **Click / Touch & Drag:** Pour selected material or paint Walls (hold to pour continuously)
+- **Line Mode (`Shift + Drag` or `Line` button):** Draw straight lines of materials, Walls, or Eraser
+- **Zoom & Pan:** Scroll wheel + `Ctrl + Drag` (or middle-mouse drag) on desktop; two-finger pinch & swipe on mobile
+- **Sell (`S`):** Sell materials (and any checked Hardware) matching your Sell filter
+- **Erase Tool (`E`):** Removes filtered materials & hardware for 100% refund
 - **`1`–`6`:** Select unlocked base materials
 - **`Space`:** Pause / resume simulation (staging mode)
+- **Arrow Keys:** Nudge selected Drain or Spout 1px (when using Inspect)
+- **`Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`):** Undo / Redo wall changes
+- **`Esc`:** Close the Sell filter popover
