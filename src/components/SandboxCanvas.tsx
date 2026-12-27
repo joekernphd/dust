@@ -44,6 +44,25 @@ interface SandboxCanvasProps {
   onSimTick: (formedMaterials: MaterialId[], triggeredRecipes: string[]) => void;
 }
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 6;
+
+function clampPan(
+  panX: number,
+  panY: number,
+  zoom: number,
+  viewportW: number,
+  viewportH: number
+): { x: number; y: number } {
+  if (zoom <= 1) return { x: 0, y: 0 };
+  const maxX = (viewportW * (zoom - 1)) / 2;
+  const maxY = (viewportH * (zoom - 1)) / 2;
+  return {
+    x: Math.max(-maxX, Math.min(maxX, panX)),
+    y: Math.max(-maxY, Math.min(maxY, panY)),
+  };
+}
+
 export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   simRef,
   selectedTool,
@@ -65,6 +84,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   onHardwareChanged,
   onSimTick,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageDataRef = useRef<ImageData | null>(null);
 
@@ -97,12 +117,77 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   onHardwareChangedRef.current = onHardwareChanged;
   onSimTickRef.current = onSimTick;
 
+  // Zoom / Pan state
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  zoomRef.current = zoom;
+  panRef.current = pan;
+
+  // Active pointers for painting, Ctrl-drag panning, and 2-finger touch pinch/pan
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{
+    dist: number;
+    zoom: number;
+    panX: number;
+    panY: number;
+    midX: number;
+    midY: number;
+  } | null>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
+
   // Pointer painting / dragging state
   const pointerDownRef = useRef(false);
   const pointerIdRef = useRef<number | null>(null);
   const lastGridPosRef = useRef<{ x: number; y: number } | null>(null);
   const draggingHwRef = useRef<SelectedHardware>(null);
+  const wallHistoryPushedRef = useRef(false);
+
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
+  const [snapGuide, setSnapGuide] = useState<{
+    snapX: number | null;
+    snapY: number | null;
+  }>({ snapX: null, snapY: null });
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  // Attach non-passive wheel listener for smooth zoom toward cursor
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const prevZoom = zoomRef.current;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prevZoom * factor));
+      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+      const relX = e.clientX - (rect.left + rect.width / 2);
+      const relY = e.clientY - (rect.top + rect.height / 2);
+      const ratio = nextZoom / prevZoom;
+      const rawPanX = relX - (relX - panRef.current.x) * ratio;
+      const rawPanY = relY - (relY - panRef.current.y) * ratio;
+      const clamped = clampPan(rawPanX, rawPanY, nextZoom, rect.width, rect.height);
+
+      setZoom(nextZoom);
+      setPan(clamped);
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
+  }, []);
 
   const clientToGrid = (
     clientX: number,
@@ -130,6 +215,10 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     const r = radiusRef.current;
 
     if (tool === 'eraser') {
+      if (hwEraseFilterRef.current.wall && !wallHistoryPushedRef.current) {
+        sim.pushWallHistory();
+        wallHistoryPushedRef.current = true;
+      }
       const matRes = sim.eraseLine(x0, y0, x1, y1, r, eraserFilterRef.current);
       const hwRes = sim.eraseHardwareLine(x0, y0, x1, y1, r, hwEraseFilterRef.current);
       const totalRefund = matRes.refunded + hwRes.refunded;
@@ -143,6 +232,10 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     }
 
     if (tool === 'hw-wall') {
+      if (!wallHistoryPushedRef.current) {
+        sim.pushWallHistory();
+        wallHistoryPushedRef.current = true;
+      }
       const res = sim.paintWallLine(x0, y0, x1, y1, r, moneyRef.current);
       if (res.refunded > 0) {
         onRefundRef.current(res.refunded);
@@ -193,6 +286,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       // Continuous pour while pointer is held down (only for paint/wall/erase tools)
       if (
         pointerDownRef.current &&
+        !panDragRef.current &&
+        !pinchStartRef.current &&
         lastGridPosRef.current &&
         isContinuousStrokeTool(toolRef.current)
       ) {
@@ -274,11 +369,47 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [simRef]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Two-finger touch gesture: pinch/spread to zoom & swipe to pan
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStartRef.current = {
+        dist: Math.max(10, dist),
+        zoom: zoomRef.current,
+        panX: panRef.current.x,
+        panY: panRef.current.y,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+      };
+      // Cancel any in-progress single-finger paint stroke
+      pointerDownRef.current = false;
+      pointerIdRef.current = null;
+      draggingHwRef.current = null;
+      wallHistoryPushedRef.current = false;
+      return;
+    }
+
+    // Desktop pan: Ctrl + click or middle mouse button
+    if (e.ctrlKey || e.button === 1) {
+      panDragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        panX: panRef.current.x,
+        panY: panRef.current.y,
+      };
+      return;
+    }
+
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
     pointerDownRef.current = true;
     pointerIdRef.current = e.pointerId;
+    wallHistoryPushedRef.current = false;
 
     const pos = clientToGrid(e.clientX, e.clientY);
     if (!pos) return;
@@ -301,7 +432,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       if (hit) {
         onSelectHardwareRef.current(hit);
       } else {
-        onPlaceDrainRef.current(pos.x, pos.y);
+        const snapped = sim.snapHardwarePosition(pos.x, pos.y);
+        setSnapGuide({ snapX: null, snapY: null });
+        onPlaceDrainRef.current(snapped.x, snapped.y);
       }
       return;
     }
@@ -311,7 +444,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       if (hit) {
         onSelectHardwareRef.current(hit);
       } else {
-        onPlaceSpoutRef.current(pos.x, pos.y);
+        const snapped = sim.snapHardwarePosition(pos.x, pos.y);
+        setSnapGuide({ snapX: null, snapY: null });
+        onPlaceSpoutRef.current(snapped.x, snapped.y);
       }
       return;
     }
@@ -320,24 +455,106 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     onSimTickRef.current([], []);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const pos = clientToGrid(e.clientX, e.clientY);
-    setHoverPos(pos);
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
 
-    if (!pointerDownRef.current || pointerIdRef.current !== e.pointerId || !pos) {
+    // Handle 2-finger pinch/pan
+    if (pinchStartRef.current && activePointersRef.current.size >= 2) {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const rect = vp.getBoundingClientRect();
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+
+      const ps = pinchStartRef.current;
+      const nextZoom = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, ps.zoom * (dist / ps.dist))
+      );
+      const ratio = nextZoom / ps.zoom;
+      const dx = midX - ps.midX;
+      const dy = midY - ps.midY;
+      const relMidX = ps.midX - (rect.left + rect.width / 2);
+      const relMidY = ps.midY - (rect.top + rect.height / 2);
+      const rawPanX = relMidX - (relMidX - ps.panX) * ratio + dx;
+      const rawPanY = relMidY - (relMidY - ps.panY) * ratio + dy;
+      const clamped = clampPan(rawPanX, rawPanY, nextZoom, rect.width, rect.height);
+
+      setZoom(nextZoom);
+      setPan(clamped);
+      return;
+    }
+
+    // Handle Ctrl+drag / middle-mouse pan
+    if (panDragRef.current && panDragRef.current.pointerId === e.pointerId) {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const rect = vp.getBoundingClientRect();
+      const pd = panDragRef.current;
+      const clamped = clampPan(
+        pd.panX + (e.clientX - pd.startX),
+        pd.panY + (e.clientY - pd.startY),
+        zoomRef.current,
+        rect.width,
+        rect.height
+      );
+      setPan(clamped);
+      return;
+    }
+
+    const pos = clientToGrid(e.clientX, e.clientY);
+    if (!pos) {
+      setHoverPos(null);
+      setSnapGuide({ snapX: null, snapY: null });
+      return;
+    }
+
+    // Show gentle snap preview when placing Drain or Spout
+    if (toolRef.current === 'hw-drain' || toolRef.current === 'hw-spout') {
+      const snapped = simRef.current.snapHardwarePosition(pos.x, pos.y);
+      setHoverPos({ x: snapped.x, y: snapped.y });
+      setSnapGuide({ snapX: snapped.snapX, snapY: snapped.snapY });
+    } else if (toolRef.current === 'hw-select' && draggingHwRef.current) {
+      const target = draggingHwRef.current;
+      const snapped = simRef.current.snapHardwarePosition(
+        pos.x,
+        pos.y,
+        target.kind,
+        target.id
+      );
+      setHoverPos({ x: snapped.x, y: snapped.y });
+      setSnapGuide({ snapX: snapped.snapX, snapY: snapped.snapY });
+    } else {
+      setHoverPos(pos);
+      if (snapGuide.snapX !== null || snapGuide.snapY !== null) {
+        setSnapGuide({ snapX: null, snapY: null });
+      }
+    }
+
+    if (!pointerDownRef.current || pointerIdRef.current !== e.pointerId) {
       return;
     }
 
     if (toolRef.current === 'hw-select' && draggingHwRef.current) {
       const target = draggingHwRef.current;
+      const snapped = simRef.current.snapHardwarePosition(
+        pos.x,
+        pos.y,
+        target.kind,
+        target.id
+      );
       const moved =
         target.kind === 'drain'
-          ? simRef.current.moveDrain(target.id, pos.x, pos.y)
-          : simRef.current.moveSpout(target.id, pos.x, pos.y);
+          ? simRef.current.moveDrain(target.id, snapped.x, snapped.y)
+          : simRef.current.moveSpout(target.id, snapped.x, snapped.y);
       if (moved) {
         onHardwareChangedRef.current();
       }
-      lastGridPosRef.current = pos;
+      lastGridPosRef.current = { x: snapped.x, y: snapped.y };
       return;
     }
 
@@ -350,17 +567,27 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     lastGridPosRef.current = pos;
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (panDragRef.current && panDragRef.current.pointerId === e.pointerId) {
+      panDragRef.current = null;
+    }
     if (pointerIdRef.current === e.pointerId) {
       pointerDownRef.current = false;
       pointerIdRef.current = null;
       lastGridPosRef.current = null;
       draggingHwRef.current = null;
+      wallHistoryPushedRef.current = false;
+      setSnapGuide({ snapX: null, snapY: null });
     }
   };
 
   const handlePointerLeave = () => {
     setHoverPos(null);
+    setSnapGuide({ snapX: null, snapY: null });
   };
 
   let previewColor = '#38bdf8';
@@ -386,80 +613,117 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
   return (
     <div className="canvas-frame">
-      <div className="canvas-aspect">
-        <canvas
-          ref={canvasRef}
-          className="sim-canvas"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onPointerLeave={handlePointerLeave}
-        />
+      <div
+        ref={viewportRef}
+        className="canvas-aspect"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={handlePointerLeave}
+      >
+        <div
+          className="canvas-zoom-layer"
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          }}
+        >
+          <canvas ref={canvasRef} className="sim-canvas" />
 
-        {/* Placed Hardware Overlays */}
-        <div className="hw-overlay-layer" aria-hidden="true">
-          {drains.map((d) => {
-            const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
-            const ringPct = ((tier.radius * 2 + 1) / workspaceSize) * 100;
-            const isSelected =
-              selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
-            return (
-              <React.Fragment key={`drain-${d.id}`}>
+          {/* Placed Hardware Overlays */}
+          <div className="hw-overlay-layer" aria-hidden="true">
+            {snapGuide.snapX !== null && (
+              <div
+                className="snap-guide-line vertical"
+                style={{
+                  left: `${((snapGuide.snapX + 0.5) / workspaceSize) * 100}%`,
+                }}
+              />
+            )}
+            {snapGuide.snapY !== null && (
+              <div
+                className="snap-guide-line horizontal"
+                style={{
+                  top: `${((snapGuide.snapY + 0.5) / workspaceSize) * 100}%`,
+                }}
+              />
+            )}
+
+            {drains.map((d) => {
+              const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
+              const ringPct = ((tier.radius * 2 + 1) / workspaceSize) * 100;
+              const isSelected =
+                selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
+              return (
+                <React.Fragment key={`drain-${d.id}`}>
+                  <div
+                    className={`hw-drain-ring ${isSelected ? 'selected' : ''}`}
+                    style={{
+                      left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
+                      top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
+                      width: `${ringPct}%`,
+                      height: `${ringPct}%`,
+                    }}
+                  />
+                  <div
+                    className={`hw-node-marker drain-marker ${isSelected ? 'selected' : ''}`}
+                    style={{
+                      left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
+                      top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
+                    }}
+                  >
+                    D
+                  </div>
+                </React.Fragment>
+              );
+            })}
+
+            {spouts.map((s) => {
+              const mat = MATERIALS[s.materialId];
+              const isSelected =
+                selectedHardware?.kind === 'spout' && selectedHardware.id === s.id;
+              return (
                 <div
-                  className={`hw-drain-ring ${isSelected ? 'selected' : ''}`}
+                  key={`spout-${s.id}`}
+                  className={`hw-node-marker spout-marker ${isSelected ? 'selected' : ''}`}
                   style={{
-                    left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
-                    top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
-                    width: `${ringPct}%`,
-                    height: `${ringPct}%`,
-                  }}
-                />
-                <div
-                  className={`hw-node-marker drain-marker ${isSelected ? 'selected' : ''}`}
-                  style={{
-                    left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
-                    top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
+                    left: `${((s.x + 0.5) / workspaceSize) * 100}%`,
+                    top: `${((s.y + 0.5) / workspaceSize) * 100}%`,
+                    backgroundColor: mat.hex,
                   }}
                 >
-                  D
+                  ▾
                 </div>
-              </React.Fragment>
-            );
-          })}
+              );
+            })}
+          </div>
 
-          {spouts.map((s) => {
-            const mat = MATERIALS[s.materialId];
-            const isSelected =
-              selectedHardware?.kind === 'spout' && selectedHardware.id === s.id;
-            return (
-              <div
-                key={`spout-${s.id}`}
-                className={`hw-node-marker spout-marker ${isSelected ? 'selected' : ''}`}
-                style={{
-                  left: `${((s.x + 0.5) / workspaceSize) * 100}%`,
-                  top: `${((s.y + 0.5) / workspaceSize) * 100}%`,
-                  backgroundColor: mat.hex,
-                }}
-              >
-                ▾
-              </div>
-            );
-          })}
+          {hoverPos && (
+            <div
+              className="brush-cursor"
+              style={{
+                left: `${((hoverPos.x + 0.5) / workspaceSize) * 100}%`,
+                top: `${((hoverPos.y + 0.5) / workspaceSize) * 100}%`,
+                width: `${diameterPct}%`,
+                height: `${diameterPct}%`,
+                borderColor: previewColor,
+              }}
+            />
+          )}
         </div>
 
-        {hoverPos && (
-          <div
-            className="brush-cursor"
-            style={{
-              left: `${((hoverPos.x + 0.5) / workspaceSize) * 100}%`,
-              top: `${((hoverPos.y + 0.5) / workspaceSize) * 100}%`,
-              width: `${diameterPct}%`,
-              height: `${diameterPct}%`,
-              borderColor: previewColor,
-            }}
-          />
+        {zoom > 1.01 && (
+          <button
+            type="button"
+            className="zoom-reset-badge"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={resetView}
+            title="Reset zoom and pan"
+          >
+            {zoom.toFixed(1)}× Reset
+          </button>
         )}
+
         {paused && <div className="paused-badge">PAUSED — Staging Mode</div>}
       </div>
     </div>

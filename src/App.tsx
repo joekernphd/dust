@@ -207,6 +207,8 @@ export const App: React.FC = () => {
   const [spouts, setSpouts] = useState<SpoutNode[]>(() =>
     simRef.current.spouts.map((s) => ({ ...s }))
   );
+  const [canUndoWalls, setCanUndoWalls] = useState(false);
+  const [canRedoWalls, setCanRedoWalls] = useState(false);
   const [brushRadius, setBrushRadius] = useState<number>(
     () => BRUSH_TIERS[initialRef.current!.brushLevel]?.radius ?? 0
   );
@@ -332,6 +334,8 @@ export const App: React.FC = () => {
     const sim = simRef.current;
     setDrains(sim.drains.map((d) => ({ ...d, filter: { ...d.filter } })));
     setSpouts(sim.spouts.map((s) => ({ ...s })));
+    setCanUndoWalls(sim.canUndoWalls);
+    setCanRedoWalls(sim.canRedoWalls);
     setSummary(sim.getSummary());
     setSelectedHardware((prev) => {
       if (!prev) return null;
@@ -391,6 +395,7 @@ export const App: React.FC = () => {
       setMoney(nextMoney);
       setSelectedHardware({ kind: 'drain', id: res.node.id });
       setSelectedTool('hw-select');
+      setActiveTab('hardware');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
@@ -419,6 +424,7 @@ export const App: React.FC = () => {
       setMoney(nextMoney);
       setSelectedHardware({ kind: 'spout', id: res.node.id });
       setSelectedTool('hw-select');
+      setActiveTab('hardware');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
@@ -507,17 +513,37 @@ export const App: React.FC = () => {
     [showToast, syncHardwareSnapshots, persistNow]
   );
 
-  const handleClearAllHardware = useCallback(() => {
-    const refunded = simRef.current.clearHardware();
+  const handleClearDevices = useCallback(() => {
+    const refunded = simRef.current.clearDevices();
     if (refunded <= 0) return;
     const nextMoney = moneyRef.current + refunded;
     moneyRef.current = nextMoney;
     setMoney(nextMoney);
     setSelectedHardware(null);
-    showToast(`Cleared all hardware (+${formatMoney(refunded)})`, '#fb923c');
+    showToast(`Cleared Drains & Spouts (+${formatMoney(refunded)})`, '#fb923c');
     syncHardwareSnapshots();
     persistNow({ money: nextMoney });
   }, [showToast, syncHardwareSnapshots, persistNow]);
+
+  const handleUndoWalls = useCallback(() => {
+    const res = simRef.current.undoWalls(moneyRef.current);
+    if (!res.changed) return;
+    const nextMoney = Math.max(0, moneyRef.current + res.refunded - res.spent);
+    moneyRef.current = nextMoney;
+    setMoney(nextMoney);
+    syncHardwareSnapshots();
+    persistNow({ money: nextMoney });
+  }, [syncHardwareSnapshots, persistNow]);
+
+  const handleRedoWalls = useCallback(() => {
+    const res = simRef.current.redoWalls(moneyRef.current);
+    if (!res.changed) return;
+    const nextMoney = Math.max(0, moneyRef.current + res.refunded - res.spent);
+    moneyRef.current = nextMoney;
+    setMoney(nextMoney);
+    syncHardwareSnapshots();
+    persistNow({ money: nextMoney });
+  }, [syncHardwareSnapshots, persistNow]);
 
   const handleSimTick = useCallback(
     (formedMaterials: MaterialId[], triggeredRecipes: string[]) => {
@@ -961,6 +987,20 @@ export const App: React.FC = () => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedoWalls();
+        } else {
+          handleUndoWalls();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedoWalls();
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         setPaused((p) => !p);
@@ -976,7 +1016,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [unlockedMaterials]);
+  }, [unlockedMaterials, handleUndoWalls, handleRedoWalls]);
 
   const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
 
@@ -1279,6 +1319,10 @@ export const App: React.FC = () => {
               onSelectBrushRadius={setBrushRadius}
               money={money}
               onOpenShop={() => setActiveTab('shop')}
+              canUndoWalls={canUndoWalls}
+              canRedoWalls={canRedoWalls}
+              onUndoWalls={handleUndoWalls}
+              onRedoWalls={handleRedoWalls}
             />
           </div>
         </section>
@@ -1368,7 +1412,11 @@ export const App: React.FC = () => {
                 onUpgradeSpout={handleUpgradeSpout}
                 onChangeSpoutMaterial={handleChangeSpoutMaterial}
                 onRemoveSpout={handleRemoveSpout}
-                onClearAllHardware={handleClearAllHardware}
+                onClearDevices={handleClearDevices}
+                canUndoWalls={canUndoWalls}
+                canRedoWalls={canRedoWalls}
+                onUndoWalls={handleUndoWalls}
+                onRedoWalls={handleRedoWalls}
               />
             )}
             {activeTab === 'recipes' && (

@@ -55,6 +55,19 @@ export interface EraseResult {
   refunded: number;
 }
 
+export interface WallHistoryResult {
+  changed: boolean;
+  spent: number;
+  refunded: number;
+}
+
+export interface SnapResult {
+  x: number;
+  y: number;
+  snapX: number | null;
+  snapY: number | null;
+}
+
 export interface HardwareEraseResult {
   removedWalls: number;
   removedDrains: number;
@@ -86,7 +99,9 @@ export class DustSimulation {
   drains: DrainNode[] = [];
   spouts: SpoutNode[] = [];
   private wallCount = 0;
-  private nextHardwareId = 1;
+  private wallUndoStack: Uint8Array[] = [];
+  private wallRedoStack: Uint8Array[] = [];
+  private static readonly MAX_WALL_HISTORY = 30;
   private updated: Uint8Array;
   private counts: Uint32Array;
   tickCount = 0;
@@ -114,6 +129,144 @@ export class DustSimulation {
 
   getWallCount(): number {
     return this.wallCount;
+  }
+
+  get canUndoWalls(): boolean {
+    return this.wallUndoStack.length > 0;
+  }
+
+  get canRedoWalls(): boolean {
+    return this.wallRedoStack.length > 0;
+  }
+
+  pushWallHistory(): void {
+    this.wallUndoStack.push(new Uint8Array(this.walls));
+    if (this.wallUndoStack.length > DustSimulation.MAX_WALL_HISTORY) {
+      this.wallUndoStack.shift();
+    }
+    this.wallRedoStack = [];
+  }
+
+  private applyWallSnapshot(
+    targetWalls: Uint8Array,
+    availableFunds: number
+  ): WallHistoryResult {
+    let spent = 0;
+    let refunded = 0;
+    let changed = false;
+
+    const len = Math.min(this.walls.length, targetWalls.length);
+
+    // First pass: remove walls that should be cleared (credits refunds first)
+    for (let i = 0; i < len; i++) {
+      if (this.walls[i] !== 0 && targetWalls[i] === 0) {
+        this.walls[i] = 0;
+        this.wallCount--;
+        refunded += WALL_COST;
+        changed = true;
+      }
+    }
+
+    // Second pass: restore walls that were previously present (respects funds)
+    for (let i = 0; i < len; i++) {
+      if (this.walls[i] === 0 && targetWalls[i] !== 0) {
+        const existingMat = this.cells[i] as MaterialId;
+        const displaceRefund =
+          existingMat !== MaterialId.EMPTY ? MATERIALS[existingMat].sellValue : 0;
+
+        if (spent + WALL_COST > availableFunds + refunded + displaceRefund) {
+          continue;
+        }
+
+        if (existingMat !== MaterialId.EMPTY) {
+          this.setCell(i, MaterialId.EMPTY);
+          this.flash[i] = 0;
+          refunded += displaceRefund;
+        }
+
+        this.walls[i] = 1;
+        this.wallCount++;
+        spent += WALL_COST;
+        changed = true;
+      }
+    }
+
+    return { changed, spent, refunded };
+  }
+
+  undoWalls(availableFunds: number): WallHistoryResult {
+    const prev = this.wallUndoStack.pop();
+    if (!prev) return { changed: false, spent: 0, refunded: 0 };
+    this.wallRedoStack.push(new Uint8Array(this.walls));
+    return this.applyWallSnapshot(prev, availableFunds);
+  }
+
+  redoWalls(availableFunds: number): WallHistoryResult {
+    const next = this.wallRedoStack.pop();
+    if (!next) return { changed: false, spent: 0, refunded: 0 };
+    this.wallUndoStack.push(new Uint8Array(this.walls));
+    return this.applyWallSnapshot(next, availableFunds);
+  }
+
+  private getLowestAvailableId(items: Array<{ id: number }>): number {
+    const used = new Set<number>();
+    for (const item of items) {
+      used.add(item.id);
+    }
+    let id = 1;
+    while (used.has(id)) {
+      id++;
+    }
+    return id;
+  }
+
+  snapHardwarePosition(
+    x: number,
+    y: number,
+    excludeKind?: 'drain' | 'spout',
+    excludeId?: number
+  ): SnapResult {
+    // Gentle snap threshold: 1 cell on small grids, up to 2 cells on large grids
+    const threshold = this.width >= 120 ? 2 : 1;
+    let bestDx = threshold + 1;
+    let bestDy = threshold + 1;
+    let snapX: number | null = null;
+    let snapY: number | null = null;
+
+    for (const d of this.drains) {
+      if (excludeKind === 'drain' && d.id === excludeId) continue;
+      const adx = Math.abs(d.x - x);
+      const ady = Math.abs(d.y - y);
+      if (adx <= threshold && adx < bestDx) {
+        bestDx = adx;
+        snapX = d.x;
+      }
+      if (ady <= threshold && ady < bestDy) {
+        bestDy = ady;
+        snapY = d.y;
+      }
+    }
+
+    for (const s of this.spouts) {
+      if (excludeKind === 'spout' && s.id === excludeId) continue;
+      const adx = Math.abs(s.x - x);
+      const ady = Math.abs(s.y - y);
+      if (adx <= threshold && adx < bestDx) {
+        bestDx = adx;
+        snapX = s.x;
+      }
+      if (ady <= threshold && ady < bestDy) {
+        bestDy = ady;
+        snapY = s.y;
+      }
+    }
+
+    return {
+      x: snapX !== null ? snapX : x,
+      y: snapY !== null ? snapY : y,
+      snapX,
+      snapY,
+    };
   }
 
   inBounds(x: number, y: number): boolean {
@@ -610,7 +763,7 @@ export class DustSimulation {
     if (this.hasNodeNear(x, y, 2)) return null;
 
     const node: DrainNode = {
-      id: this.nextHardwareId++,
+      id: this.getLowestAvailableId(this.drains),
       x,
       y,
       sizeLevel: 0,
@@ -632,7 +785,7 @@ export class DustSimulation {
     if (this.hasNodeNear(x, y, 2)) return null;
 
     const node: SpoutNode = {
-      id: this.nextHardwareId++,
+      id: this.getLowestAvailableId(this.spouts),
       x,
       y,
       materialId,
@@ -766,6 +919,23 @@ export class DustSimulation {
     return { removedWalls, removedDrains, removedSpouts, refunded };
   }
 
+  /**
+   * Clears only placed Drains & Spouts (leaves Walls intact) and returns exact invested refund.
+   */
+  clearDevices(): number {
+    let refunded = 0;
+    for (const d of this.drains) {
+      refunded += d.investedCost;
+    }
+    for (const s of this.spouts) {
+      refunded += s.investedCost;
+    }
+
+    this.drains = [];
+    this.spouts = [];
+    return refunded;
+  }
+
   clearHardware(): number {
     let refunded = this.wallCount * WALL_COST;
     for (const d of this.drains) {
@@ -777,6 +947,8 @@ export class DustSimulation {
 
     this.walls.fill(0);
     this.wallCount = 0;
+    this.wallUndoStack = [];
+    this.wallRedoStack = [];
     this.drains = [];
     this.spouts = [];
     return refunded;
@@ -1297,6 +1469,8 @@ export class DustSimulation {
     this.cells = new Uint8Array(newLen);
     this.walls = new Uint8Array(newLen);
     this.wallCount = 0;
+    this.wallUndoStack = [];
+    this.wallRedoStack = [];
     this.colorVar = new Uint8Array(newLen);
     this.flash = new Uint8Array(newLen);
     this.updated = new Uint8Array(newLen);
@@ -1343,6 +1517,8 @@ export class DustSimulation {
     this.cells = new Uint8Array(len);
     this.walls = new Uint8Array(len);
     this.wallCount = 0;
+    this.wallUndoStack = [];
+    this.wallRedoStack = [];
     this.drains = [];
     this.spouts = [];
     this.colorVar = new Uint8Array(len);
@@ -1382,33 +1558,24 @@ export class DustSimulation {
       }
     }
 
-    let maxId = 0;
     this.drains = drains
       .filter((d) => this.inBounds(d.x, d.y))
-      .map((d) => {
-        maxId = Math.max(maxId, d.id);
-        return {
-          ...d,
-          sizeLevel: Math.max(0, Math.min(DRAIN_SIZE_TIERS.length - 1, d.sizeLevel)),
-          filter: { ...d.filter },
-        };
-      });
+      .map((d) => ({
+        ...d,
+        sizeLevel: Math.max(0, Math.min(DRAIN_SIZE_TIERS.length - 1, d.sizeLevel)),
+        filter: { ...d.filter },
+      }));
 
     this.spouts = spouts
       .filter((s) => this.inBounds(s.x, s.y))
-      .map((s) => {
-        maxId = Math.max(maxId, s.id);
-        return {
-          ...s,
-          throughputLevel: Math.max(
-            0,
-            Math.min(SPOUT_THROUGHPUT_TIERS.length - 1, s.throughputLevel)
-          ),
-          cooldown: 0,
-        };
-      });
-
-    this.nextHardwareId = maxId + 1;
+      .map((s) => ({
+        ...s,
+        throughputLevel: Math.max(
+          0,
+          Math.min(SPOUT_THROUGHPUT_TIERS.length - 1, s.throughputLevel)
+        ),
+        cooldown: 0,
+      }));
   }
 
   /**

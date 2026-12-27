@@ -55,7 +55,11 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
     expect: 'lifetime',
     pairs: 0,
   });
-  const [confirmLoadSlot, setConfirmLoadSlot] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    slot: number;
+    type: 'load' | 'overwrite' | 'delete';
+  } | null>(null);
+  const [resetTaps, setResetTaps] = useState<number>(0);
   const [editingSlot, setEditingSlot] = useState<number | null>(null);
   const [draftName, setDraftName] = useState<string>('');
 
@@ -238,7 +242,8 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
               .join(' · ');
 
             const isEditing = editingSlot === slotIndex;
-            const isConfirmingLoad = confirmLoadSlot === slotIndex;
+            const activeConfirm =
+              confirmAction?.slot === slotIndex ? confirmAction.type : null;
 
             return (
               <div key={slotIndex} className="upgrade-card bp-card">
@@ -302,12 +307,18 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
 
                   <button
                     type="button"
-                    className="bp-icon-btn danger"
+                    className={`bp-icon-btn danger ${
+                      activeConfirm === 'delete' ? 'armed' : ''
+                    }`}
                     aria-label={`Delete ${bp.name}`}
-                    title="Delete blueprint"
+                    title="Delete blueprint (2 taps)"
                     onClick={() => {
-                      if (confirmLoadSlot === slotIndex) setConfirmLoadSlot(null);
-                      onDeleteBlueprint(slotIndex);
+                      if (activeConfirm === 'delete') {
+                        setConfirmAction(null);
+                        onDeleteBlueprint(slotIndex);
+                      } else {
+                        setConfirmAction({ slot: slotIndex, type: 'delete' });
+                      }
                     }}
                   >
                     <Trash2 size={13} />
@@ -322,7 +333,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                   </div>
                 )}
 
-                {isConfirmingLoad ? (
+                {activeConfirm === 'load' ? (
                   <div className="downsize-warning-box" role="alert">
                     <div className="downsize-warning-text">
                       <AlertTriangle size={14} />
@@ -336,7 +347,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                         type="button"
                         className="downsize-confirm-btn"
                         onClick={() => {
-                          setConfirmLoadSlot(null);
+                          setConfirmAction(null);
                           onLoadBlueprint(slotIndex);
                         }}
                       >
@@ -345,7 +356,63 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                       <button
                         type="button"
                         className="downsize-cancel-btn"
-                        onClick={() => setConfirmLoadSlot(null)}
+                        onClick={() => setConfirmAction(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : activeConfirm === 'overwrite' ? (
+                  <div className="downsize-warning-box" role="alert">
+                    <div className="downsize-warning-text">
+                      <AlertTriangle size={14} />
+                      <span>
+                        Overwrite <strong>{bp.name}</strong> with your current layout?
+                      </span>
+                    </div>
+                    <div className="downsize-actions">
+                      <button
+                        type="button"
+                        className="downsize-confirm-btn"
+                        onClick={() => {
+                          setConfirmAction(null);
+                          onSaveBlueprint(slotIndex);
+                        }}
+                      >
+                        Confirm Overwrite
+                      </button>
+                      <button
+                        type="button"
+                        className="downsize-cancel-btn"
+                        onClick={() => setConfirmAction(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : activeConfirm === 'delete' ? (
+                  <div className="downsize-warning-box danger" role="alert">
+                    <div className="downsize-warning-text">
+                      <AlertTriangle size={14} />
+                      <span>
+                        Delete blueprint <strong>{bp.name}</strong>?
+                      </span>
+                    </div>
+                    <div className="downsize-actions">
+                      <button
+                        type="button"
+                        className="downsize-confirm-btn danger"
+                        onClick={() => {
+                          setConfirmAction(null);
+                          onDeleteBlueprint(slotIndex);
+                        }}
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        className="downsize-cancel-btn"
+                        onClick={() => setConfirmAction(null)}
                       >
                         Cancel
                       </button>
@@ -359,7 +426,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                       disabled={!check.ok}
                       onClick={() => {
                         if (hasAnythingInSpace) {
-                          setConfirmLoadSlot(slotIndex);
+                          setConfirmAction({ slot: slotIndex, type: 'load' });
                         } else {
                           onLoadBlueprint(slotIndex);
                         }
@@ -371,8 +438,10 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                       type="button"
                       className="bp-secondary-btn"
                       disabled={!hasSavableLayout}
-                      onClick={() => onSaveBlueprint(slotIndex)}
-                      title="Overwrite this slot with your current layout"
+                      onClick={() =>
+                        setConfirmAction({ slot: slotIndex, type: 'overwrite' })
+                      }
+                      title="Overwrite this slot with your current layout (2 taps)"
                     >
                       <Save size={13} /> Overwrite
                     </button>
@@ -389,10 +458,36 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
           <AlertTriangle size={14} />
           <span>Danger Zone</span>
         </div>
-        <button type="button" className="danger-btn" onClick={onResetGame}>
+        <button
+          type="button"
+          className={`danger-btn ${resetTaps > 0 ? 'armed' : ''}`}
+          onClick={() => {
+            if (resetTaps < 2) {
+              setResetTaps((t) => t + 1);
+            } else {
+              setResetTaps(0);
+              onResetGame();
+            }
+          }}
+        >
           <RotateCcw size={14} />
-          <span>Reset All Progress</span>
+          <span>
+            {resetTaps === 0
+              ? 'Reset All Progress'
+              : resetTaps === 1
+                ? 'Are you sure? (Tap 2 more times)'
+                : 'Final warning! (Tap 1 more time)'}
+          </span>
         </button>
+        {resetTaps > 0 && (
+          <button
+            type="button"
+            className="downsize-cancel-btn"
+            onClick={() => setResetTaps(0)}
+          >
+            Cancel Reset
+          </button>
+        )}
       </section>
     </div>
   );

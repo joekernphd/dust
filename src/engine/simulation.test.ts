@@ -655,4 +655,53 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
       keystone: true,
     });
   });
+
+  it('supports wall undo/redo, clearDevices preserving walls, lowest ID reuse, and gentle snapping', () => {
+    const sim = new DustSimulation(40, 40);
+
+    // Wall undo / redo with exact refund and cost
+    sim.pushWallHistory();
+    sim.paintWallDisc(10, 10, 0, WALL_COST * 2);
+    expect(sim.getWallCount()).toBe(1);
+    expect(sim.canUndoWalls).toBe(true);
+
+    const undoRes = sim.undoWalls(WALL_COST * 2);
+    expect(undoRes.changed).toBe(true);
+    expect(undoRes.refunded).toBe(WALL_COST);
+    expect(undoRes.spent).toBe(0);
+    expect(sim.getWallCount()).toBe(0);
+    expect(sim.canRedoWalls).toBe(true);
+
+    const redoRes = sim.redoWalls(WALL_COST * 2);
+    expect(redoRes.changed).toBe(true);
+    expect(redoRes.spent).toBe(WALL_COST);
+    expect(sim.getWallCount()).toBe(1);
+
+    // Lowest available ID reuse for drains & spouts
+    const d1 = sim.placeDrain(10, 20, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST)!;
+    const d2 = sim.placeDrain(20, 20, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST)!;
+    expect(d1.node.id).toBe(1);
+    expect(d2.node.id).toBe(2);
+    sim.removeDrain(d1.node.id);
+    const dReused = sim.placeDrain(30, 20, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST)!;
+    expect(dReused.node.id).toBe(1);
+
+    const s1 = sim.placeSpout(10, 5, MaterialId.DUST, SPOUT_BASE_COST)!;
+    expect(s1.node.id).toBe(1);
+
+    // Gentle snapping aligns within 1 cell on small grids and ignores distant positions
+    const snapped = sim.snapHardwarePosition(11, 21);
+    expect(snapped.x).toBe(10);
+    expect(snapped.y).toBe(20);
+    const notSnapped = sim.snapHardwarePosition(14, 24);
+    expect(notSnapped.x).toBe(14);
+    expect(notSnapped.y).toBe(24);
+
+    // clearDevices removes drains & spouts while leaving walls intact
+    const refunded = sim.clearDevices();
+    expect(refunded).toBe(DRAIN_BASE_COST * 2 + SPOUT_BASE_COST);
+    expect(sim.drains.length).toBe(0);
+    expect(sim.spouts.length).toBe(0);
+    expect(sim.getWallCount()).toBe(1);
+  });
 });

@@ -7,8 +7,10 @@ import {
   Filter,
   Lock,
   MousePointerClick,
+  Redo2,
   Square,
   Trash2,
+  Undo2,
   Workflow,
 } from 'lucide-react';
 import {
@@ -59,7 +61,11 @@ interface HardwarePanelProps {
   onUpgradeSpout: (id: number) => void;
   onChangeSpoutMaterial: (id: number, matId: MaterialId) => void;
   onRemoveSpout: (id: number) => void;
-  onClearAllHardware: () => void;
+  onClearDevices: () => void;
+  canUndoWalls: boolean;
+  canRedoWalls: boolean;
+  onUndoWalls: () => void;
+  onRedoWalls: () => void;
 }
 
 export const HardwarePanel: React.FC<HardwarePanelProps> = ({
@@ -83,7 +89,11 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onUpgradeSpout,
   onChangeSpoutMaterial,
   onRemoveSpout,
-  onClearAllHardware,
+  onClearDevices,
+  canUndoWalls,
+  canRedoWalls,
+  onUndoWalls,
+  onRedoWalls,
 }) => {
   const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
@@ -97,8 +107,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
       ? spouts.find((s) => s.id === selectedHardware.id) ?? null
       : null;
 
-  const totalHardwareRefund =
-    wallCount * WALL_COST +
+  const totalDeviceRefund =
     drains.reduce((sum, d) => sum + d.investedCost, 0) +
     spouts.reduce((sum, s) => sum + s.investedCost, 0);
 
@@ -145,6 +154,29 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             <span className="hw-tool-cost">Filtered 100% refund</span>
           </button>
         </div>
+
+        {wallUnlocked && (
+          <div className="hw-undo-row">
+            <button
+              type="button"
+              className="hw-undo-btn"
+              disabled={!canUndoWalls}
+              onClick={onUndoWalls}
+              title="Undo last wall draw or wall erase (Ctrl+Z)"
+            >
+              <Undo2 size={14} /> Undo Wall
+            </button>
+            <button
+              type="button"
+              className="hw-undo-btn"
+              disabled={!canRedoWalls}
+              onClick={onRedoWalls}
+              title="Redo last wall change (Ctrl+Y)"
+            >
+              <Redo2 size={14} /> Redo Wall
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Hardware Section: Drain | Spout | Wall */}
@@ -493,14 +525,14 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               );
             })}
 
-            {totalHardwareRefund > 0 && (
+            {totalDeviceRefund > 0 && (
               <button
                 type="button"
                 className="hw-remove-btn"
-                onClick={onClearAllHardware}
+                onClick={onClearDevices}
               >
-                <Trash2 size={13} /> Clear All Hardware (Refund{' '}
-                {formatMoney(totalHardwareRefund)})
+                <Trash2 size={13} /> Clear Drains &amp; Spouts (Refund{' '}
+                {formatMoney(totalDeviceRefund)})
               </button>
             )}
           </div>

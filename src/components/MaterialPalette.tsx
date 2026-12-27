@@ -4,7 +4,9 @@ import {
   Filter,
   Lock,
   MousePointerClick,
+  Redo2,
   Square,
+  Undo2,
   Workflow,
 } from 'lucide-react';
 import {
@@ -53,6 +55,10 @@ interface MaterialPaletteProps {
   onSelectBrushRadius: (r: number) => void;
   money: number;
   onOpenShop: () => void;
+  canUndoWalls: boolean;
+  canRedoWalls: boolean;
+  onUndoWalls: () => void;
+  onRedoWalls: () => void;
 }
 
 export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
@@ -69,6 +75,10 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   onSelectBrushRadius,
   money,
   onOpenShop,
+  canUndoWalls,
+  canRedoWalls,
+  onUndoWalls,
+  onRedoWalls,
 }) => {
   const unlockedBaseMaterials = BASE_MATERIAL_IDS.filter((id) =>
     unlockedMaterials.has(id)
@@ -212,6 +222,31 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               <Square size={13} className="hw-icon muted" />
               <span>Wall</span>
             </button>
+          )}
+
+          {wallUnlocked && (
+            <div className="hw-quick-history">
+              <button
+                type="button"
+                className="hw-quick-btn icon-only"
+                disabled={!canUndoWalls}
+                onClick={onUndoWalls}
+                title="Undo wall change (Ctrl+Z)"
+                aria-label="Undo wall change"
+              >
+                <Undo2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="hw-quick-btn icon-only"
+                disabled={!canRedoWalls}
+                onClick={onRedoWalls}
+                title="Redo wall change (Ctrl+Y)"
+                aria-label="Redo wall change"
+              >
+                <Redo2 size={13} />
+              </button>
+            </div>
           )}
         </div>
       )}
