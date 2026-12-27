@@ -391,42 +391,53 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
     expect(hwErase.refunded).toBe(DRAIN_BASE_COST + nextSize.upgradeCost);
   });
 
-  it('emits from Material Spouts at 1 cell / 10 ticks base rate, respects funds, and upgrades independently', () => {
+  it('emits from Material Spouts at 1 cell / 8 ticks base rate, respects funds, and doubles on each upgrade', () => {
     const sim = new DustSimulation(20, 20);
     const placed = sim.placeSpout(10, 4, MaterialId.WATER, SPOUT_BASE_COST);
     expect(placed).not.toBeNull();
     const spoutId = placed!.node.id;
     const waterCost = MATERIALS[MaterialId.WATER].buyCost!;
 
-    // First 9 ticks: no emission yet
-    for (let i = 0; i < 9; i++) {
+    // First 7 ticks: no emission yet
+    for (let i = 0; i < 7; i++) {
       const r = sim.step(waterCost * 10);
       expect(r.autoSpentValue).toBe(0);
     }
     expect(sim.getCount(MaterialId.WATER)).toBe(0);
 
-    // 10th tick: emits 1 Water and spends exact unit cost
-    const tick10 = sim.step(waterCost * 10);
-    expect(tick10.autoSpentValue).toBe(waterCost);
+    // 8th tick: emits 1 Water and spends exact unit cost
+    const tick8 = sim.step(waterCost * 10);
+    expect(tick8.autoSpentValue).toBe(waterCost);
     expect(sim.getCount(MaterialId.WATER)).toBe(1);
 
     // Out of funds: skips emission without going negative
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 8; i++) {
       const r = sim.step(0);
       expect(r.autoSpentValue).toBe(0);
     }
     expect(sim.getCount(MaterialId.WATER)).toBe(1);
 
-    // Independent throughput upgrade (Lv 1: 1 cell every 5 ticks)
+    // Independent throughput upgrade (Lv 1: 1 cell every 4 ticks — 2×)
     const nextRate = SPOUT_THROUGHPUT_TIERS[1];
     const upg = sim.upgradeSpoutThroughput(spoutId, nextRate.upgradeCost);
     expect(upg).not.toBeNull();
     let totalSpent = 0;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 4; i++) {
       totalSpent += sim.step(waterCost * 10).autoSpentValue;
     }
     expect(totalSpent).toBe(waterCost);
     expect(sim.getCount(MaterialId.WATER)).toBe(2);
+
+    // Verify all 7 tiers double throughput strictly
+    expect(SPOUT_THROUGHPUT_TIERS.map((t) => t.label)).toEqual([
+      '1 / 8t',
+      '1 / 4t',
+      '1 / 2t',
+      '1 / tick',
+      '2 / tick',
+      '4 / tick',
+      '8 / tick',
+    ]);
 
     // Exact refund on removal
     const refunded = sim.removeSpout(spoutId);

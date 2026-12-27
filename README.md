@@ -55,7 +55,7 @@ Players start in **Phase 0** and advance through **Phases 1–4** to unlock new 
 - **Hardware (Phase 3–4):**
   - **Filtered Drains** (`$100M` each, Phase 3) — instant collection with independent size upgrades & Basic/Intermediate/Keystone filters.
   - **Permanent Walls** (`$100k`/cell, Phase 4) — non-melting dividers preserved across Sell.
-  - **Material Spouts** (`$1B` each, Phase 4) — emit any unlocked base material (except Ice), starting at 1 cell / 10 ticks with independent throughput upgrades.
+  - **Material Spouts** (`$1B` each, Phase 4) — emit any unlocked base material (except Ice), starting at `1 / 8t` and doubling each upgrade (`1/8t → 1/4t → 1/2t → 1/t → 2/t → 4/t → 8/t`).
   - **Inspect & Drag:** Tap or drag placed Drains/Spouts to move & configure them; unified **Erase** and **Sell** both support separate Material and Hardware filters (100% refund).
 - **Reactor Blueprints:** Save up to 3 named layouts (Walls, Drains, Spouts & Ice dividers) in the **Space** tab and load them economy-safely anytime.
 
