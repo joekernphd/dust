@@ -62,5 +62,24 @@ The extra complication is creating the catalyst in the top of the X:
 6. use erase - basic to remove the center of the X, funnelling catalyst into the ion gas to make diamond.
 7. use erase - keystone to sell the diamond, while leaving the catalyst and ion gas to interact
 
-![creating ion gas](.\world-1-solves\diamond_generation_1.png)
-![creating ion gas](.\world-1-solves\diamond_generation_2.png)
+![staging grapite over brine](.\world-1-solves\diamond_generation_1.png)
+![catalyst merging into ion gas, creating diamonds](.\world-1-solves\diamond_generation_2.png)
+
+# using hardware - diamond factory
+
+The addition of hardware adds an interesting layer of complexity.  
+Both hardware placement and throughput must be carefully considered.  
+
+Drains must be used for both selling keystone materials and ensuring excess materials do not create blockages.  
+
+Here is how I solved diamond generation using spouts, drains, and walls:
+
+1. magma and water spouts create steam, which is funnelled upward through a salt spout
+2. salt and water spouts make brine, magma and carbon spouts make graphite.
+3. brine flows over graphite, creating catalyst 
+4. catalyst flow over the ion gas valve, creating diamonds.
+5. diamonds are harvested with drains, excess materials are recollected with drains
+
+There is definitely room for further optimization, but I think the basic idea is in place.
+
+![diamond factory with hardware](.\world-1-solves\diamond_factory.png)
