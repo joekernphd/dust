@@ -752,6 +752,29 @@ export class DustSimulation {
     return true;
   }
 
+  nudgeHardware(
+    kind: 'drain' | 'spout',
+    id: number,
+    dx: number,
+    dy: number
+  ): boolean {
+    if (kind === 'drain') {
+      const d = this.drains.find((item) => item.id === id);
+      if (!d) return false;
+      return this.moveDrain(id, d.x + dx, d.y + dy);
+    }
+    const s = this.spouts.find((item) => item.id === id);
+    if (!s) return false;
+    return this.moveSpout(id, s.x + dx, s.y + dy);
+  }
+
+  toggleSpoutPaused(id: number): boolean | null {
+    const spout = this.spouts.find((s) => s.id === id);
+    if (!spout) return null;
+    spout.paused = !spout.paused;
+    return spout.paused;
+  }
+
   placeDrain(
     x: number,
     y: number,
@@ -792,6 +815,7 @@ export class DustSimulation {
       throughputLevel: 0,
       cooldown: 0,
       investedCost: SPOUT_BASE_COST,
+      paused: false,
     };
     this.spouts.push(node);
     return { node, spent: SPOUT_BASE_COST };
@@ -1104,6 +1128,7 @@ export class DustSimulation {
     const spouts = this.spouts;
     for (let sIdx = 0; sIdx < spouts.length; sIdx++) {
       const spout = spouts[sIdx];
+      if (spout.paused) continue;
       const tier =
         SPOUT_THROUGHPUT_TIERS[spout.throughputLevel] ?? SPOUT_THROUGHPUT_TIERS[0];
       spout.cooldown++;
@@ -1598,6 +1623,7 @@ export class DustSimulation {
           Math.min(SPOUT_THROUGHPUT_TIERS.length - 1, s.throughputLevel)
         ),
         cooldown: 0,
+        paused: Boolean(s.paused),
       }));
   }
 

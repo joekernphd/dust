@@ -130,6 +130,7 @@ export function captureBlueprint(
   const spouts: SpoutNode[] = sim.spouts.map((s) => ({
     ...s,
     cooldown: 0,
+    paused: Boolean(s.paused),
     investedCost: computeSpoutInvestedCost(s.throughputLevel),
   }));
 
@@ -248,8 +249,9 @@ export function applyBlueprint(
   }));
   const canonicalSpouts: SpoutNode[] = bp.spouts.map((s, i) => ({
     ...s,
-    id: canonicalDrains.length + i + 1,
+    id: i + 1,
     cooldown: 0,
+    paused: Boolean(s.paused),
     investedCost: computeSpoutInvestedCost(s.throughputLevel),
   }));
 

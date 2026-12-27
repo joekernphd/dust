@@ -548,6 +548,14 @@ button {
   overflow: hidden;
 }
 
+.line-preview-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .hw-drain-ring {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -565,28 +573,36 @@ button {
 .hw-node-marker {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 16px;
+  min-width: 18px;
   height: 16px;
-  border-radius: 50%;
+  padding: 0 3px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   font-weight: 900;
   line-height: 1;
-  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
 }
 
 .hw-node-marker.drain-marker {
   background: #10b981;
   color: #03150e;
-  border: 1.5px solid #a7f3d0;
+  border: 1.5px solid rgba(255, 255, 255, 0.6);
 }
 
 .hw-node-marker.spout-marker {
   color: #0b0f17;
   border: 1.5px solid #e9d5ff;
+}
+
+.hw-node-marker.spout-marker.is-paused {
+  opacity: 0.55;
+  border-style: dashed;
+  border-color: var(--warn);
 }
 
 .hw-node-marker.selected {
@@ -628,6 +644,53 @@ button {
   font-size: 0.78rem;
   color: var(--text-muted);
   flex-wrap: wrap;
+}
+
+.status-left-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.net-rate-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.net-rate-pill.pos {
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: var(--green);
+}
+
+.net-rate-pill.neg {
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+.line-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.line-mode-btn.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--accent);
+  color: #e0f2fe;
 }
 
 .stage-status-line strong {
@@ -944,6 +1007,73 @@ button {
 .hw-undo-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.rate-pos {
+  color: var(--green);
+}
+
+.rate-neg {
+  color: #fca5a5;
+}
+
+.nudge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nudge-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nudge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.nudge-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-3);
+}
+
+.spout-pause-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.spout-pause-btn.paused {
+  border-color: var(--warn);
+  background: rgba(251, 146, 60, 0.18);
+  color: #fed7aa;
+}
+
+.mini-paused {
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #fed7aa;
+  background: rgba(251, 146, 60, 0.2);
+  padding: 1px 5px;
+  border-radius: 5px;
 }
 
 .bp-icon-btn.danger.armed {

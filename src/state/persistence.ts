@@ -228,6 +228,7 @@ export function loadGame(): SavedGameState | null {
               )
             ),
             cooldown: 0,
+            paused: Boolean(s.paused),
             investedCost: Math.max(SPOUT_BASE_COST, Number(s.investedCost) || SPOUT_BASE_COST),
           }))
       : [];
@@ -287,7 +288,7 @@ export function loadGame(): SavedGameState | null {
                   )
                 );
                 return {
-                  id: Number(s.id) || bpDrains.length + i + 1,
+                  id: Number(s.id) || i + 1,
                   x: Math.floor(s.x),
                   y: Math.floor(s.y),
                   materialId:
@@ -298,6 +299,7 @@ export function loadGame(): SavedGameState | null {
                       : MaterialId.DUST,
                   throughputLevel,
                   cooldown: 0,
+                  paused: Boolean(s.paused),
                   investedCost: computeSpoutInvestedCost(throughputLevel),
                 };
               })

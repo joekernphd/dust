@@ -3,6 +3,7 @@ import {
   DRAIN_SIZE_TIERS,
   DrainNode,
   HardwareEraseFilter,
+  HardwareFilter,
   SpoutNode,
 } from '../engine/hardware';
 import { MATERIALS, MaterialId } from '../engine/materials';
@@ -18,10 +19,19 @@ export type BrushTool =
 
 export type SelectedHardware = { kind: 'drain' | 'spout'; id: number } | null;
 
+export interface HoverInspectInfo {
+  x: number;
+  y: number;
+  materialId: MaterialId;
+  isWall: boolean;
+  hardware: SelectedHardware;
+}
+
 interface SandboxCanvasProps {
   simRef: React.MutableRefObject<DustSimulation>;
   selectedTool: BrushTool;
   brushRadius: number;
+  lineMode: boolean;
   eraserFilter: EraserFilter;
   hardwareEraseFilter: HardwareEraseFilter;
   paused: boolean;
@@ -41,6 +51,7 @@ interface SandboxCanvasProps {
   onPlaceSpout: (x: number, y: number) => void;
   onSelectHardware: (target: SelectedHardware) => void;
   onHardwareChanged: () => void;
+  onHoverInspect: (info: HoverInspectInfo | null) => void;
   onSimTick: (formedMaterials: MaterialId[], triggeredRecipes: string[]) => void;
 }
 
@@ -63,10 +74,63 @@ function clampPan(
   };
 }
 
+function getDrainPalette(filter: HardwareFilter): {
+  stroke: string;
+  bg: string;
+  badgeBg: string;
+  badgeText: string;
+} {
+  const { base, intermediate, keystone } = filter;
+  if (!base && !intermediate && !keystone) {
+    return {
+      stroke: 'rgba(100, 116, 139, 0.7)',
+      bg: 'rgba(100, 116, 139, 0.08)',
+      badgeBg: '#475569',
+      badgeText: '#e2e8f0',
+    };
+  }
+  if (keystone && !base && !intermediate) {
+    return {
+      stroke: 'rgba(192, 132, 252, 0.85)',
+      bg: 'rgba(192, 132, 252, 0.11)',
+      badgeBg: '#a855f7',
+      badgeText: '#faf5ff',
+    };
+  }
+  if (intermediate && !base && !keystone) {
+    return {
+      stroke: 'rgba(56, 189, 248, 0.85)',
+      bg: 'rgba(56, 189, 248, 0.1)',
+      badgeBg: '#0ea5e9',
+      badgeText: '#f0f9ff',
+    };
+  }
+  if (base && !intermediate && !keystone) {
+    return {
+      stroke: 'rgba(214, 182, 128, 0.85)',
+      bg: 'rgba(214, 182, 128, 0.1)',
+      badgeBg: '#c8a165',
+      badgeText: '#1c1408',
+    };
+  }
+  return {
+    stroke: 'rgba(52, 211, 153, 0.78)',
+    bg: 'rgba(52, 211, 153, 0.09)',
+    badgeBg: '#10b981',
+    badgeText: '#03150e',
+  };
+}
+
+function getContrastText(rgb: [number, number, number]): string {
+  const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+  return lum > 135 ? '#0b0f17' : '#f8fafc';
+}
+
 export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   simRef,
   selectedTool,
   brushRadius,
+  lineMode,
   eraserFilter,
   hardwareEraseFilter,
   paused,
@@ -82,6 +146,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   onPlaceSpout,
   onSelectHardware,
   onHardwareChanged,
+  onHoverInspect,
   onSimTick,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +156,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   // Refs so the rAF loop always sees latest props without tearing down
   const toolRef = useRef<BrushTool>(selectedTool);
   const radiusRef = useRef<number>(brushRadius);
+  const lineModeRef = useRef<boolean>(lineMode);
   const eraserFilterRef = useRef<EraserFilter>(eraserFilter);
   const hwEraseFilterRef = useRef<HardwareEraseFilter>(hardwareEraseFilter);
   const pausedRef = useRef<boolean>(paused);
@@ -101,10 +167,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const onPlaceSpoutRef = useRef(onPlaceSpout);
   const onSelectHardwareRef = useRef(onSelectHardware);
   const onHardwareChangedRef = useRef(onHardwareChanged);
+  const onHoverInspectRef = useRef(onHoverInspect);
   const onSimTickRef = useRef(onSimTick);
 
   toolRef.current = selectedTool;
   radiusRef.current = brushRadius;
+  lineModeRef.current = lineMode;
   eraserFilterRef.current = eraserFilter;
   hwEraseFilterRef.current = hardwareEraseFilter;
   pausedRef.current = paused;
@@ -115,6 +183,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   onPlaceSpoutRef.current = onPlaceSpout;
   onSelectHardwareRef.current = onSelectHardware;
   onHardwareChangedRef.current = onHardwareChanged;
+  onHoverInspectRef.current = onHoverInspect;
   onSimTickRef.current = onSimTick;
 
   // Zoom / Pan state
@@ -143,12 +212,21 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     panY: number;
   } | null>(null);
 
-  // Pointer painting / dragging state
+  // Pointer painting / line-draft / dragging state
   const pointerDownRef = useRef(false);
   const pointerIdRef = useRef<number | null>(null);
   const lastGridPosRef = useRef<{ x: number; y: number } | null>(null);
   const draggingHwRef = useRef<SelectedHardware>(null);
   const wallHistoryPushedRef = useRef(false);
+  const lineDraftRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(
+    null
+  );
+  const [lineDraft, setLineDraft] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
 
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
   const [snapGuide, setSnapGuide] = useState<{
@@ -208,6 +286,23 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
   const isContinuousStrokeTool = (tool: BrushTool): boolean =>
     tool !== 'hw-select' && tool !== 'hw-drain' && tool !== 'hw-spout';
+
+  const emitHoverInspect = (pos: { x: number; y: number } | null) => {
+    if (!pos) {
+      onHoverInspectRef.current(null);
+      return;
+    }
+    const sim = simRef.current;
+    const idx = sim.index(pos.x, pos.y);
+    const hwHit = sim.findHardwareAt(pos.x, pos.y, 3);
+    onHoverInspectRef.current({
+      x: pos.x,
+      y: pos.y,
+      materialId: sim.cells[idx] as MaterialId,
+      isWall: sim.walls[idx] !== 0,
+      hardware: hwHit,
+    });
+  };
 
   const applyStroke = (x0: number, y0: number, x1: number, y1: number) => {
     const sim = simRef.current;
@@ -283,11 +378,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       const sim = simRef.current;
       const canvas = canvasRef.current;
 
-      // Continuous pour while pointer is held down (only for paint/wall/erase tools)
+      // Continuous pour while pointer is held down (skip when drafting a straight line)
       if (
         pointerDownRef.current &&
         !panDragRef.current &&
         !pinchStartRef.current &&
+        !lineDraftRef.current &&
         lastGridPosRef.current &&
         isContinuousStrokeTool(toolRef.current)
       ) {
@@ -385,11 +481,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         midX: (pts[0].x + pts[1].x) / 2,
         midY: (pts[0].y + pts[1].y) / 2,
       };
-      // Cancel any in-progress single-finger paint stroke
       pointerDownRef.current = false;
       pointerIdRef.current = null;
       draggingHwRef.current = null;
       wallHistoryPushedRef.current = false;
+      lineDraftRef.current = null;
+      setLineDraft(null);
       return;
     }
 
@@ -415,6 +512,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     if (!pos) return;
     lastGridPosRef.current = pos;
     setHoverPos(pos);
+    emitHoverInspect(pos);
 
     const tool = toolRef.current;
     const sim = simRef.current;
@@ -448,6 +546,14 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         setSnapGuide({ snapX: null, snapY: null });
         onPlaceSpoutRef.current(snapped.x, snapped.y);
       }
+      return;
+    }
+
+    // Straight-line mode (Line button active OR Shift+drag on desktop)
+    if (isContinuousStrokeTool(tool) && (lineModeRef.current || e.shiftKey)) {
+      const draft = { x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y };
+      lineDraftRef.current = draft;
+      setLineDraft(draft);
       return;
     }
 
@@ -510,8 +616,11 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     if (!pos) {
       setHoverPos(null);
       setSnapGuide({ snapX: null, snapY: null });
+      emitHoverInspect(null);
       return;
     }
+
+    emitHoverInspect(pos);
 
     // Show gentle snap preview when placing Drain or Spout
     if (toolRef.current === 'hw-drain' || toolRef.current === 'hw-spout') {
@@ -536,6 +645,15 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     }
 
     if (!pointerDownRef.current || pointerIdRef.current !== e.pointerId) {
+      return;
+    }
+
+    // Update straight-line draft endpoint
+    if (lineDraftRef.current) {
+      const nextDraft = { ...lineDraftRef.current, x1: pos.x, y1: pos.y };
+      lineDraftRef.current = nextDraft;
+      setLineDraft(nextDraft);
+      lastGridPosRef.current = pos;
       return;
     }
 
@@ -576,6 +694,13 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       panDragRef.current = null;
     }
     if (pointerIdRef.current === e.pointerId) {
+      if (lineDraftRef.current) {
+        const { x0, y0, x1, y1 } = lineDraftRef.current;
+        lineDraftRef.current = null;
+        setLineDraft(null);
+        applyStroke(x0, y0, x1, y1);
+        onSimTickRef.current([], []);
+      }
       pointerDownRef.current = false;
       pointerIdRef.current = null;
       lastGridPosRef.current = null;
@@ -588,6 +713,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const handlePointerLeave = () => {
     setHoverPos(null);
     setSnapGuide({ snapX: null, snapY: null });
+    emitHoverInspect(null);
   };
 
   let previewColor = '#38bdf8';
@@ -632,6 +758,35 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
           {/* Placed Hardware Overlays */}
           <div className="hw-overlay-layer" aria-hidden="true">
+            {lineDraft && (
+              <svg
+                className="line-preview-svg"
+                viewBox={`0 0 ${workspaceSize} ${workspaceSize}`}
+                preserveAspectRatio="none"
+              >
+                <line
+                  x1={lineDraft.x0 + 0.5}
+                  y1={lineDraft.y0 + 0.5}
+                  x2={lineDraft.x1 + 0.5}
+                  y2={lineDraft.y1 + 0.5}
+                  stroke={previewColor}
+                  strokeOpacity={0.65}
+                  strokeWidth={brushRadius * 2 + 1}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={lineDraft.x0 + 0.5}
+                  y1={lineDraft.y0 + 0.5}
+                  x2={lineDraft.x1 + 0.5}
+                  y2={lineDraft.y1 + 0.5}
+                  stroke="#ffffff"
+                  strokeOpacity={0.9}
+                  strokeWidth={Math.max(0.5, workspaceSize * 0.004)}
+                  strokeDasharray="2 2"
+                />
+              </svg>
+            )}
+
             {snapGuide.snapX !== null && (
               <div
                 className="snap-guide-line vertical"
@@ -654,6 +809,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
               const ringPct = ((tier.radius * 2 + 1) / workspaceSize) * 100;
               const isSelected =
                 selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
+              const palette = getDrainPalette(d.filter);
               return (
                 <React.Fragment key={`drain-${d.id}`}>
                   <div
@@ -663,6 +819,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                       top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
                       width: `${ringPct}%`,
                       height: `${ringPct}%`,
+                      borderColor: isSelected ? undefined : palette.stroke,
+                      backgroundColor: isSelected ? undefined : palette.bg,
                     }}
                   />
                   <div
@@ -670,9 +828,11 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                     style={{
                       left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
                       top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
+                      backgroundColor: palette.badgeBg,
+                      color: palette.badgeText,
                     }}
                   >
-                    D
+                    D{d.id}
                   </div>
                 </React.Fragment>
               );
@@ -685,14 +845,17 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
               return (
                 <div
                   key={`spout-${s.id}`}
-                  className={`hw-node-marker spout-marker ${isSelected ? 'selected' : ''}`}
+                  className={`hw-node-marker spout-marker ${isSelected ? 'selected' : ''} ${
+                    s.paused ? 'is-paused' : ''
+                  }`}
                   style={{
                     left: `${((s.x + 0.5) / workspaceSize) * 100}%`,
                     top: `${((s.y + 0.5) / workspaceSize) * 100}%`,
                     backgroundColor: mat.hex,
+                    color: getContrastText(mat.color),
                   }}
                 >
-                  ▾
+                  S{s.id}
                 </div>
               );
             })}

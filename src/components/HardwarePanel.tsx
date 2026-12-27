@@ -1,6 +1,10 @@
 import React from 'react';
 import {
+  ArrowDown,
   ArrowDownCircle,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ArrowUpCircle,
   Check,
   Cpu,
@@ -8,6 +12,8 @@ import {
   Filter,
   Lock,
   MousePointerClick,
+  Pause,
+  Play,
   Redo2,
   Square,
   Trash2,
@@ -63,12 +69,19 @@ interface HardwarePanelProps {
   onUpgradeSpout: (id: number) => void;
   onDowngradeSpout: (id: number) => void;
   onChangeSpoutMaterial: (id: number, matId: MaterialId) => void;
+  onToggleSpoutPaused: (id: number) => void;
+  onNudgeHardware: (kind: 'drain' | 'spout', id: number, dx: number, dy: number) => void;
   onRemoveSpout: (id: number) => void;
   onClearDevices: () => void;
   canUndoWalls: boolean;
   canRedoWalls: boolean;
   onUndoWalls: () => void;
   onRedoWalls: () => void;
+  economyRates: {
+    soldPerSec: number;
+    spentPerSec: number;
+    netPerSec: number;
+  };
 }
 
 export const HardwarePanel: React.FC<HardwarePanelProps> = ({
@@ -93,12 +106,15 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onUpgradeSpout,
   onDowngradeSpout,
   onChangeSpoutMaterial,
+  onToggleSpoutPaused,
+  onNudgeHardware,
   onRemoveSpout,
   onClearDevices,
   canUndoWalls,
   canRedoWalls,
   onUndoWalls,
   onRedoWalls,
+  economyRates,
 }) => {
   const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
@@ -127,10 +143,37 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         <Cpu size={15} />
         <div>
           <strong>Hardware</strong> stays intact when you click <strong>Sell</strong>.
-          Use <strong>Inspect</strong> to tap or drag any Drain/Spout to move &amp;
-          upgrade it.
+          Use <strong>Inspect</strong> to tap, drag, or nudge any Drain/Spout.
         </div>
       </div>
+
+      {(drains.length > 0 || spouts.length > 0) && (
+        <section className="panel-section stats-grid hw-rate-grid">
+          <div className="stat-box">
+            <span className="stat-label">Sold / s</span>
+            <span className="stat-value rate-pos">
+              +{formatMoney(economyRates.soldPerSec)}
+            </span>
+          </div>
+          <div className="stat-box">
+            <span className="stat-label">Spent / s</span>
+            <span className="stat-value rate-neg">
+              -{formatMoney(economyRates.spentPerSec)}
+            </span>
+          </div>
+          <div className="stat-box">
+            <span className="stat-label">Net / s</span>
+            <span
+              className={`stat-value ${
+                economyRates.netPerSec >= 0 ? 'rate-pos' : 'rate-neg'
+              }`}
+            >
+              {economyRates.netPerSec >= 0 ? '+' : ''}
+              {formatMoney(economyRates.netPerSec)}
+            </span>
+          </div>
+        </section>
+      )}
 
       {/* Tools Section: Inspect | Erase */}
       <section className="panel-section">
@@ -314,9 +357,47 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                       <span className="tier-pill">{tier.label} (r={tier.radius})</span>
                     </div>
                     <div className="upgrade-desc">
-                      Pos ({selectedDrain.x}, {selectedDrain.y}) · Drag with Inspect to
-                      move · Value {formatMoney(selectedDrain.investedCost)}
+                      Pos ({selectedDrain.x}, {selectedDrain.y}) · Value{' '}
+                      {formatMoney(selectedDrain.investedCost)}
                     </div>
+                  </div>
+                </div>
+
+                <div className="nudge-row">
+                  <span className="hw-config-label">Nudge (1px)</span>
+                  <div className="nudge-controls">
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain left"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, -1, 0)}
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain up"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 0, -1)}
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain down"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 0, 1)}
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain right"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 1, 0)}
+                    >
+                      <ArrowRight size={13} />
+                    </button>
                   </div>
                 </div>
 
@@ -404,9 +485,62 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                       <span className="tier-pill">{tier.label}</span>
                     </div>
                     <div className="upgrade-desc">
-                      Pos ({selectedSpout.x}, {selectedSpout.y}) · Drag with Inspect to
-                      move · Value {formatMoney(selectedSpout.investedCost)}
+                      Pos ({selectedSpout.x}, {selectedSpout.y}) · Value{' '}
+                      {formatMoney(selectedSpout.investedCost)}
                     </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`spout-pause-btn ${selectedSpout.paused ? 'paused' : ''}`}
+                    onClick={() => onToggleSpoutPaused(selectedSpout.id)}
+                  >
+                    {selectedSpout.paused ? (
+                      <>
+                        <Play size={12} /> Resume
+                      </>
+                    ) : (
+                      <>
+                        <Pause size={12} /> Pause
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="nudge-row">
+                  <span className="hw-config-label">Nudge (1px)</span>
+                  <div className="nudge-controls">
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout left"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, -1, 0)}
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout up"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 0, -1)}
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout down"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 0, 1)}
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout right"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 1, 0)}
+                    >
+                      <ArrowRight size={13} />
+                    </button>
                   </div>
                 </div>
 
@@ -546,6 +680,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     />
                     <strong>Spout #{s.id}</strong>
                     <span className="tier-pill">{tier.label}</span>
+                    {s.paused && <span className="mini-paused">Paused</span>}
                   </span>
                   <span className="hw-device-right">
                     {mat.name} · ({s.x},{s.y})

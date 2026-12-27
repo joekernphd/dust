@@ -64,7 +64,12 @@ import {
   saveGame,
 } from './state/persistence';
 import { formatMoney } from './utils/format';
-import { BrushTool, SandboxCanvas, SelectedHardware } from './components/SandboxCanvas';
+import {
+  BrushTool,
+  HoverInspectInfo,
+  SandboxCanvas,
+  SelectedHardware,
+} from './components/SandboxCanvas';
 import { MaterialPalette } from './components/MaterialPalette';
 import { ShopPanel } from './components/ShopPanel';
 import { HardwarePanel } from './components/HardwarePanel';
@@ -217,6 +222,14 @@ export const App: React.FC = () => {
   const [brushRadius, setBrushRadius] = useState<number>(
     () => BRUSH_TIERS[initialRef.current!.brushLevel]?.radius ?? 0
   );
+  const [lineMode, setLineMode] = useState<boolean>(false);
+  const [hoverInspect, setHoverInspect] = useState<HoverInspectInfo | null>(null);
+  const rateSamplesRef = useRef<Array<{ t: number; sold: number; spent: number }>>([]);
+  const [economyRates, setEconomyRates] = useState({
+    soldPerSec: 0,
+    spentPerSec: 0,
+    netPerSec: 0,
+  });
   const [paused, setPaused] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SideTab>('shop');
   const [summary, setSummary] = useState<WorkspaceSummary>(() =>
@@ -357,6 +370,37 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const recomputeRates = useCallback((now: number) => {
+    const windowMs = 4000;
+    const cutoff = now - windowMs;
+    const arr = rateSamplesRef.current;
+    while (arr.length > 0 && arr[0].t < cutoff) {
+      arr.shift();
+    }
+    if (arr.length === 0) {
+      setEconomyRates((prev) =>
+        prev.soldPerSec === 0 && prev.spentPerSec === 0
+          ? prev
+          : { soldPerSec: 0, spentPerSec: 0, netPerSec: 0 }
+      );
+      return;
+    }
+    let totalSold = 0;
+    let totalSpent = 0;
+    for (const s of arr) {
+      totalSold += s.sold;
+      totalSpent += s.spent;
+    }
+    const spanSec = Math.max(1, (now - arr[0].t) / 1000);
+    const soldPerSec = totalSold / spanSec;
+    const spentPerSec = totalSpent / spanSec;
+    setEconomyRates({
+      soldPerSec,
+      spentPerSec,
+      netPerSec: soldPerSec - spentPerSec,
+    });
+  }, []);
+
   const handleAutoEconomy = useCallback(
     (soldValue: number, soldParticles: number, spentValue: number) => {
       setMoney(moneyRef.current);
@@ -366,10 +410,13 @@ export const App: React.FC = () => {
       if (soldParticles > 0) {
         setTotalSoldParticles((prev) => prev + soldParticles);
       }
-      // Keep spentValue referenced for clarity; moneyRef is already updated per-tick
-      void spentValue;
+      if (soldValue > 0 || spentValue > 0) {
+        const now = performance.now();
+        rateSamplesRef.current.push({ t: now, sold: soldValue, spent: spentValue });
+        recomputeRates(now);
+      }
     },
-    []
+    [recomputeRates]
   );
 
   const handleTogglePlacementDrainFilter = useCallback(
@@ -543,6 +590,26 @@ export const App: React.FC = () => {
     [unlockedMaterials, syncHardwareSnapshots, persistNow]
   );
 
+  const handleToggleSpoutPaused = useCallback(
+    (id: number) => {
+      const nextPaused = simRef.current.toggleSpoutPaused(id);
+      if (nextPaused === null) return;
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleNudgeHardware = useCallback(
+    (kind: 'drain' | 'spout', id: number, dx: number, dy: number) => {
+      const moved = simRef.current.nudgeHardware(kind, id, dx, dy);
+      if (!moved) return;
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
   const handleRemoveSpout = useCallback(
     (id: number) => {
       const refunded = simRef.current.removeSpout(id);
@@ -592,6 +659,9 @@ export const App: React.FC = () => {
   const handleSimTick = useCallback(
     (formedMaterials: MaterialId[], triggeredRecipes: string[]) => {
       setSummary(simRef.current.getSummary());
+      if (rateSamplesRef.current.length > 0) {
+        recomputeRates(performance.now());
+      }
 
       if (formedMaterials.length > 0) {
         setDiscoveredMaterials((prev) => {
@@ -637,7 +707,7 @@ export const App: React.FC = () => {
         });
       }
     },
-    [showToast]
+    [showToast, recomputeRates]
   );
 
   const handleSellWorkspace = useCallback(() => {
@@ -1045,6 +1115,20 @@ export const App: React.FC = () => {
         handleRedoWalls();
         return;
       }
+      if (
+        selectedHardware &&
+        selectedTool === 'hw-select' &&
+        (e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+        const dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+        handleNudgeHardware(selectedHardware.kind, selectedHardware.id, dx, dy);
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         setPaused((p) => !p);
@@ -1060,7 +1144,14 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [unlockedMaterials, handleUndoWalls, handleRedoWalls]);
+  }, [
+    unlockedMaterials,
+    selectedHardware,
+    selectedTool,
+    handleUndoWalls,
+    handleRedoWalls,
+    handleNudgeHardware,
+  ]);
 
   const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
 
@@ -1122,6 +1213,45 @@ export const App: React.FC = () => {
       filteredSellValue += summary.wallCount * WALL_COST;
     }
   }
+
+  const hoverReadout = (() => {
+    if (!hoverInspect) return null;
+    const { x, y, materialId, isWall, hardware } = hoverInspect;
+    if (hardware) {
+      if (hardware.kind === 'drain') {
+        const d = drains.find((item) => item.id === hardware.id);
+        if (d) {
+          const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
+          const f = [
+            d.filter.base && 'B',
+            d.filter.intermediate && 'I',
+            d.filter.keystone && 'K',
+          ]
+            .filter(Boolean)
+            .join('/');
+          return `Drain #${d.id} · ${f || 'Off'} · ${tier.label} @ (${d.x},${d.y})`;
+        }
+      } else {
+        const s = spouts.find((item) => item.id === hardware.id);
+        if (s) {
+          const tier =
+            SPOUT_THROUGHPUT_TIERS[s.throughputLevel] ?? SPOUT_THROUGHPUT_TIERS[0];
+          const mat = MATERIALS[s.materialId];
+          return `Spout #${s.id} · ${mat.name} · ${tier.label}${
+            s.paused ? ' [PAUSED]' : ''
+          } @ (${s.x},${s.y})`;
+        }
+      }
+    }
+    if (isWall) {
+      return `Wall (${formatMoney(WALL_COST)}) @ (${x},${y})`;
+    }
+    if (materialId !== MaterialId.EMPTY) {
+      const m = MATERIALS[materialId];
+      return `${m.name} (${formatMoney(m.sellValue)}) @ (${x},${y})`;
+    }
+    return null;
+  })();
 
   return (
     <div className={`app-shell ${wideMode ? 'wide-mode' : 'split-mode'}`}>
@@ -1273,6 +1403,7 @@ export const App: React.FC = () => {
             simRef={simRef}
             selectedTool={selectedTool}
             brushRadius={brushRadius}
+            lineMode={lineMode}
             eraserFilter={eraserFilter}
             hardwareEraseFilter={hardwareEraseFilter}
             paused={paused}
@@ -1296,6 +1427,7 @@ export const App: React.FC = () => {
               syncHardwareSnapshots();
               persistNow();
             }}
+            onHoverInspect={setHoverInspect}
             onSimTick={handleSimTick}
           />
 
@@ -1345,30 +1477,48 @@ export const App: React.FC = () => {
             )}
 
             <div className="stage-status-line">
-              <span>
-                Space: <strong>{fillPct}%</strong> ({summary.totalParticles.toLocaleString()}/
-                {summary.capacity.toLocaleString()})
+              <span className="status-left-group">
+                <span>
+                  Space: <strong>{fillPct}%</strong> ({summary.totalParticles.toLocaleString()}/
+                  {summary.capacity.toLocaleString()})
+                </span>
+                {(drains.length > 0 || spouts.length > 0) && (
+                  <span
+                    className={`net-rate-pill ${
+                      economyRates.netPerSec >= 0 ? 'pos' : 'neg'
+                    }`}
+                    title={`Sold +${formatMoney(economyRates.soldPerSec)}/s · Spent -${formatMoney(
+                      economyRates.spentPerSec
+                    )}/s`}
+                  >
+                    Net {economyRates.netPerSec >= 0 ? '+' : ''}
+                    {formatMoney(economyRates.netPerSec)}/s
+                  </span>
+                )}
               </span>
               <span className="tool-hint">
-                {selectedTool === 'eraser'
-                  ? activeEraserLabels.length > 0
-                    ? `Eraser (${activeEraserLabels.join(', ')}): 100% refund`
-                    : 'Eraser: select at least one filter'
-                  : selectedTool === 'hw-select'
-                    ? 'Inspect: tap or drag any Drain/Spout to move & upgrade'
-                    : selectedTool === 'hw-drain'
-                      ? `Filtered Drain (${formatMoney(DRAIN_BASE_COST)}): tap canvas to place`
-                      : selectedTool === 'hw-spout'
-                        ? `Material Spout (${formatMoney(SPOUT_BASE_COST)}): tap canvas to place`
-                        : selectedTool === 'hw-wall'
-                          ? `Permanent Wall (${formatMoney(WALL_COST)}/cell): drag to build`
-                          : `${MATERIALS[selectedTool].name}: ${
-                              MATERIALS[selectedTool].buyCost === 0
-                                ? 'Free (sells $1)'
-                                : `${formatMoney(MATERIALS[selectedTool].buyCost ?? 0)} buy / ${formatMoney(
-                                    MATERIALS[selectedTool].sellValue
-                                  )} sell`
-                            }`}
+                {hoverReadout ??
+                  (selectedTool === 'eraser'
+                    ? activeEraserLabels.length > 0
+                      ? `Eraser (${activeEraserLabels.join(', ')}): 100% refund`
+                      : 'Eraser: select at least one filter'
+                    : selectedTool === 'hw-select'
+                      ? 'Inspect: tap, drag, or use arrow keys to nudge Drain/Spout'
+                      : selectedTool === 'hw-drain'
+                        ? `Filtered Drain (${formatMoney(DRAIN_BASE_COST)}): tap canvas to place`
+                        : selectedTool === 'hw-spout'
+                          ? `Material Spout (${formatMoney(SPOUT_BASE_COST)}): tap canvas to place`
+                          : selectedTool === 'hw-wall'
+                            ? `Permanent Wall (${formatMoney(WALL_COST)}/cell): ${
+                                lineMode ? 'drag for straight line' : 'drag to build (Shift = line)'
+                              }`
+                            : `${MATERIALS[selectedTool].name}: ${
+                                MATERIALS[selectedTool].buyCost === 0
+                                  ? 'Free (sells $1)'
+                                  : `${formatMoney(MATERIALS[selectedTool].buyCost ?? 0)} buy / ${formatMoney(
+                                      MATERIALS[selectedTool].sellValue
+                                    )} sell`
+                              }`)}
               </span>
             </div>
 
@@ -1384,6 +1534,8 @@ export const App: React.FC = () => {
               brushLevel={brushLevel}
               brushRadius={brushRadius}
               onSelectBrushRadius={setBrushRadius}
+              lineMode={lineMode}
+              onToggleLineMode={() => setLineMode((m) => !m)}
               money={money}
               onOpenShop={() => setActiveTab('shop')}
               canUndoWalls={canUndoWalls}
@@ -1480,12 +1632,15 @@ export const App: React.FC = () => {
                 onUpgradeSpout={handleUpgradeSpout}
                 onDowngradeSpout={handleDowngradeSpout}
                 onChangeSpoutMaterial={handleChangeSpoutMaterial}
+                onToggleSpoutPaused={handleToggleSpoutPaused}
+                onNudgeHardware={handleNudgeHardware}
                 onRemoveSpout={handleRemoveSpout}
                 onClearDevices={handleClearDevices}
                 canUndoWalls={canUndoWalls}
                 canRedoWalls={canRedoWalls}
                 onUndoWalls={handleUndoWalls}
                 onRedoWalls={handleRedoWalls}
+                economyRates={economyRates}
               />
             )}
             {activeTab === 'recipes' && (

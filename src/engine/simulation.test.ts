@@ -724,4 +724,39 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(sim.spouts.length).toBe(0);
     expect(sim.getWallCount()).toBe(1);
   });
+
+  it('supports per-spout pause, 1px hardware nudging, and #1-based spout IDs on blueprint load', () => {
+    const sim = new DustSimulation(36, 36);
+    const drain = sim.placeDrain(10, 20, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST)!;
+    const spout = sim.placeSpout(18, 6, MaterialId.DUST, SPOUT_BASE_COST)!;
+
+    // 1px nudge
+    expect(sim.nudgeHardware('drain', drain.node.id, 1, -1)).toBe(true);
+    expect(sim.drains[0].x).toBe(11);
+    expect(sim.drains[0].y).toBe(19);
+    expect(sim.nudgeHardware('spout', spout.node.id, -1, 1)).toBe(true);
+    expect(sim.spouts[0].x).toBe(17);
+    expect(sim.spouts[0].y).toBe(7);
+
+    // Pause spout: must not emit over 16 ticks
+    expect(sim.toggleSpoutPaused(spout.node.id)).toBe(true);
+    for (let i = 0; i < 16; i++) {
+      sim.step(0);
+    }
+    expect(sim.getCount(MaterialId.DUST)).toBe(0);
+
+    // Resume spout: emits on 8th tick
+    expect(sim.toggleSpoutPaused(spout.node.id)).toBe(false);
+    for (let i = 0; i < 8; i++) {
+      sim.step(0);
+    }
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+
+    // Blueprint apply assigns spout ID starting at #1 (not offset by drain count)
+    const bp = captureBlueprint(sim, 0, 0, 'ID Check');
+    const target = new DustSimulation(36, 36);
+    applyBlueprint(target, bp);
+    expect(target.drains[0].id).toBe(1);
+    expect(target.spouts[0].id).toBe(1);
+  });
 });

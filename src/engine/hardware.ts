@@ -159,4 +159,5 @@ export interface SpoutNode {
   throughputLevel: number;
   cooldown: number;
   investedCost: number;
+  paused?: boolean;
 }

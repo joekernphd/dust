@@ -5,6 +5,7 @@ import {
   Lock,
   MousePointerClick,
   Redo2,
+  Slash,
   Square,
   Undo2,
   Workflow,
@@ -53,6 +54,8 @@ interface MaterialPaletteProps {
   brushLevel: number;
   brushRadius: number;
   onSelectBrushRadius: (r: number) => void;
+  lineMode: boolean;
+  onToggleLineMode: () => void;
   money: number;
   onOpenShop: () => void;
   canUndoWalls: boolean;
@@ -73,6 +76,8 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   brushLevel,
   brushRadius,
   onSelectBrushRadius,
+  lineMode,
+  onToggleLineMode,
   money,
   onOpenShop,
   canUndoWalls,
@@ -145,6 +150,16 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         </button>
 
         <div className="brush-group" role="group" aria-label="Brush size">
+          <button
+            type="button"
+            aria-pressed={lineMode}
+            className={`line-mode-btn ${lineMode ? 'active' : ''}`}
+            onClick={onToggleLineMode}
+            title="Straight-line drawing mode (or hold Shift + drag)"
+          >
+            <Slash size={12} />
+            <span>Line</span>
+          </button>
           <span className="brush-label">Brush</span>
           <div className="brush-pills">
             {BRUSH_TIERS.map((b) => {
