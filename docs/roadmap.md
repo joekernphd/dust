@@ -92,7 +92,11 @@ Players start in **Phase 0** (**Dust**, `36×36` workspace, `1px` brush) and pur
 
 ### 2.2 World 2 — Fantasy & Magic Mechanics
 Introduce **new cellular automata physics** rather than reskinning World 1's `A + B → C`:
-- **Drop-Charging / Kinetic Energy:** e.g., raw magical dust/orbs charge up while falling through open air, rewarding tall vertical chambers and drop-towers.
+- **Magic Walls (3-Color Toggled & Timed Gates):**
+  - Three independent color-coded wall channels (e.g., Red / Blue / Gold) that can be toggled `Open / Closed` manually or placed on repeating tick timers (supporting alternating airlocks, batch staging, and synchronized wave releases).
+  - Bridges World 1's manual Ice-valve playstyle into continuous hardware automation.
+  - Stored directly in the flat `walls: Uint8Array` (`0 = none, 1 = permanent, 2–4 = magic gate colors`) with zero extra per-cell allocations; particles already occupying a cell when a gate closes freeze losslessly in stasis until reopened (never deleted).
+- **Drop-Charging / Kinetic Energy:** e.g., raw magical dust/orbs charge up while falling through open air, rewarding tall vertical chambers, drop-towers, and timed Magic Wall wave releases.
 - **Directional Arcane Currents / Leylines:** Lateral or hovering forces that push materials horizontally across the chamber.
 - **Aura / Catalytic Runes:** Placeable or formed magical solids that transmute nearby particles within a small radius without being consumed.
 - Full 4-phase discovery tree with locked mystery recipes, intermediates, and escalating keystone multipliers.
@@ -101,11 +105,18 @@ Introduce **new cellular automata physics** rather than reskinning World 1's `A 
 
 ## Phase 3: World 3 (Botany & Living Ecosystems)
 
-**Goal:** Introduce cellular growth and harvesting mechanics that showcase living cellular automata.
+**Goal:** Introduce cellular growth, harvesting/stockpiling, and 2-layer multiplicative processing in a **dual-purpose single workspace** where Farm space and Processing space compete for the same grid.
 
 - **Sunlight Rays:** Free top-down light propagating downward through empty/transparent cells (blocked by opaque solids).
 - **Living Growth:** *Seeds* + *Soil* + *Water* + *Sunlight* grow branching **Stems** and **Leaves** upward through the workspace.
-- **Harvestable Keystone Fruits:** Mature plants blossom into high-value **Fruits** that ripen, detach, and fall under gravity—pairing naturally with **Water Spouts** for irrigation and **Keystone Drains** below for automated harvesting.
+- **Harvestable Keystone Fruits:** Mature plants blossom into movable, high-value **Fruits** (`Layer 1` Keystones, multiplier $M_1$) that ripen, detach, and fall under gravity—pairing naturally with **Water Spouts** for irrigation.
+- **Collect & Replace (Harvester → Stockpile → Dispenser):**
+  - Harvester Drains collect a small, curated set of ripe Fruits (3–4 crop types) into a **Stockpile** instead of selling immediately.
+  - Dispenser Spouts (and manual placement) re-emit stockpiled Fruits into a separate processing/brewery zone inside the **same workspace**, creating a spatial optimization puzzle balancing Farm area vs. Processing area.
+  - Stockpiled items can be sold anytime at exact `sellValue` (and erasing dispensed items conserves exact net worth) so the player can never soft-lock.
+- **2-Layer Multiplicative Processing (`M1 × M2`):**
+  - Combining two Layer-1 Keystone Fruits produces a Layer-2 infusion/elixir selling for `(costSumA + costSumB) × M1 × M2`, giving players a meaningful *sell-now vs. refine-for-compound-return* choice.
+  - Capped at **2 multiplicative layers** to preserve tight upgrade pacing while strictly obeying `sellValue === costSum * multiplier` and non-negative interactions (`GEMINI.md`).
 
 ---
 
@@ -115,5 +126,5 @@ Introduce **new cellular automata physics** rather than reskinning World 1's `A 
 - [x] **Phase 1A — Phase Progression** — Replace individual material unlocks with Phases 0–4 gating materials, Brush/Workspace upgrade levels, and Hardware tab
 - [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell, Undo/Redo), unified Material/Hardware Erase & Sell filters, independently upgradeable/downgradeable Drains (\$100M each, `r=2→32`, category & specific-material filters), independently upgradeable/downgradeable Spouts (\$1B each, `1/8t→8/t`, per-spout pause, Ice excluded), alignment snapping, 1px nudge, straight-line drawing & `$/s` telemetry
 - [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$250B
-- [ ] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$250B portal)
-- [ ] **Phase 3** — World 3 (Botany & Living Growth)
+- [ ] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$250B portal, 3-color timed Magic Walls)
+- [ ] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)
