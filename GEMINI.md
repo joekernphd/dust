@@ -26,6 +26,12 @@ Never violate these rules when adding or tuning materials, reactions, or tools:
 - Keep `touch-action: none` and Pointer Events on the simulation canvas so touch painting never triggers page scroll or zoom.
 - Never call `scrollIntoView()` from side-panel components (it scrolls mobile users away from the play area); only scroll `.panel-scroll` internally on desktop side-by-side layouts (`min-width: 901px`).
 
+## Design Reference (World 1 Learnings)
+When designing new worlds, materials, reactions, progression tiers, hardware, or puzzle mechanics, read these references first so new content builds on what made World 1 fun:
+- `docs/design/world1-spec.json` — Machine-readable specification of World 1 phases, physics primitives, reaction graph, canonical player puzzle solves, fun principles, and solved UX friction.
+- `docs/design/world-design-playbook.md` — Concise design heuristics and pre-implementation checklist distilled from World 1 playtesting (`docs/world1.md` and `docs/world-1-solves/`).
+- `docs/roadmap.md` — Multi-world architecture plan (World 2 Fantasy/Magic, World 3 Botany).
+
 ## Verification
 - After changing engine logic, materials, upgrades, or UI, run tests and a production build before finishing (and `npx.cmd cap sync android` when updating the native Android assets):
   - `npm.cmd test`

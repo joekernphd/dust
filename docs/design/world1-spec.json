@@ -1,0 +1,454 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "specVersion": "1.0.0",
+  "worldId": "world-1",
+  "title": "World 1 — Real-World Physics & Thermal Chemistry",
+  "purpose": "Machine-readable specification of World 1 mechanics, progression pacing, canonical player puzzle solves, and design heuristics so AI agents can preserve and evolve what makes dust fun when designing World 2+.",
+  "sourceDocuments": [
+    "docs/world1.md",
+    "docs/design/world-design-playbook.md",
+    "docs/roadmap.md",
+    "src/engine/materials.ts",
+    "src/engine/reactions.ts",
+    "src/engine/upgrades.ts",
+    "src/engine/hardware.ts"
+  ],
+  "coreEconomyInvariants": {
+    "freeStarterMaterial": "DUST",
+    "baseRule": "sellValue === buyCost && costSum === buyCost (except free starter Dust: buyCost=0, costSum=1, sellValue=1)",
+    "intermediateRule": "multiplier === 1 && sellValue === a.costSum + b.costSum (space compression + reaction staging)",
+    "keystoneRule": "multiplier > 1 && sellValue === costSum * multiplier (escalating exponential payoff)",
+    "nonNegativeRule": "product.sellValue >= a.sellValue + b.sellValue",
+    "riskFreeExperimentation": "Erasing materials, removing/downgrading hardware, undoing walls, and loading blueprints refund 100% of exact value."
+  },
+  "physicsPrimitives": [
+    {
+      "behavior": "powder",
+      "motion": "Falls downward and slides diagonally into empty or lower-density cells; piles into dunes.",
+      "densityRange": [60, 92],
+      "puzzleRole": "Gravity-fed piles, funnels, and sinking reagents that punch through lighter liquids."
+    },
+    {
+      "behavior": "liquid",
+      "motion": "Falls downward, flows horizontally up to dispersion cells/tick, pools flat, displaces gas and lighter liquids.",
+      "densityRange": [30, 56],
+      "puzzleRole": "Pools, horizontal transport along sloped walls, and layered basins."
+    },
+    {
+      "behavior": "gas",
+      "motion": "Buoyant upward drift (85% rise chance) and horizontal ceiling dispersion.",
+      "densityRange": [5, 8],
+      "puzzleRole": "Creates vertical counter-flow tension against falling powders/liquids; requires inverted canopies or sloped ceilings to trap and guide."
+    },
+    {
+      "behavior": "solid",
+      "motion": "Immovable (density=100, dispersion=0).",
+      "puzzleRole": "Two distinct uses: (1) Keystone products form self-choking crusts that demand active harvesting (Erase: Keystone or Drain); (2) Ice acts as a destructible/meltable temporary structural divider."
+    },
+    {
+      "behavior": "wall_hardware",
+      "motion": "Permanent non-melting structural cell ($100k/cell), preserved across Sell.",
+      "puzzleRole": "Enables continuous-flow chutes, hoppers, gas-trapping ceilings, and nozzles in automated factories."
+    }
+  ],
+  "phases": [
+    {
+      "phase": 0,
+      "name": "Phase 0 — Dust",
+      "unlockCost": 0,
+      "unlocksMaterials": ["DUST"],
+      "unlocksUpgrades": { "workspaceLevels": [0], "brushLevels": [0] },
+      "unlocksSystems": ["paint", "sell", "erase"],
+      "playerLearningGoal": "Core loop literacy: pouring free Dust, filling space, selling for cash, viewing Shop."
+    },
+    {
+      "phase": 1,
+      "name": "Phase 1 — Fluidity",
+      "unlockCost": 3500,
+      "unlocksMaterials": ["WATER"],
+      "unlocksUpgrades": { "workspaceLevels": [1], "brushLevels": [1] },
+      "unlocksSystems": ["keystone_reactions", "recipe_discovery"],
+      "playerLearningGoal": "First profitable reaction (Clay 1.5x); motivates upgrading Brush (S) and Workspace (56x56) before the jump to Phase 2."
+    },
+    {
+      "phase": 2,
+      "name": "Phase 2 — Thermal",
+      "unlockCost": 180000,
+      "unlocksMaterials": ["MAGMA", "ICE"],
+      "unlocksUpgrades": { "workspaceLevels": [2], "brushLevels": [2] },
+      "unlocksSystems": ["intermediate_chains", "solid_crust_clearing", "ice_dividers", "buoyant_gas"],
+      "playerLearningGoal": "Multi-step chemistry (Slag -> Obsidian 4x), reaction order hygiene (avoiding unwanted Steam), and filtered erasing (Erase: Keystone) to clear solid crusts."
+    },
+    {
+      "phase": 3,
+      "name": "Phase 3 — Alchemy & Drains",
+      "unlockCost": 5500000,
+      "unlocksMaterials": ["SALT"],
+      "unlocksUpgrades": { "workspaceLevels": [3], "brushLevels": [3] },
+      "unlocksSystems": ["hardware_tab", "drains", "hardware_filters", "dual_branch_counterflow", "timed_ice_melting"],
+      "playerLearningGoal": "Familiar bridge (Quartz 8x), then spatial counter-flow engineering (Geode 15x via Ice hourglass + timed Salt-melt fuse + Pause staging); first automation via Filtered Drains."
+    },
+    {
+      "phase": 4,
+      "name": "Phase 4 — Grand Automation",
+      "unlockCost": 200000000,
+      "unlocksMaterials": ["CARBON"],
+      "unlocksUpgrades": { "workspaceLevels": [4, 5], "brushLevels": [4] },
+      "unlocksSystems": ["walls", "spouts", "continuous_factories", "reactor_blueprints"],
+      "playerLearningGoal": "3-chamber manual cascade with stoichiometric hygiene (Diamond 35x), then paradigm shift to continuous-flow automated factories (Walls + Spouts + Drains) scaling toward $250B World 2 portal."
+    }
+  ],
+  "reactionGraph": [
+    {
+      "id": "clay",
+      "inputs": ["DUST", "WATER"],
+      "inputBehaviors": ["powder", "liquid"],
+      "product": "CLAY",
+      "productBehavior": "powder",
+      "role": "keystone",
+      "multiplier": 1.5,
+      "sellValue": 46.5,
+      "tier": 1,
+      "mechanicalTwist": "Easy introductory reaction; also acts as an unwanted contaminant crust in Phase 2 Obsidian setups when excess Dust meets Water."
+    },
+    {
+      "id": "slag",
+      "inputs": ["DUST", "MAGMA"],
+      "inputBehaviors": ["powder", "liquid"],
+      "product": "SLAG",
+      "productBehavior": "powder",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 701,
+      "tier": 2,
+      "mechanicalTwist": "Turns liquid Magma into dense sinking powder (density 86), stabilizing it for quenching or dropping through rising gas."
+    },
+    {
+      "id": "steam",
+      "inputs": ["WATER", "MAGMA"],
+      "inputBehaviors": ["liquid", "liquid"],
+      "product": "STEAM",
+      "productBehavior": "gas",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 730,
+      "tier": 2,
+      "mechanicalTwist": "Phase change to rising gas (density 5); acts as an accidental side-reaction in Phase 2 if Water hits Magma directly, then becomes essential fuel in Phase 3–4."
+    },
+    {
+      "id": "obsidian",
+      "inputs": ["SLAG", "WATER"],
+      "inputBehaviors": ["powder", "liquid"],
+      "product": "OBSIDIAN",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 4.0,
+      "sellValue": 2924,
+      "tier": 2,
+      "mechanicalTwist": "First self-choking SOLID keystone; freezes at the Slag/Water interface and stops further reaction until cleared via Erase: Keystone."
+    },
+    {
+      "id": "melt-ice-magma",
+      "inputs": ["ICE", "MAGMA"],
+      "inputBehaviors": ["solid", "liquid"],
+      "product": "WATER",
+      "productBehavior": "liquid",
+      "transformOnly": { "from": "ICE", "to": "WATER" },
+      "chance": 0.12,
+      "role": "cascade",
+      "multiplier": 1,
+      "sellValue": 30,
+      "tier": 2,
+      "mechanicalTwist": "Fast thermal melt; prevents players from holding Magma directly on Ice walls while enabling fast melt-to-Steam cascades."
+    },
+    {
+      "id": "melt-ice",
+      "inputs": ["ICE", "SALT"],
+      "inputBehaviors": ["solid", "powder"],
+      "product": "WATER",
+      "productBehavior": "liquid",
+      "transformOnly": { "from": "ICE", "to": "WATER" },
+      "chance": 0.015,
+      "role": "cascade",
+      "multiplier": 1,
+      "sellValue": 30,
+      "tier": 3,
+      "mechanicalTwist": "Slow timed fuse (1.5%/tick); acts both as a useful delayed release mechanism (Geode) and a stoichiometric hazard if excess Salt sinks through Brine (Diamond)."
+    },
+    {
+      "id": "brine",
+      "inputs": ["SALT", "WATER"],
+      "inputBehaviors": ["powder", "liquid"],
+      "product": "BRINE",
+      "productBehavior": "liquid",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 12030,
+      "tier": 3,
+      "mechanicalTwist": "Enriches Water into denser liquid (density 42); heavy Salt sinks through Water cleanly."
+    },
+    {
+      "id": "quartz",
+      "inputs": ["BRINE", "MAGMA"],
+      "inputBehaviors": ["liquid", "liquid"],
+      "product": "QUARTZ",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 8.0,
+      "sellValue": 101840,
+      "tier": 3,
+      "mechanicalTwist": "Liquid-liquid solidifying keystone; serves as an accessible Phase 3 income bridge reusing the Phase 2 crust-harvesting skill."
+    },
+    {
+      "id": "mist",
+      "inputs": ["STEAM", "SALT"],
+      "inputBehaviors": ["gas", "powder"],
+      "product": "MIST",
+      "productBehavior": "gas",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 12730,
+      "tier": 3,
+      "mechanicalTwist": "Counter-flow intermediate: heavy sinking Salt must intercept buoyant rising Steam."
+    },
+    {
+      "id": "geode",
+      "inputs": ["MIST", "SLAG"],
+      "inputBehaviors": ["gas", "powder"],
+      "product": "GEODE",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 15.0,
+      "sellValue": 201465,
+      "tier": 3,
+      "mechanicalTwist": "First dual-branch keystone combining two separate intermediates (rising Ion Mist + falling Slag) into a self-choking solid."
+    },
+    {
+      "id": "graphite",
+      "inputs": ["CARBON", "MAGMA"],
+      "inputBehaviors": ["powder", "liquid"],
+      "product": "GRAPHITE",
+      "productBehavior": "powder",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 250700,
+      "tier": 4,
+      "mechanicalTwist": "Densest powder in World 1 (density 92); drops rapidly into pools below when released."
+    },
+    {
+      "id": "catalyst",
+      "inputs": ["GRAPHITE", "BRINE"],
+      "inputBehaviors": ["powder", "liquid"],
+      "product": "CATALYST",
+      "productBehavior": "liquid",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 262730,
+      "tier": 4,
+      "mechanicalTwist": "3-deep intermediate liquid (Carbon + Magma + Salt + Water) dense enough (56) to stream downward through valves into gas canopies."
+    },
+    {
+      "id": "diamond",
+      "inputs": ["CATALYST", "MIST"],
+      "inputBehaviors": ["liquid", "gas"],
+      "product": "DIAMOND",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 35.0,
+      "sellValue": 9641100,
+      "tier": 4,
+      "mechanicalTwist": "Grand 5-base-material synthesis uniting the 3-stage liquid Catalyst branch and the 2-stage rising Ion Mist branch into a massive-value solid."
+    }
+  ],
+  "canonicalPuzzleSolves": [
+    {
+      "id": "obsidian_crust_harvest",
+      "phase": 2,
+      "targetProduct": "OBSIDIAN",
+      "mode": "manual_batch",
+      "screenshot": "docs/world-1-solves/obsidian_generation.png",
+      "challenge": "Converting bulk Magma into Obsidian without accidentally boiling Water into Steam or letting solid Obsidian/Clay stall the reaction.",
+      "physicsConflict": [
+        "Water + Magma reacts into Steam (wrong branch), so Magma must be fully converted to Slag first.",
+        "Leftover Dust on top of Slag reacts with Water into Clay, forming a layer between Water and Slag.",
+        "Obsidian is solid and forms an impermeable barrier at the Slag/Water contact boundary."
+      ],
+      "geometryPattern": "Horizontal stratified layers: Water (top) -> Clay/Obsidian crust (middle) -> Slag (bottom).",
+      "steps": [
+        "Fill ~80% of budget/basin with Magma.",
+        "Pour Dust over Magma until all Magma converts to Slag (leaving a thin Dust cap).",
+        "Pour Water on top (Dust turns to Clay separating Water from Slag).",
+        "Sweep the interface using Erase filtered to Keystone-only to sell Clay and newly formed Obsidian while leaving Water and Slag continuously reacting."
+      ],
+      "toolsUtilized": ["brush_upgrades", "eraser_filter_keystone"],
+      "whyItWasFun": [
+        "Teaches order-of-operations thinking through visible physical consequences rather than tutorials.",
+        "Gives Erase Filter an immediate 'aha!' purpose — turning a utility tool into an active harvesting mechanic.",
+        "Massive jump from 1.5x Clay to 4x Obsidian rewards mastering the technique."
+      ]
+    },
+    {
+      "id": "geode_ice_hourglass",
+      "phase": 3,
+      "targetProduct": "GEODE",
+      "mode": "manual_batch",
+      "screenshot": "docs/world-1-solves/geode_generation_1.png",
+      "additionalScreenshots": [
+        "docs/world-1-solves/geode_generation_2.png",
+        "docs/world-1-solves/geode_generation_3.png",
+        "docs/world-1-solves/geode_generation_4.png"
+      ],
+      "challenge": "Bringing two opposite-direction intermediates together at high yield: heavy falling Slag and buoyant rising Ion Mist.",
+      "physicsConflict": [
+        "Steam and Ion Mist rise immediately to the ceiling while Slag sinks to the floor.",
+        "Both intermediates must be manufactured cleanly without cross-contaminating reactants (e.g., Water quenching Slag into Obsidian early).",
+        "Geode is solid and clogs the reaction throat if not actively harvested."
+      ],
+      "geometryPattern": "Ice Hourglass ('X') with a lower Ice floor: Top V-hopper holds Slag; Bottom inverted-V canopy traps rising Steam/Ion Mist; Sub-floor chamber generates Steam.",
+      "steps": [
+        "Draw an Ice 'X' across the center of the workspace (top V funnels downward; bottom ^ funnels rising gas upward).",
+        "Stage Dust + Magma in the top V to form a full hopper of Slag.",
+        "Draw a horizontal Ice floor near the bottom of the X, isolating a Steam boiler chamber underneath.",
+        "Combine Magma + Water in the bottom chamber to fill it with rising Steam.",
+        "Place Salt onto the Ice floor (optionally using Pause to stage Salt inside the rising Steam): Salt slowly melts the Ice floor and falls through the Steam, converting it into a dense Ion Mist canopy trapped under the X.",
+        "Use Erase (Basic-only) to puncture the very center of the Ice X, letting Slag pour directly into the Ion Mist.",
+        "Use Erase (Keystone-only) at the throat to continuously harvest solid Geodes as they crystallize."
+      ],
+      "toolsUtilized": ["ice_dividers", "pause_staging", "eraser_filter_basic", "eraser_filter_keystone"],
+      "whyItWasFun": [
+        "Genuine spatial-engineering 'eureka' moment: inventing the X/hourglass geometry to solve gravity vs. buoyancy.",
+        "Ice's dual role (solid divider + slow Salt-meltable fuse) feels clever and tactile.",
+        "Pause mode + Basic/Keystone eraser filters turn the sandbox into a controllable multi-stage chemical apparatus."
+      ]
+    },
+    {
+      "id": "diamond_three_chamber_cascade",
+      "phase": 4,
+      "targetProduct": "DIAMOND",
+      "mode": "manual_batch",
+      "screenshot": "docs/world-1-solves/diamond_generation_1.png",
+      "additionalScreenshots": [
+        "docs/world-1-solves/diamond_generation_2.png"
+      ],
+      "challenge": "Synthesizing all 5 base materials across 3 stacked stages (Graphite -> Catalyst + Ion Mist -> Diamond) without premature melt failures.",
+      "physicsConflict": [
+        "Catalyst requires Brine (Water + Salt) + Graphite (Carbon + Magma), and Magma melts Ice quickly while excess Salt sinks through Brine and melts the Ice funnel below prematurely.",
+        "Ion Mist must remain trapped beneath the Catalyst funnel until Catalyst is fully formed.",
+        "Solid Diamond forms instantly in the hourglass throat and chokes flow unless cleared."
+      ],
+      "geometryPattern": "3-tier vertical Ice cascade: Top shallow Ice bowl (Graphite) -> Middle Ice V-funnel (Brine -> Catalyst) -> Bottom inverted-V Ice canopy (Ion Mist).",
+      "steps": [
+        "Prepare Ion Mist in the bottom inverted-V canopy (same method as Geode).",
+        "Fill the middle Ice V-funnel with Water and carefully metered Salt to make Brine — avoiding excess Salt so it does not sink and melt the Ice throat early.",
+        "Build a third Ice bowl above the Brine and combine Carbon + Magma inside it to form Graphite.",
+        "Use Erase (Basic-only) to remove the top Ice bowl floor, dropping heavy Graphite into the Brine to create golden liquid Catalyst.",
+        "Use Erase (Basic-only) to open the center throat of the X, streaming liquid Catalyst into the rising Ion Mist canopy.",
+        "Use Erase (Keystone-only) on the throat to continuously harvest 35x Diamonds as they form."
+      ],
+      "toolsUtilized": ["ice_dividers", "pause_staging", "eraser_filter_basic", "eraser_filter_keystone", "workspace_168_224"],
+      "whyItWasFun": [
+        "Builds directly on the Geode hourglass mental model while adding a meaningful new constraint (stoichiometric Salt precision so you don't melt your own Ice funnel).",
+        "Watching the 2-stage domino cascade (Graphite -> Catalyst -> Diamond stream) is visually rewarding and justifies the large workspace upgrades."
+      ]
+    },
+    {
+      "id": "diamond_continuous_factory",
+      "phase": 4,
+      "targetProduct": "DIAMOND",
+      "mode": "automated_hardware_continuous",
+      "screenshot": "docs/world-1-solves/diamond_factory.png",
+      "challenge": "Replacing one-shot manual batch setups with a self-sustaining, jam-free automated Diamond reactor using Walls, Spouts, and Drains.",
+      "physicsConflict": [
+        "Continuous spouts quickly cause bottlenecks if any single branch outpaces another (e.g., excess Salt piling up, excess Steam/Water flooding a chamber, or solid Diamonds sealing the reaction throat).",
+        "Opposite-direction streams (rising Ion Mist vs. falling Catalyst) must be routed continuously without back-pressure.",
+        "Spout throughput rates (1/2t, 1/t, 2/t) and Drain footprints must match stoichiometric demand."
+      ],
+      "geometryPattern": "Counter-current diagonal Wall conduit reactor: Bottom Water+Magma boiler feeds Steam up an angled ceiling chute to a right-side Salt spout (with an overflow Drain below the Salt spout). Resulting Ion Mist glides up-left along the underside of a long diagonal Wall ramp. Top-left Salt+Water (Brine) and Magma+Carbon (Graphite) feed Catalyst down-right along a parallel upper chute into the Ion Mist valve, surrounded by harvesting and overflow Drains.",
+      "steps": [
+        "Place Water + Magma spouts at the bottom basin under an angled Wall ceiling that channels rising Steam up-right.",
+        "Place a Salt spout at the Steam focal point so falling Salt converts Steam to Ion Mist, with a Drain below to clear excess Salt before it piles up.",
+        "Guide Ion Mist upward along the underside of an angled Wall ramp toward the upper-left mixing zone.",
+        "Place paired Salt+Water spouts (Brine) and Magma+Carbon spouts (Graphite) in the upper-left so Brine flows over Graphite into liquid Catalyst.",
+        "Route Catalyst down the angled Wall into the rising Ion Mist valve to produce Diamonds continuously.",
+        "Position Keystone/Specific Drains at the Diamond valve to prevent solid clogging, plus overflow Drains at low/high collection points to vent excess materials and maintain steady-state flow."
+      ],
+      "toolsUtilized": [
+        "walls",
+        "spouts_tiered_throughput",
+        "drains_tiered_radius",
+        "drain_category_and_specific_filters",
+        "line_drawing_mode",
+        "alignment_snapping",
+        "nudge_1px",
+        "spout_pause",
+        "rate_telemetry",
+        "reactor_blueprints"
+      ],
+      "whyItWasFun": [
+        "Transforms the game from manual batch chemistry into Factorio/Zachtronics-style spatial fluidics without changing the underlying physics rules.",
+        "Drains gain dual emergent utility: harvesting keystones AND acting as pressure-relief/waste valves to keep reactors jam-free.",
+        "Throughput balancing (matching spout ratios and drain placement) creates deep optimization replayability toward the $250B World 2 portal."
+      ]
+    }
+  ],
+  "whatMadeWorld1Fun": [
+    {
+      "principle": "Physics-Driven Puzzles Over Arbitrary Recipes",
+      "summary": "Every tier introduces a physical obstacle (crust clogging, gas buoyancy, timed melting, stoichiometry) rather than just 'mix A + B for bigger number'.",
+      "implicationForFutureWorlds": "New worlds should introduce genuinely new physical behaviors (e.g., kinetic drop-charging, lateral currents, catalytic auras, sunlight rays, living cellular growth) instead of reskinning powder+liquid=solid."
+    },
+    {
+      "principle": "Self-Choking Solids Force Active Engineering",
+      "summary": "Because Obsidian, Quartz, Geode, and Diamond are immovable solids, they physically stop the reaction that created them unless the player designs a harvesting/clearing strategy.",
+      "implicationForFutureWorlds": "High-value products should create spatial/mechanical side effects (clogging, shading sunlight, shifting currents, emitting fields) that require clever layout design."
+    },
+    {
+      "principle": "Escalating Multi-Purpose Tools",
+      "summary": "Each tool introduced for QoL (Erase Filters, Pause, Ice dividers, Drains) doubles as a core puzzle-solving verb.",
+      "implicationForFutureWorlds": "Give players simple, composable physical primitives and filters rather than single-purpose puzzle buttons."
+    },
+    {
+      "principle": "Dual-Edged Material Properties",
+      "summary": "Steam is a nuisance in Phase 2 but essential fuel in Phase 3; Salt-melts-Ice is a helpful timed fuse in Geode but a stoichiometric hazard in Diamond; Clay is the hero of Phase 1 and a crust obstacle in Phase 2.",
+      "implicationForFutureWorlds": "Design materials whose side-effects are helpful in one stage and hazardous in another—this creates organic depth with a small material count."
+    },
+    {
+      "principle": "Scaffolded Difficulty Curve (Familiar Bridge -> Novel Leap)",
+      "summary": "Phase 3 introduces Quartz (familiar crust solve) before Geode (novel gas counter-flow solve); Phase 4 reuses Geode's X-funnel for Diamond while adding a 3rd chamber and Salt hygiene.",
+      "implicationForFutureWorlds": "Pair each major conceptual leap with an approachable bridge keystone so players never hit an opaque wall."
+    },
+    {
+      "principle": "Batch-to-Continuous Endgame Paradigm Shift",
+      "summary": "Manual Ice staging dominates Phases 2–4, then Walls/Drains/Spouts transform those exact same reactions into continuous-flow factory engineering.",
+      "implicationForFutureWorlds": "Ensure every world's endgame reactions work both as clever manual batch puzzles AND as rewarding continuous-flow automated factories."
+    },
+    {
+      "principle": "Exponential Keystone Payoffs Prevent Stagnation",
+      "summary": "Multipliers (1.5x -> 4x -> 8x -> 15x -> 35x) make mastering harder reactions dramatically better than grinding earlier keystones.",
+      "implicationForFutureWorlds": "Always scale keystone multipliers steeply enough that solving the next spatial puzzle beats mass-farming the previous tier."
+    },
+    {
+      "principle": "Risk-Free Experimentation",
+      "summary": "100% refunds on base materials, erasing, hardware removal/downgrade, wall undo/redo, and blueprints encourage bold architectural iteration.",
+      "implicationForFutureWorlds": "Never punish failed factory prototypes with sunk-cost penalties; keep economic experimentation lossless."
+    }
+  ],
+  "uxFrictionDiscoveredAndSolved": [
+    {
+      "friction": "Drawing straight angled ramps and dividers freehand caused uneven pixel ledges that caught powders.",
+      "solution": "Straight-Line drawing mode (Shift+Drag / Line button) with live preview."
+    },
+    {
+      "friction": "Aligning spouts/drains to exact 1px valves was tedious with drag alone.",
+      "solution": "Gentle alignment snapping + 1px Nudge controls (buttons & Arrow keys) + Zoom/Pan."
+    },
+    {
+      "friction": "Hard to tell whether a factory was net-profitable or bleeding cash on excess spout materials.",
+      "solution": "Rolling 4s Sold/s, Spent/s, and Net/s telemetry + per-spout Pause for dry-run tuning."
+    },
+    {
+      "friction": "Category-only Drain filters could not vent excess Steam without also eating Ion Mist (both Intermediate).",
+      "solution": "Optional Specific-Material filter mode on Drains alongside default Category mode, with color-coded D#/S# canvas markers and hover readout."
+    }
+  ]
+}
