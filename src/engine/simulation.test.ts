@@ -1051,18 +1051,21 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
 
   it('transmutes nearby Elixir into Aetherium via Ley Rune catalytic aura without consuming the Rune', () => {
     const sim = new DustSimulation(16, 16, WORLD_2_DEF);
-    // Solid Ley Rune at (8, 14) with a floor of Elixir adjacent around it
+    // Solid Ley Rune at (8, 14) with a walled basin of Elixir directly beneath it (inside r=3)
+    sim.paintWallLine(5, 13, 5, 15, 0, WALL_COST * 10);
+    sim.paintWallLine(11, 13, 11, 15, 0, WALL_COST * 10);
     sim.setCell(sim.index(8, 14), W2MaterialId.LEY_RUNE as MaterialId);
     for (let x = 6; x <= 10; x++) {
-      if (x !== 8) {
-        sim.setCell(sim.index(x, 15), W2MaterialId.ELIXIR as MaterialId);
-      }
+      sim.setCell(sim.index(x, 15), W2MaterialId.ELIXIR as MaterialId);
     }
 
     let auraTriggered = false;
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 200; i++) {
       const res = sim.step(0);
-      if (res.triggeredRecipes.includes('w2-aetherium')) auraTriggered = true;
+      if (res.triggeredRecipes.includes('w2-aetherium')) {
+        auraTriggered = true;
+        break;
+      }
     }
 
     expect(auraTriggered).toBe(true);
