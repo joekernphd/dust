@@ -1,35 +1,51 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Expand, Layers, Lock, Paintbrush } from 'lucide-react';
-import { MATERIALS } from '../engine/materials';
-import { BRUSH_TIERS, PHASE_TIERS, WORKSPACE_TIERS } from '../engine/upgrades';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Expand,
+  Layers,
+  Lock,
+  Paintbrush,
+  Sparkles,
+} from 'lucide-react';
+import { WORLD_2_PORTAL_COST, WorldDef, WorldId } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 
 interface ShopPanelProps {
+  world: WorldDef;
   money: number;
   phase: number;
   workspaceLevel: number;
   maxWorkspaceLevel: number;
   brushLevel: number;
   brushRadius: number;
+  world2Unlocked: boolean;
   onAdvancePhase: () => void;
   onBuyWorkspaceUpgrade: () => void;
   onSwitchWorkspaceSize: (targetLevel: number) => void;
   onBuyBrushUpgrade: () => void;
   onSelectBrushRadius: (r: number) => void;
+  onUnlockWorld2: () => void;
+  onSwitchWorld: (worldId: WorldId) => void;
 }
 
 export const ShopPanel: React.FC<ShopPanelProps> = ({
+  world,
   money,
   phase,
   workspaceLevel,
   maxWorkspaceLevel,
   brushLevel,
   brushRadius,
+  world2Unlocked,
   onAdvancePhase,
   onBuyWorkspaceUpgrade,
   onSwitchWorkspaceSize,
   onBuyBrushUpgrade,
   onSelectBrushRadius,
+  onUnlockWorld2,
+  onSwitchWorld,
 }) => {
   const [confirmDownsizeLevel, setConfirmDownsizeLevel] = useState<number | null>(
     null
@@ -37,25 +53,30 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
 
   useEffect(() => {
     setConfirmDownsizeLevel(null);
-  }, [workspaceLevel]);
+  }, [workspaceLevel, world.id]);
 
-  const currentPhase = PHASE_TIERS[phase];
-  const nextPhase = PHASE_TIERS[phase + 1] ?? null;
+  const cur = world.currencySymbol;
+  const currentPhase = world.phases[phase];
+  const nextPhase = world.phases[phase + 1] ?? null;
 
-  const currentTier = WORKSPACE_TIERS[workspaceLevel];
-  const purchasedWorkspaces = WORKSPACE_TIERS.filter(
+  const currentTier = world.workspaceTiers[workspaceLevel];
+  const purchasedWorkspaces = world.workspaceTiers.filter(
     (w) => w.level <= maxWorkspaceLevel
   );
-  const nextTier = WORKSPACE_TIERS[maxWorkspaceLevel + 1] ?? null;
+  const nextTier = world.workspaceTiers[maxWorkspaceLevel + 1] ?? null;
   const workspacePhaseLocked =
     nextTier !== null && nextTier.requiredPhase > phase;
 
   const selectedBrush =
-    BRUSH_TIERS.find((b) => b.radius === brushRadius) ?? BRUSH_TIERS[brushLevel];
-  const purchasedBrushes = BRUSH_TIERS.filter((b) => b.level <= brushLevel);
-  const nextBrush = BRUSH_TIERS[brushLevel + 1] ?? null;
+    world.brushTiers.find((b) => b.radius === brushRadius) ??
+    world.brushTiers[brushLevel];
+  const purchasedBrushes = world.brushTiers.filter((b) => b.level <= brushLevel);
+  const nextBrush = world.brushTiers[brushLevel + 1] ?? null;
   const brushPhaseLocked =
     nextBrush !== null && nextBrush.requiredPhase > phase;
+
+  const showWorld2Portal =
+    world.id === 'world1' && (phase >= 3 || world2Unlocked);
 
   return (
     <div className="panel-scroll">
@@ -69,9 +90,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           <div className="upgrade-header">
             <div>
               <div className="upgrade-title">{currentPhase.name}</div>
-              <div className="upgrade-desc">
-                {currentPhase.perks[0]}
-              </div>
+              <div className="upgrade-desc">{currentPhase.perks[0]}</div>
             </div>
             <span className="owned-badge">Phase {phase}</span>
           </div>
@@ -91,7 +110,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             {nextPhase.unlocksMaterials.length > 0 && (
               <div className="phase-mats-preview">
                 {nextPhase.unlocksMaterials.map((matId) => {
-                  const mat = MATERIALS[matId];
+                  const mat = world.materials[matId];
+                  if (!mat) return null;
                   return (
                     <span key={matId} className="mat-chip">
                       <span
@@ -100,7 +120,7 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                       />
                       {mat.name}
                       <span className="chip-val">
-                        {formatMoney(mat.buyCost ?? 0)}
+                        {formatMoney(mat.buyCost ?? 0, cur)}
                       </span>
                     </span>
                   );
@@ -121,15 +141,61 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               onClick={onAdvancePhase}
             >
               <Lock size={13} /> Unlock Phase {nextPhase.phase} —{' '}
-              {formatMoney(nextPhase.cost)}
+              {formatMoney(nextPhase.cost, cur)}
             </button>
           </div>
         ) : (
           <div className="maxed-note">
-            <Check size={14} /> All World 1 phases unlocked!
+            <Check size={14} /> All {world.shortName} phases unlocked!
           </div>
         )}
       </section>
+
+      {showWorld2Portal && (
+        <section className="panel-section">
+          <div className="section-heading portal-heading">
+            <Sparkles size={15} />
+            <span>World 2 Portal</span>
+          </div>
+          <div className="upgrade-card portal-card">
+            <div className="upgrade-header">
+              <div>
+                <div className="upgrade-title">
+                  Arcane Spire
+                  <span className="tier-pill accent">World 2</span>
+                </div>
+                <div className="upgrade-desc">
+                  Fantasy &amp; Magic realm with Kinetic Drop-Charging, Bidirectional
+                  Leylines, Catalytic Rune Auras, and 3-Color Timed Magic Walls.
+                </div>
+              </div>
+              {world2Unlocked && <span className="owned-badge">Open</span>}
+            </div>
+            {world2Unlocked ? (
+              <button
+                type="button"
+                className="buy-btn portal-btn"
+                onClick={() => onSwitchWorld('world2')}
+              >
+                <span>Enter World 2 — Arcane Spire</span>
+                <ArrowRight size={14} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="buy-btn portal-btn"
+                disabled={phase < 4 || money < WORLD_2_PORTAL_COST}
+                onClick={onUnlockWorld2}
+              >
+                <Sparkles size={13} />
+                {phase < 4
+                  ? `Requires Phase 4 — ${formatMoney(WORLD_2_PORTAL_COST, cur)}`
+                  : `Open World 2 Portal — ${formatMoney(WORLD_2_PORTAL_COST, cur)}`}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="panel-section">
         <div className="section-heading">
@@ -190,10 +256,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               {brushPhaseLocked ? (
                 <>
                   <Lock size={13} /> Requires Phase {nextBrush.requiredPhase} —{' '}
-                  {formatMoney(nextBrush.cost)}
+                  {formatMoney(nextBrush.cost, cur)}
                 </>
               ) : (
-                `Upgrade Brush — ${formatMoney(nextBrush.cost)}`
+                `Upgrade Brush — ${formatMoney(nextBrush.cost, cur)}`
               )}
             </button>
           </div>
@@ -263,8 +329,8 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
                 <span>
                   Downsizing workspace sells all materials and hardware. Switch to{' '}
                   <strong>
-                    {WORKSPACE_TIERS[confirmDownsizeLevel].size}×
-                    {WORKSPACE_TIERS[confirmDownsizeLevel].size}
+                    {world.workspaceTiers[confirmDownsizeLevel].size}×
+                    {world.workspaceTiers[confirmDownsizeLevel].size}
                   </strong>
                   ?
                 </span>
@@ -314,10 +380,10 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
               {workspacePhaseLocked ? (
                 <>
                   <Lock size={13} /> Requires Phase {nextTier.requiredPhase} —{' '}
-                  {formatMoney(nextTier.cost)}
+                  {formatMoney(nextTier.cost, cur)}
                 </>
               ) : (
-                `Expand Workspace — ${formatMoney(nextTier.cost)}`
+                `Expand Workspace — ${formatMoney(nextTier.cost, cur)}`
               )}
             </button>
           </div>

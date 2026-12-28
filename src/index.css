@@ -2216,3 +2216,217 @@ button {
     justify-content: flex-end;
   }
 }
+
+/* --- WORLD 2 THEME, SWITCHER, PORTAL & MAGIC WALLS --- */
+.app-shell.world-2 {
+  --accent: #c084fc;
+}
+
+.app-shell.world-2 .brand-dot {
+  background: linear-gradient(135deg, #a855f7, #f472b6);
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.7);
+}
+
+.arcane-icon {
+  color: #c084fc;
+  flex-shrink: 0;
+}
+
+.world-switcher {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.world-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  transition: background 0.14s, color 0.14s;
+}
+
+.world-pill.active {
+  background: var(--accent);
+  color: #0b0f17;
+}
+
+.portal-heading {
+  color: #e9d5ff;
+}
+
+.portal-card {
+  border-color: rgba(192, 132, 252, 0.55);
+  background: linear-gradient(
+    135deg,
+    rgba(88, 28, 135, 0.25),
+    rgba(25, 34, 52, 0.92)
+  );
+}
+
+.portal-btn {
+  border-color: #c084fc;
+  background: rgba(192, 132, 252, 0.22);
+  color: #faf5ff;
+}
+
+.portal-btn:hover:not(:disabled) {
+  background: rgba(192, 132, 252, 0.36);
+}
+
+.mechanic-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.magic-gate-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.magic-gate-chip {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.magic-gate-chip.selected {
+  border-color: var(--gate-color, var(--accent));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--gate-color, #c084fc) 45%, transparent);
+}
+
+.magic-gate-paint-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 5px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.magic-gate-state-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  border-left: 1px solid var(--border);
+  padding: 5px 7px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.magic-gate-state-btn.closed {
+  background: color-mix(in srgb, var(--gate-color, #f43f5e) 26%, transparent);
+  color: #fff;
+}
+
+.magic-gate-state-btn.open {
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--text-muted);
+}
+
+.magic-gates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.magic-gate-card {
+  gap: 8px;
+}
+
+.magic-gate-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.magic-gate-paint-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 0.78rem;
+}
+
+.magic-gate-paint-pill.active {
+  border-color: var(--gate-color, var(--accent));
+  background: color-mix(in srgb, var(--gate-color, #c084fc) 18%, var(--surface));
+}
+
+.magic-status-pill {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.magic-status-pill.closed {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.5);
+  color: #fecdd3;
+}
+
+.magic-status-pill.open {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+
+.magic-mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+}
+
+.magic-mode-toggle .drain-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.magic-timer-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.magic-timer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

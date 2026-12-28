@@ -26,42 +26,47 @@ import {
   DEFAULT_HARDWARE_ERASE_FILTER,
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
+  DRAIN_UNLOCK_PHASE,
   DrainNode,
   HardwareEraseFilter,
   HardwareFilter,
+  MAGIC_WALL_COST,
+  MAGIC_WALL_META,
+  MagicGateConfig,
+  MagicWallChannel,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
   SpoutNode,
   WALL_COST,
+  WALL_UNLOCK_PHASE,
+  WallType,
+  createDefaultMagicGates,
 } from './engine/hardware';
-import {
-  ALL_NON_EMPTY_MATERIALS,
-  BASE_MATERIAL_IDS,
-  MATERIALS,
-  MaterialCategory,
-  MaterialId,
-} from './engine/materials';
-import { REACTIONS } from './engine/reactions';
+import { MaterialCategory, MaterialId } from './engine/materials';
 import {
   ALL_ERASER_FILTER,
   DustSimulation,
   EraserFilter,
   WorkspaceSummary,
 } from './engine/simulation';
+import { WORLD_1_DEF } from './engine/world1';
+import { WORLD_2_DEF } from './engine/world2';
+import { WORLD_ORDER, getWorldDef } from './engine/worldRegistry';
 import {
-  BRUSH_TIERS,
-  HARDWARE_UNLOCK_PHASE,
-  PHASE_TIERS,
-  WORKSPACE_TIERS,
-  getUnlockedMaterialsForPhase,
-} from './engine/upgrades';
+  WORLD_2_PORTAL_COST,
+  WorldDef,
+  WorldId,
+  getWorldUnlockedMaterialsForPhase,
+} from './engine/worlds';
 import {
+  SavedWorldState,
   clearSavedGame,
+  createEmptyWorldState,
   decodeGrid,
   encodeGrid,
-  loadGame,
-  saveGame,
+  loadMultiWorldGame,
+  saveMultiWorldGame,
 } from './state/persistence';
 import { formatMoney } from './utils/format';
 import {
@@ -84,65 +89,66 @@ interface ToastMessage {
   accent?: string;
 }
 
-function createInitialState() {
-  const saved = loadGame();
-  if (saved) {
-    const tier = WORKSPACE_TIERS[saved.workspaceLevel] ?? WORKSPACE_TIERS[0];
-    const sim = new DustSimulation(tier.size, tier.size);
-    if (saved.gridBase64 && saved.gridWidth === tier.size && saved.gridHeight === tier.size) {
-      try {
-        sim.loadCells(saved.gridWidth, saved.gridHeight, decodeGrid(saved.gridBase64));
-      } catch {
-        // Fallback to clean grid if corrupt
-      }
-    }
+function buildSimFromWorldSave(
+  worldDef: WorldDef,
+  saved: SavedWorldState
+): DustSimulation {
+  const tier = worldDef.workspaceTiers[saved.workspaceLevel] ?? worldDef.workspaceTiers[0];
+  const sim = new DustSimulation(tier.size, tier.size, worldDef);
+  if (
+    saved.gridBase64 &&
+    saved.gridWidth === tier.size &&
+    saved.gridHeight === tier.size
+  ) {
     try {
-      const rawWalls =
-        saved.wallsBase64 && saved.gridWidth === tier.size && saved.gridHeight === tier.size
-          ? decodeGrid(saved.wallsBase64)
-          : null;
-      sim.loadHardware(rawWalls, saved.drains, saved.spouts);
+      sim.loadCells(saved.gridWidth, saved.gridHeight, decodeGrid(saved.gridBase64));
     } catch {
-      // Fallback to no hardware if corrupt
+      // Fallback to clean grid if corrupt
     }
+  }
+  try {
+    const rawWalls =
+      saved.wallsBase64 &&
+      saved.gridWidth === tier.size &&
+      saved.gridHeight === tier.size
+        ? decodeGrid(saved.wallsBase64)
+        : null;
+    sim.loadHardware(rawWalls, saved.drains, saved.spouts, saved.magicGates);
+  } catch {
+    // Fallback to no hardware if corrupt
+  }
+  return sim;
+}
+
+function createInitialState() {
+  const savedApp = loadMultiWorldGame();
+  if (savedApp) {
+    const activeWorld = savedApp.activeWorld;
+    const worldDef = getWorldDef(activeWorld);
+    const activeSave = savedApp.worlds[activeWorld];
+    const sim = buildSimFromWorldSave(worldDef, activeSave);
     return {
+      activeWorld,
+      unlockedWorlds: savedApp.unlockedWorlds,
+      wideMode: savedApp.wideMode,
+      worlds: savedApp.worlds,
       sim,
-      money: saved.money,
-      lifetimeEarned: saved.lifetimeEarned,
-      totalSoldParticles: saved.totalSoldParticles,
-      phase: saved.phase,
-      workspaceLevel: saved.workspaceLevel,
-      maxWorkspaceLevel: saved.maxWorkspaceLevel,
-      brushLevel: saved.brushLevel,
-      discoveredMaterials: new Set<MaterialId>(saved.discoveredMaterials),
-      discoveredRecipes: new Set<string>(saved.discoveredRecipes),
-      pinnedRecipes: new Set<string>(saved.pinnedRecipes),
-      sellFilter: saved.sellFilter,
-      sellHardwareFilter: saved.sellHardwareFilter,
-      wideMode: saved.wideMode,
-      blueprints: saved.blueprints,
+      activeSave,
     };
   }
 
-  const starterTier = WORKSPACE_TIERS[0];
+  const worlds: Record<WorldId, SavedWorldState> = {
+    world1: createEmptyWorldState(WORLD_1_DEF),
+    world2: createEmptyWorldState(WORLD_2_DEF),
+  };
+  const sim = buildSimFromWorldSave(WORLD_1_DEF, worlds.world1);
   return {
-    sim: new DustSimulation(starterTier.size, starterTier.size),
-    money: 0,
-    lifetimeEarned: 0,
-    totalSoldParticles: 0,
-    phase: 0,
-    workspaceLevel: 0,
-    maxWorkspaceLevel: 0,
-    brushLevel: 0,
-    discoveredMaterials: new Set<MaterialId>([MaterialId.DUST]),
-    discoveredRecipes: new Set<string>(),
-    pinnedRecipes: new Set<string>(),
-    sellFilter: { ...ALL_ERASER_FILTER },
-    sellHardwareFilter: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    activeWorld: 'world1' as WorldId,
+    unlockedWorlds: ['world1'] as WorldId[],
     wideMode: true,
-    blueprints: Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null) as Array<
-      ReactorBlueprint | null
-    >,
+    worlds,
+    sim,
+    activeSave: worlds.world1,
   };
 }
 
@@ -152,58 +158,81 @@ export const App: React.FC = () => {
     initialRef.current = createInitialState();
   }
 
+  const [activeWorld, setActiveWorld] = useState<WorldId>(
+    initialRef.current.activeWorld
+  );
+  const activeWorldRef = useRef<WorldId>(activeWorld);
+  activeWorldRef.current = activeWorld;
+
+  const [unlockedWorlds, setUnlockedWorlds] = useState<WorldId[]>(
+    initialRef.current.unlockedWorlds
+  );
+  const unlockedWorldsRef = useRef<WorldId[]>(unlockedWorlds);
+  unlockedWorldsRef.current = unlockedWorlds;
+
+  const savedWorldsRef = useRef<Record<WorldId, SavedWorldState>>(
+    initialRef.current.worlds
+  );
+
+  const world = useMemo(() => getWorldDef(activeWorld), [activeWorld]);
+  const cur = world.currencySymbol;
+
   const simRef = useRef<DustSimulation>(initialRef.current.sim);
-  const [money, setMoney] = useState<number>(initialRef.current.money);
+  const initSave = initialRef.current.activeSave;
+
+  const [money, setMoney] = useState<number>(initSave.money);
   const moneyRef = useRef<number>(money);
   moneyRef.current = money;
 
   const [lifetimeEarned, setLifetimeEarned] = useState<number>(
-    initialRef.current.lifetimeEarned
+    initSave.lifetimeEarned
   );
   const lifetimeEarnedRef = useRef<number>(lifetimeEarned);
   lifetimeEarnedRef.current = lifetimeEarned;
 
   const [totalSoldParticles, setTotalSoldParticles] = useState<number>(
-    initialRef.current.totalSoldParticles
+    initSave.totalSoldParticles
   );
   const totalSoldParticlesRef = useRef<number>(totalSoldParticles);
   totalSoldParticlesRef.current = totalSoldParticles;
-  const [phase, setPhase] = useState<number>(initialRef.current.phase);
+
+  const [phase, setPhase] = useState<number>(initSave.phase);
   const [workspaceLevel, setWorkspaceLevel] = useState<number>(
-    initialRef.current.workspaceLevel
+    initSave.workspaceLevel
   );
   const [maxWorkspaceLevel, setMaxWorkspaceLevel] = useState<number>(
-    initialRef.current.maxWorkspaceLevel
+    initSave.maxWorkspaceLevel
   );
-  const [brushLevel, setBrushLevel] = useState<number>(
-    initialRef.current.brushLevel
-  );
+  const [brushLevel, setBrushLevel] = useState<number>(initSave.brushLevel);
+
   const unlockedMaterials = useMemo(
-    () => getUnlockedMaterialsForPhase(phase),
-    [phase]
+    () => getWorldUnlockedMaterialsForPhase(world, phase) as Set<MaterialId>,
+    [world, phase]
   );
   const [discoveredMaterials, setDiscoveredMaterials] = useState<Set<MaterialId>>(
-    initialRef.current.discoveredMaterials
+    () => new Set<MaterialId>(initSave.discoveredMaterials)
   );
   const [discoveredRecipes, setDiscoveredRecipes] = useState<Set<string>>(
-    initialRef.current.discoveredRecipes
+    () => new Set<string>(initSave.discoveredRecipes)
   );
   const [pinnedRecipes, setPinnedRecipes] = useState<Set<string>>(
-    initialRef.current.pinnedRecipes
+    () => new Set<string>(initSave.pinnedRecipes)
   );
   const [blueprints, setBlueprints] = useState<Array<ReactorBlueprint | null>>(
-    initialRef.current.blueprints
+    initSave.blueprints
   );
 
-  const [selectedTool, setSelectedTool] = useState<BrushTool>(MaterialId.DUST);
+  const [selectedTool, setSelectedTool] = useState<BrushTool>(
+    () => getWorldDef(initialRef.current!.activeWorld).starterMaterialId as MaterialId
+  );
   const [eraserFilter, setEraserFilter] = useState<EraserFilter>(() => ({
     ...ALL_ERASER_FILTER,
   }));
   const [sellFilter, setSellFilter] = useState<EraserFilter>(() => ({
-    ...initialRef.current!.sellFilter,
+    ...initSave.sellFilter,
   }));
   const [sellHardwareFilter, setSellHardwareFilter] = useState<HardwareEraseFilter>(
-    () => ({ ...initialRef.current!.sellHardwareFilter })
+    () => ({ ...initSave.sellHardwareFilter })
   );
   const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
   const sellPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -214,7 +243,7 @@ export const App: React.FC = () => {
     () => ({ ...DEFAULT_DRAIN_FILTER })
   );
   const [placementSpoutMaterial, setPlacementSpoutMaterial] = useState<MaterialId>(
-    MaterialId.DUST
+    () => getWorldDef(initialRef.current!.activeWorld).starterMaterialId as MaterialId
   );
   const [selectedHardware, setSelectedHardware] = useState<SelectedHardware>(null);
   const [drains, setDrains] = useState<DrainNode[]>(() =>
@@ -227,10 +256,26 @@ export const App: React.FC = () => {
   const [spouts, setSpouts] = useState<SpoutNode[]>(() =>
     simRef.current.spouts.map((s) => ({ ...s }))
   );
+  const [magicGates, setMagicGates] = useState<
+    [MagicGateConfig, MagicGateConfig, MagicGateConfig]
+  >(() => [
+    { ...simRef.current.magicGates[0] },
+    { ...simRef.current.magicGates[1] },
+    { ...simRef.current.magicGates[2] },
+  ]);
+  const [magicGateClosed, setMagicGateClosed] = useState<[boolean, boolean, boolean]>(
+    () => [
+      simRef.current.isMagicGateClosed(0),
+      simRef.current.isMagicGateClosed(1),
+      simRef.current.isMagicGateClosed(2),
+    ]
+  );
   const [canUndoWalls, setCanUndoWalls] = useState(false);
   const [canRedoWalls, setCanRedoWalls] = useState(false);
   const [brushRadius, setBrushRadius] = useState<number>(
-    () => BRUSH_TIERS[initialRef.current!.brushLevel]?.radius ?? 0
+    () =>
+      getWorldDef(initialRef.current!.activeWorld).brushTiers[initSave.brushLevel]
+        ?.radius ?? 0
   );
   const [lineMode, setLineMode] = useState<boolean>(false);
   const [hoverInspect, setHoverInspect] = useState<HoverInspectInfo | null>(null);
@@ -267,10 +312,84 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const nextPhase = PHASE_TIERS[phase + 1] ?? null;
-  const currentTier = WORKSPACE_TIERS[workspaceLevel];
-  const nextTier = WORKSPACE_TIERS[maxWorkspaceLevel + 1] ?? null;
-  const nextBrush = BRUSH_TIERS[brushLevel + 1] ?? null;
+  const nextPhase = world.phases[phase + 1] ?? null;
+  const currentTier = world.workspaceTiers[workspaceLevel] ?? world.workspaceTiers[0];
+  const nextTier = world.workspaceTiers[maxWorkspaceLevel + 1] ?? null;
+  const nextBrush = world.brushTiers[brushLevel + 1] ?? null;
+
+  const buildCurrentWorldSnapshot = useCallback(
+    (overrides?: {
+      money?: number;
+      lifetimeEarned?: number;
+      totalSoldParticles?: number;
+      phase?: number;
+      workspaceLevel?: number;
+      maxWorkspaceLevel?: number;
+      brushLevel?: number;
+      discoveredMaterials?: Set<MaterialId>;
+      discoveredRecipes?: Set<string>;
+      pinnedRecipes?: Set<string>;
+      sellFilter?: EraserFilter;
+      sellHardwareFilter?: HardwareEraseFilter;
+      blueprints?: Array<ReactorBlueprint | null>;
+    }): SavedWorldState => {
+      const sim = simRef.current;
+      const effectivePhase = overrides?.phase ?? phase;
+      const effectiveWs = overrides?.workspaceLevel ?? workspaceLevel;
+      const effectiveMaxWs = Math.max(
+        effectiveWs,
+        overrides?.maxWorkspaceLevel ?? maxWorkspaceLevel
+      );
+      return {
+        money: overrides?.money ?? moneyRef.current,
+        lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarnedRef.current,
+        totalSoldParticles:
+          overrides?.totalSoldParticles ?? totalSoldParticlesRef.current,
+        phase: effectivePhase,
+        workspaceLevel: effectiveWs,
+        maxWorkspaceLevel: effectiveMaxWs,
+        brushLevel: overrides?.brushLevel ?? brushLevel,
+        unlockedMaterials: Array.from(
+          getWorldUnlockedMaterialsForPhase(sim.world, effectivePhase)
+        ) as MaterialId[],
+        discoveredMaterials: Array.from(
+          overrides?.discoveredMaterials ?? discoveredMaterials
+        ),
+        discoveredRecipes: Array.from(overrides?.discoveredRecipes ?? discoveredRecipes),
+        pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
+        sellFilter: overrides?.sellFilter ?? sellFilter,
+        sellHardwareFilter: overrides?.sellHardwareFilter ?? sellHardwareFilter,
+        gridWidth: sim.width,
+        gridHeight: sim.height,
+        gridBase64: encodeGrid(sim.cells),
+        wallsBase64: encodeGrid(sim.walls),
+        drains: sim.drains.map((d) => ({
+          ...d,
+          filter: { ...d.filter },
+          materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
+        })),
+        spouts: sim.spouts.map((s) => ({ ...s })),
+        magicGates: [
+          { ...sim.magicGates[0] },
+          { ...sim.magicGates[1] },
+          { ...sim.magicGates[2] },
+        ],
+        blueprints: overrides?.blueprints ?? blueprints,
+      };
+    },
+    [
+      phase,
+      workspaceLevel,
+      maxWorkspaceLevel,
+      brushLevel,
+      discoveredMaterials,
+      discoveredRecipes,
+      pinnedRecipes,
+      sellFilter,
+      sellHardwareFilter,
+      blueprints,
+    ]
+  );
 
   const persistNow = useCallback(
     (overrides?: {
@@ -288,59 +407,24 @@ export const App: React.FC = () => {
       sellHardwareFilter?: HardwareEraseFilter;
       wideMode?: boolean;
       blueprints?: Array<ReactorBlueprint | null>;
+      activeWorld?: WorldId;
+      unlockedWorlds?: WorldId[];
     }) => {
-      const sim = simRef.current;
-      const effectivePhase = overrides?.phase ?? phase;
-      const effectiveWs = overrides?.workspaceLevel ?? workspaceLevel;
-      const effectiveMaxWs = Math.max(
-        effectiveWs,
-        overrides?.maxWorkspaceLevel ?? maxWorkspaceLevel
-      );
-      saveGame({
-        version: 1,
-        money: overrides?.money ?? moneyRef.current,
-        lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarnedRef.current,
-        totalSoldParticles:
-          overrides?.totalSoldParticles ?? totalSoldParticlesRef.current,
-        phase: effectivePhase,
-        workspaceLevel: effectiveWs,
-        maxWorkspaceLevel: effectiveMaxWs,
-        brushLevel: overrides?.brushLevel ?? brushLevel,
-        unlockedMaterials: Array.from(getUnlockedMaterialsForPhase(effectivePhase)),
-        discoveredMaterials: Array.from(
-          overrides?.discoveredMaterials ?? discoveredMaterials
-        ),
-        discoveredRecipes: Array.from(overrides?.discoveredRecipes ?? discoveredRecipes),
-        pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
-        sellFilter: overrides?.sellFilter ?? sellFilter,
-        sellHardwareFilter: overrides?.sellHardwareFilter ?? sellHardwareFilter,
+      const curWorldId = activeWorldRef.current;
+      const curSnap = buildCurrentWorldSnapshot(overrides);
+      savedWorldsRef.current = {
+        ...savedWorldsRef.current,
+        [curWorldId]: curSnap,
+      };
+      saveMultiWorldGame({
+        version: 2,
+        activeWorld: overrides?.activeWorld ?? curWorldId,
+        unlockedWorlds: overrides?.unlockedWorlds ?? unlockedWorldsRef.current,
         wideMode: overrides?.wideMode ?? wideMode,
-        gridWidth: sim.width,
-        gridHeight: sim.height,
-        gridBase64: encodeGrid(sim.cells),
-        wallsBase64: encodeGrid(sim.walls),
-        drains: sim.drains.map((d) => ({
-          ...d,
-          filter: { ...d.filter },
-          materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
-        })),
-        spouts: sim.spouts.map((s) => ({ ...s })),
-        blueprints: overrides?.blueprints ?? blueprints,
+        worlds: savedWorldsRef.current,
       });
     },
-    [
-      phase,
-      workspaceLevel,
-      maxWorkspaceLevel,
-      brushLevel,
-      discoveredMaterials,
-      discoveredRecipes,
-      pinnedRecipes,
-      sellFilter,
-      sellHardwareFilter,
-      wideMode,
-      blueprints,
-    ]
+    [buildCurrentWorldSnapshot, wideMode]
   );
 
   const persistNowRef = useRef(persistNow);
@@ -366,18 +450,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const handleSpend = useCallback((amount: number) => {
-    const next = Math.max(0, moneyRef.current - amount);
-    moneyRef.current = next;
-    setMoney(next);
-  }, []);
-
-  const handleRefund = useCallback((amount: number) => {
-    const next = moneyRef.current + amount;
-    moneyRef.current = next;
-    setMoney(next);
-  }, []);
-
   const syncHardwareSnapshots = useCallback(() => {
     const sim = simRef.current;
     setDrains(
@@ -388,6 +460,16 @@ export const App: React.FC = () => {
       }))
     );
     setSpouts(sim.spouts.map((s) => ({ ...s })));
+    setMagicGates([
+      { ...sim.magicGates[0] },
+      { ...sim.magicGates[1] },
+      { ...sim.magicGates[2] },
+    ]);
+    setMagicGateClosed([
+      sim.isMagicGateClosed(0),
+      sim.isMagicGateClosed(1),
+      sim.isMagicGateClosed(2),
+    ]);
     setCanUndoWalls(sim.canUndoWalls);
     setCanRedoWalls(sim.canRedoWalls);
     setSummary(sim.getSummary());
@@ -401,6 +483,117 @@ export const App: React.FC = () => {
       }
       return prev;
     });
+  }, []);
+
+  const handleSwitchWorld = useCallback(
+    (targetWorldId: WorldId, forceUnlockedList?: WorldId[]) => {
+      const effectiveUnlocked = forceUnlockedList ?? unlockedWorldsRef.current;
+      if (
+        targetWorldId === activeWorldRef.current ||
+        !effectiveUnlocked.includes(targetWorldId)
+      ) {
+        return;
+      }
+
+      // 1) Snapshot outgoing world cleanly
+      const outgoingId = activeWorldRef.current;
+      const outgoingSnap = buildCurrentWorldSnapshot();
+      savedWorldsRef.current = {
+        ...savedWorldsRef.current,
+        [outgoingId]: outgoingSnap,
+      };
+
+      // 2) Hydrate incoming world
+      const nextWorldDef = getWorldDef(targetWorldId);
+      const incoming =
+        savedWorldsRef.current[targetWorldId] ?? createEmptyWorldState(nextWorldDef);
+      const nextSim = buildSimFromWorldSave(nextWorldDef, incoming);
+      simRef.current = nextSim;
+
+      activeWorldRef.current = targetWorldId;
+      moneyRef.current = incoming.money;
+      lifetimeEarnedRef.current = incoming.lifetimeEarned;
+      totalSoldParticlesRef.current = incoming.totalSoldParticles;
+      rateSamplesRef.current = [];
+
+      setActiveWorld(targetWorldId);
+      setMoney(incoming.money);
+      setLifetimeEarned(incoming.lifetimeEarned);
+      setTotalSoldParticles(incoming.totalSoldParticles);
+      setPhase(incoming.phase);
+      setWorkspaceLevel(incoming.workspaceLevel);
+      setMaxWorkspaceLevel(incoming.maxWorkspaceLevel);
+      setBrushLevel(incoming.brushLevel);
+      setBrushRadius(
+        nextWorldDef.brushTiers[incoming.brushLevel]?.radius ?? 0
+      );
+      setDiscoveredMaterials(new Set<MaterialId>(incoming.discoveredMaterials));
+      setDiscoveredRecipes(new Set<string>(incoming.discoveredRecipes));
+      setPinnedRecipes(new Set<string>(incoming.pinnedRecipes));
+      setBlueprints(incoming.blueprints);
+      setSellFilter({ ...incoming.sellFilter });
+      setSellHardwareFilter({ ...incoming.sellHardwareFilter });
+      setSellFilterOpen(false);
+      setSelectedTool(nextWorldDef.starterMaterialId as MaterialId);
+      setPlacementSpoutMaterial(nextWorldDef.starterMaterialId as MaterialId);
+      setSelectedHardware(null);
+      setLineMode(false);
+      setHoverInspect(null);
+      setSellPop(null);
+      setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
+      setPaused(false);
+      setActiveTab('shop');
+      syncHardwareSnapshots();
+
+      saveMultiWorldGame({
+        version: 2,
+        activeWorld: targetWorldId,
+        unlockedWorlds: effectiveUnlocked,
+        wideMode,
+        worlds: savedWorldsRef.current,
+      });
+
+      showToast(
+        `Entered ${nextWorldDef.name}!`,
+        targetWorldId === 'world2' ? '#c084fc' : '#38bdf8'
+      );
+    },
+    [buildCurrentWorldSnapshot, syncHardwareSnapshots, wideMode, showToast]
+  );
+
+  const handleUnlockWorld2 = useCallback(() => {
+    if (
+      activeWorldRef.current !== 'world1' ||
+      phase < 4 ||
+      unlockedWorldsRef.current.includes('world2') ||
+      moneyRef.current < WORLD_2_PORTAL_COST
+    ) {
+      return;
+    }
+
+    const nextMoney = moneyRef.current - WORLD_2_PORTAL_COST;
+    moneyRef.current = nextMoney;
+    setMoney(nextMoney);
+
+    const nextUnlocked: WorldId[] = ['world1', 'world2'];
+    unlockedWorldsRef.current = nextUnlocked;
+    setUnlockedWorlds(nextUnlocked);
+
+    // Save World 1 with portal cost deducted, then travel to World 2
+    persistNow({ money: nextMoney, unlockedWorlds: nextUnlocked });
+    handleSwitchWorld('world2', nextUnlocked);
+  }, [phase, persistNow, handleSwitchWorld]);
+
+  const handleSpend = useCallback((amount: number) => {
+    const next = Math.max(0, moneyRef.current - amount);
+    moneyRef.current = next;
+    setMoney(next);
+  }, []);
+
+  const handleRefund = useCallback((amount: number) => {
+    const next = moneyRef.current + amount;
+    moneyRef.current = next;
+    setMoney(next);
   }, []);
 
   const recomputeRates = useCallback((now: number) => {
@@ -456,6 +649,28 @@ export const App: React.FC = () => {
     [recomputeRates]
   );
 
+  const handleToggleMagicGate = useCallback(
+    (channel: MagicWallChannel) => {
+      const sim = simRef.current;
+      if (!sim.world.supportsMagicWalls) return;
+      sim.toggleMagicGate(channel);
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleUpdateMagicGate = useCallback(
+    (channel: MagicWallChannel, patch: Partial<MagicGateConfig>) => {
+      const sim = simRef.current;
+      if (!sim.world.supportsMagicWalls) return;
+      sim.setMagicGateConfig(channel, patch);
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
   const handleTogglePlacementDrainFilter = useCallback(
     (category: MaterialCategory) => {
       setPlacementDrainFilter((prev) => ({
@@ -469,7 +684,10 @@ export const App: React.FC = () => {
   const handlePlaceDrain = useCallback(
     (x: number, y: number) => {
       if (moneyRef.current < DRAIN_BASE_COST) {
-        showToast(`Need ${formatMoney(DRAIN_BASE_COST)} to place a Drain`, '#f87171');
+        showToast(
+          `Need ${formatMoney(DRAIN_BASE_COST, cur)} to place a Drain`,
+          '#f87171'
+        );
         return;
       }
       const res = simRef.current.placeDrain(
@@ -491,14 +709,17 @@ export const App: React.FC = () => {
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [placementDrainFilter, showToast, syncHardwareSnapshots, persistNow]
+    [placementDrainFilter, cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handlePlaceSpout = useCallback(
     (x: number, y: number) => {
       if (phase < SPOUT_UNLOCK_PHASE) return;
       if (moneyRef.current < SPOUT_BASE_COST) {
-        showToast(`Need ${formatMoney(SPOUT_BASE_COST)} to place a Spout`, '#f87171');
+        showToast(
+          `Need ${formatMoney(SPOUT_BASE_COST, cur)} to place a Spout`,
+          '#f87171'
+        );
         return;
       }
       const res = simRef.current.placeSpout(
@@ -520,7 +741,7 @@ export const App: React.FC = () => {
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [phase, placementSpoutMaterial, showToast, syncHardwareSnapshots, persistNow]
+    [phase, placementSpoutMaterial, cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handleUpgradeDrain = useCallback(
@@ -547,13 +768,13 @@ export const App: React.FC = () => {
       setMoney(nextMoney);
       const tier = DRAIN_SIZE_TIERS[res.node.sizeLevel];
       showToast(
-        `Drain #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded)})`,
+        `Drain #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded, cur)})`,
         '#34d399'
       );
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [showToast, syncHardwareSnapshots, persistNow]
+    [cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handleToggleDrainFilter = useCallback(
@@ -586,11 +807,11 @@ export const App: React.FC = () => {
       const nextMoney = moneyRef.current + refunded;
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
-      showToast(`Removed Drain #${id} (+${formatMoney(refunded)})`, '#34d399');
+      showToast(`Removed Drain #${id} (+${formatMoney(refunded, cur)})`, '#34d399');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [showToast, syncHardwareSnapshots, persistNow]
+    [cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handleUpgradeSpout = useCallback(
@@ -617,13 +838,13 @@ export const App: React.FC = () => {
       setMoney(nextMoney);
       const tier = SPOUT_THROUGHPUT_TIERS[res.node.throughputLevel];
       showToast(
-        `Spout #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded)})`,
+        `Spout #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded, cur)})`,
         '#c084fc'
       );
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [showToast, syncHardwareSnapshots, persistNow]
+    [cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handleChangeSpoutMaterial = useCallback(
@@ -663,11 +884,11 @@ export const App: React.FC = () => {
       const nextMoney = moneyRef.current + refunded;
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
-      showToast(`Removed Spout #${id} (+${formatMoney(refunded)})`, '#c084fc');
+      showToast(`Removed Spout #${id} (+${formatMoney(refunded, cur)})`, '#c084fc');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [showToast, syncHardwareSnapshots, persistNow]
+    [cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handleClearDevices = useCallback(() => {
@@ -676,11 +897,10 @@ export const App: React.FC = () => {
     const nextMoney = moneyRef.current + refunded;
     moneyRef.current = nextMoney;
     setMoney(nextMoney);
-    setSelectedHardware(null);
-    showToast(`Cleared Drains & Spouts (+${formatMoney(refunded)})`, '#fb923c');
+    showToast(`Cleared Drains & Spouts (+${formatMoney(refunded, cur)})`, '#fb923c');
     syncHardwareSnapshots();
     persistNow({ money: nextMoney });
-  }, [showToast, syncHardwareSnapshots, persistNow]);
+  }, [cur, showToast, syncHardwareSnapshots, persistNow]);
 
   const handleUndoWalls = useCallback(() => {
     const res = simRef.current.undoWalls(moneyRef.current);
@@ -704,9 +924,20 @@ export const App: React.FC = () => {
 
   const handleSimTick = useCallback(
     (formedMaterials: MaterialId[], triggeredRecipes: string[]) => {
-      setSummary(simRef.current.getSummary());
+      const sim = simRef.current;
+      const wDef = sim.world;
+      setSummary(sim.getSummary());
       if (rateSamplesRef.current.length > 0) {
         recomputeRates(performance.now());
+      }
+
+      if (wDef.supportsMagicWalls) {
+        const c0 = sim.isMagicGateClosed(0);
+        const c1 = sim.isMagicGateClosed(1);
+        const c2 = sim.isMagicGateClosed(2);
+        setMagicGateClosed((prev) =>
+          prev[0] === c0 && prev[1] === c1 && prev[2] === c2 ? prev : [c0, c1, c2]
+        );
       }
 
       if (formedMaterials.length > 0) {
@@ -717,12 +948,14 @@ export const App: React.FC = () => {
             if (!next.has(matId)) {
               next.add(matId);
               changed = true;
-              const def = MATERIALS[matId];
-              const badge =
-                def.category === 'keystone'
-                  ? `Keystone ×${def.multiplier} (${formatMoney(def.sellValue)})`
-                  : `Intermediate (${formatMoney(def.sellValue)})`;
-              showToast(`Discovered ${def.name}! ${badge}`, def.hex);
+              const def = wDef.materials[matId];
+              if (def) {
+                const badge =
+                  def.category === 'keystone'
+                    ? `Keystone ×${def.multiplier} (${formatMoney(def.sellValue, wDef.currencySymbol)})`
+                    : `Intermediate (${formatMoney(def.sellValue, wDef.currencySymbol)})`;
+                showToast(`Discovered ${def.name}! ${badge}`, def.hex);
+              }
             }
           }
           return changed ? next : prev;
@@ -737,11 +970,11 @@ export const App: React.FC = () => {
             if (!next.has(recipeId)) {
               next.add(recipeId);
               changed = true;
-              const rule = REACTIONS.find((r) => r.id === recipeId);
+              const rule = wDef.reactions.find((r) => r.id === recipeId);
               if (rule?.transformOnly) {
-                const matA = MATERIALS[rule.a];
-                const matB = MATERIALS[rule.b];
-                const prod = MATERIALS[rule.product];
+                const matA = wDef.materials[rule.a];
+                const matB = wDef.materials[rule.b];
+                const prod = wDef.materials[rule.product];
                 showToast(
                   `Discovered ${matA.name} + ${matB.name} → ${prod.name}!`,
                   prod.hex
@@ -756,24 +989,28 @@ export const App: React.FC = () => {
     [showToast, recomputeRates]
   );
 
-  const hardwareUnlocked = phase >= HARDWARE_UNLOCK_PHASE;
+  const magicWallsUnlocked =
+    world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
+  const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
+  const hardwareTabUnlocked = drainUnlocked || magicWallsUnlocked;
+  const anyWallUnlocked = phase >= WALL_UNLOCK_PHASE || magicWallsUnlocked;
 
   const effectiveSellHardwareFilter = useMemo<HardwareEraseFilter>(
     () => ({
-      drain: hardwareUnlocked && sellHardwareFilter.drain,
+      drain: drainUnlocked && sellHardwareFilter.drain,
       spout: phase >= SPOUT_UNLOCK_PHASE && sellHardwareFilter.spout,
-      wall: phase >= SPOUT_UNLOCK_PHASE && sellHardwareFilter.wall,
+      wall: anyWallUnlocked && sellHardwareFilter.wall,
     }),
-    [hardwareUnlocked, phase, sellHardwareFilter]
+    [drainUnlocked, anyWallUnlocked, phase, sellHardwareFilter]
   );
 
   const effectiveHardwareEraseFilter = useMemo<HardwareEraseFilter>(
     () => ({
-      drain: hardwareUnlocked && hardwareEraseFilter.drain,
+      drain: drainUnlocked && hardwareEraseFilter.drain,
       spout: phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout,
-      wall: phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.wall,
+      wall: anyWallUnlocked && hardwareEraseFilter.wall,
     }),
-    [hardwareUnlocked, phase, hardwareEraseFilter]
+    [drainUnlocked, anyWallUnlocked, phase, hardwareEraseFilter]
   );
 
   const handleSellWorkspace = useCallback(() => {
@@ -875,7 +1112,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      const targetTier = WORKSPACE_TIERS[targetLevel];
+      const targetTier = world.workspaceTiers[targetLevel];
       const sim = simRef.current;
 
       if (targetLevel < workspaceLevel) {
@@ -901,7 +1138,7 @@ export const App: React.FC = () => {
         syncHardwareSnapshots();
         showToast(
           `Downsized to ${targetTier.size}×${targetTier.size}${
-            totalRefund > 0 ? ` (+${formatMoney(totalRefund)})` : ''
+            totalRefund > 0 ? ` (+${formatMoney(totalRefund, cur)})` : ''
           }`,
           '#fb923c'
         );
@@ -920,6 +1157,8 @@ export const App: React.FC = () => {
       }
     },
     [
+      world,
+      cur,
       maxWorkspaceLevel,
       workspaceLevel,
       syncHardwareSnapshots,
@@ -996,7 +1235,7 @@ export const App: React.FC = () => {
 
     const nextDiscovered = new Set(discoveredMaterials);
     for (const matId of nextPhase.unlocksMaterials) {
-      nextDiscovered.add(matId);
+      nextDiscovered.add(matId as MaterialId);
     }
 
     setMoney(nextMoney);
@@ -1005,19 +1244,21 @@ export const App: React.FC = () => {
 
     const firstUnlocked = nextPhase.unlocksMaterials[0];
     if (firstUnlocked !== undefined) {
-      setSelectedTool(firstUnlocked);
+      setSelectedTool(firstUnlocked as MaterialId);
     }
 
     showToast(
       `Unlocked ${nextPhase.name}!`,
-      firstUnlocked !== undefined ? MATERIALS[firstUnlocked].hex : '#38bdf8'
+      firstUnlocked !== undefined
+        ? world.materials[firstUnlocked]?.hex ?? '#38bdf8'
+        : '#38bdf8'
     );
     persistNow({
       money: nextMoney,
       phase: newPhase,
       discoveredMaterials: nextDiscovered,
     });
-  }, [nextPhase, discoveredMaterials, showToast, persistNow]);
+  }, [nextPhase, discoveredMaterials, world, showToast, persistNow]);
 
   const handleSaveBlueprint = useCallback(
     (slotIndex: number) => {
@@ -1127,21 +1368,30 @@ export const App: React.FC = () => {
     moneyRef.current = nextMoney;
     setMoney(nextMoney);
     setSellPop({ id: Date.now(), amount: bonus });
-    showToast(`Dev grant: +${formatMoney(bonus)}`, '#facc15');
+    showToast(`Dev grant: +${formatMoney(bonus, cur)}`, '#facc15');
     persistNow({ money: nextMoney });
-  }, [showToast, persistNow]);
+  }, [cur, showToast, persistNow]);
 
   const handleResetGame = useCallback(() => {
-    if (!window.confirm('Reset all progress, money, and workspace upgrades?')) {
+    if (!window.confirm('Reset ALL progress across all worlds, money, and upgrades?')) {
       return;
     }
     clearSavedGame();
-    const starter = WORKSPACE_TIERS[0];
-    simRef.current = new DustSimulation(starter.size, starter.size);
+    const freshWorlds: Record<WorldId, SavedWorldState> = {
+      world1: createEmptyWorldState(WORLD_1_DEF),
+      world2: createEmptyWorldState(WORLD_2_DEF),
+    };
+    savedWorldsRef.current = freshWorlds;
+    const starter = WORLD_1_DEF.workspaceTiers[0];
+    simRef.current = new DustSimulation(starter.size, starter.size, WORLD_1_DEF);
+    activeWorldRef.current = 'world1';
+    unlockedWorldsRef.current = ['world1'];
     moneyRef.current = 0;
     lifetimeEarnedRef.current = 0;
     totalSoldParticlesRef.current = 0;
     rateSamplesRef.current = [];
+    setActiveWorld('world1');
+    setUnlockedWorlds(['world1']);
     setMoney(0);
     setLifetimeEarned(0);
     setTotalSoldParticles(0);
@@ -1149,22 +1399,24 @@ export const App: React.FC = () => {
     setWorkspaceLevel(0);
     setMaxWorkspaceLevel(0);
     setBrushLevel(0);
-    setBrushRadius(BRUSH_TIERS[0].radius);
-    setDiscoveredMaterials(new Set([MaterialId.DUST]));
+    setBrushRadius(WORLD_1_DEF.brushTiers[0].radius);
+    setDiscoveredMaterials(new Set([WORLD_1_DEF.starterMaterialId as MaterialId]));
     setDiscoveredRecipes(new Set());
     setPinnedRecipes(new Set());
     setBlueprints(Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null));
-    setSelectedTool(MaterialId.DUST);
+    setSelectedTool(WORLD_1_DEF.starterMaterialId as MaterialId);
     setEraserFilter({ ...ALL_ERASER_FILTER });
     setHardwareEraseFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilter({ ...ALL_ERASER_FILTER });
     setSellHardwareFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilterOpen(false);
     setPlacementDrainFilter({ ...DEFAULT_DRAIN_FILTER });
-    setPlacementSpoutMaterial(MaterialId.DUST);
+    setPlacementSpoutMaterial(WORLD_1_DEF.starterMaterialId as MaterialId);
     setSelectedHardware(null);
     setDrains([]);
     setSpouts([]);
+    setMagicGates(createDefaultMagicGates());
+    setMagicGateClosed([true, true, true]);
     setCanUndoWalls(false);
     setCanRedoWalls(false);
     setLineMode(false);
@@ -1241,10 +1493,16 @@ export const App: React.FC = () => {
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         handleSellWorkspace();
+      } else if (magicWallsUnlocked && (e.key === 'z' || e.key === 'Z')) {
+        handleToggleMagicGate(0);
+      } else if (magicWallsUnlocked && (e.key === 'x' || e.key === 'X')) {
+        handleToggleMagicGate(1);
+      } else if (magicWallsUnlocked && (e.key === 'c' || e.key === 'C')) {
+        handleToggleMagicGate(2);
       } else if (e.key >= '1' && e.key <= '6') {
         const idx = Number(e.key) - 1;
-        const matId = BASE_MATERIAL_IDS[idx];
-        if (matId && unlockedMaterials.has(matId)) {
+        const matId = world.baseMaterialIds[idx] as MaterialId | undefined;
+        if (matId !== undefined && unlockedMaterials.has(matId)) {
           setSelectedTool(matId);
         }
       }
@@ -1252,14 +1510,19 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    world,
     unlockedMaterials,
+    magicWallsUnlocked,
     selectedHardware,
     selectedTool,
     handleUndoWalls,
     handleRedoWalls,
     handleNudgeHardware,
     handleSellWorkspace,
+    handleToggleMagicGate,
   ]);
+
+  const world2Unlocked = unlockedWorlds.includes('world2');
 
   const canBuySomething =
     (nextPhase !== null && money >= nextPhase.cost) ||
@@ -1268,18 +1531,22 @@ export const App: React.FC = () => {
       money >= nextTier.cost) ||
     (nextBrush !== null &&
       nextBrush.requiredPhase <= phase &&
-      money >= nextBrush.cost);
+      money >= nextBrush.cost) ||
+    (world.id === 'world1' &&
+      !world2Unlocked &&
+      phase >= 4 &&
+      money >= WORLD_2_PORTAL_COST);
 
   const activeEraserLabels = [
     eraserFilter.base && 'Basic',
     eraserFilter.intermediate && 'Intermediate',
     eraserFilter.keystone && 'Keystone',
-    hardwareUnlocked && hardwareEraseFilter.drain && 'Drain',
-    hardwareUnlocked && hardwareEraseFilter.spout && 'Spout',
-    hardwareUnlocked && hardwareEraseFilter.wall && 'Wall',
+    drainUnlocked && hardwareEraseFilter.drain && 'Drain',
+    phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout && 'Spout',
+    anyWallUnlocked && hardwareEraseFilter.wall && 'Wall',
   ].filter(Boolean) as string[];
 
-  const pinnedReactionList = REACTIONS.filter(
+  const pinnedReactionList = world.reactions.filter(
     (r) => pinnedRecipes.has(r.id) && discoveredRecipes.has(r.id)
   );
 
@@ -1296,9 +1563,9 @@ export const App: React.FC = () => {
 
   let filteredSellValue = 0;
   let filteredSellCount = 0;
-  for (const mat of ALL_NON_EMPTY_MATERIALS) {
+  for (const mat of world.allNonEmptyMaterials) {
     if (!sellFilter[mat.category]) continue;
-    const c = summary.counts[mat.id] ?? 0;
+    const c = summary.counts[mat.id as MaterialId] ?? 0;
     if (c > 0) {
       filteredSellCount += c;
       filteredSellValue += c * mat.sellValue;
@@ -1314,12 +1581,12 @@ export const App: React.FC = () => {
   }
   if (effectiveSellHardwareFilter.wall && summary.wallCount > 0) {
     filteredSellCount += summary.wallCount;
-    filteredSellValue += summary.wallCount * WALL_COST;
+    filteredSellValue += summary.wallValue;
   }
 
   const hoverReadout = (() => {
     if (!hoverInspect) return null;
-    const { x, y, materialId, isWall, hardware } = hoverInspect;
+    const { x, y, materialId, wallType, hardware } = hoverInspect;
     if (hardware) {
       if (hardware.kind === 'drain') {
         const d = drains.find((item) => item.id === hardware.id);
@@ -1330,7 +1597,7 @@ export const App: React.FC = () => {
               ? d.materialFilter.length === 0
                 ? 'Off'
                 : d.materialFilter.length === 1
-                  ? MATERIALS[d.materialFilter[0]].name
+                  ? world.materials[d.materialFilter[0]]?.name ?? '1 mat'
                   : `${d.materialFilter.length} mats`
               : [
                   d.filter.base && 'B',
@@ -1346,29 +1613,111 @@ export const App: React.FC = () => {
         if (s) {
           const tier =
             SPOUT_THROUGHPUT_TIERS[s.throughputLevel] ?? SPOUT_THROUGHPUT_TIERS[0];
-          const mat = MATERIALS[s.materialId];
+          const mat =
+            world.materials[s.materialId] ?? world.materials[world.starterMaterialId];
           return `Spout #${s.id} · ${mat.name} · ${tier.label}${
             s.paused ? ' [PAUSED]' : ''
           } @ (${s.x},${s.y})`;
         }
       }
     }
-    if (isWall) {
-      return `Wall (${formatMoney(WALL_COST)}) @ (${x},${y})`;
+    if (wallType === WallType.STONE) {
+      return `Wall (${formatMoney(WALL_COST, cur)}) @ (${x},${y})`;
     }
-    if (materialId !== MaterialId.EMPTY) {
-      const m = MATERIALS[materialId];
-      return `${m.name} (${formatMoney(m.sellValue)}) @ (${x},${y})`;
+    if (wallType >= WallType.MAGIC_RED && wallType <= WallType.MAGIC_GOLD) {
+      const ch = (wallType - 2) as MagicWallChannel;
+      const meta = MAGIC_WALL_META[ch];
+      const stateLabel = magicGateClosed[ch] ? 'CLOSED' : 'OPEN';
+      const matSuffix =
+        materialId !== 0 && world.materials[materialId]
+          ? ` + ${world.materials[materialId].name}`
+          : '';
+      return `${meta.name} [${stateLabel}] (${formatMoney(
+        MAGIC_WALL_COST,
+        cur
+      )})${matSuffix} @ (${x},${y})`;
+    }
+    if (materialId !== 0 && world.materials[materialId]) {
+      const m = world.materials[materialId];
+      return `${m.name} (${formatMoney(m.sellValue, cur)}) @ (${x},${y})`;
     }
     return null;
   })();
 
+  const selectedToolHint = (() => {
+    if (hoverReadout) return hoverReadout;
+    if (selectedTool === 'eraser') {
+      return activeEraserLabels.length > 0
+        ? `Eraser (${activeEraserLabels.join(', ')}): 100% refund`
+        : 'Eraser: select at least one filter';
+    }
+    if (selectedTool === 'hw-select') {
+      return 'Inspect: tap, drag, or use arrow keys to nudge Drain/Spout';
+    }
+    if (selectedTool === 'hw-drain') {
+      return `Filtered Drain (${formatMoney(DRAIN_BASE_COST, cur)}): tap canvas to place`;
+    }
+    if (selectedTool === 'hw-spout') {
+      return `Material Spout (${formatMoney(SPOUT_BASE_COST, cur)}): tap canvas to place`;
+    }
+    if (selectedTool === 'hw-wall') {
+      return `Permanent Wall (${formatMoney(WALL_COST, cur)}/cell): ${
+        lineMode ? 'drag for straight line' : 'drag to build (Shift = line)'
+      }`;
+    }
+    if (
+      selectedTool === 'hw-mwall-0' ||
+      selectedTool === 'hw-mwall-1' ||
+      selectedTool === 'hw-mwall-2'
+    ) {
+      const ch = Number(selectedTool.slice(-1)) as MagicWallChannel;
+      const meta = MAGIC_WALL_META[ch];
+      return `${meta.name} (${formatMoney(
+        MAGIC_WALL_COST,
+        cur
+      )}/cell): press ${meta.hotkey} to toggle or configure timers in Hardware`;
+    }
+    const mat = world.materials[selectedTool] ?? world.materials[world.starterMaterialId];
+    return `${mat.name}: ${
+      mat.buyCost === 0
+        ? `Free (sells ${cur}1)`
+        : `${formatMoney(mat.buyCost ?? 0, cur)} buy / ${formatMoney(
+            mat.sellValue,
+            cur
+          )} sell`
+    }`;
+  })();
+
   return (
-    <div className={`app-shell ${wideMode ? 'wide-mode' : 'split-mode'}`}>
+    <div
+      className={`app-shell ${wideMode ? 'wide-mode' : 'split-mode'} ${
+        activeWorld === 'world2' ? 'world-2' : 'world-1'
+      }`}
+    >
       <header className="top-bar">
         <div className="brand">
           <span className="brand-dot" />
           <h1>dust</h1>
+          {world2Unlocked && (
+            <div className="world-switcher" role="group" aria-label="Select world">
+              {WORLD_ORDER.map((wId) => {
+                const wDef = getWorldDef(wId);
+                const isActive = activeWorld === wId;
+                return (
+                  <button
+                    key={wId}
+                    type="button"
+                    aria-pressed={isActive}
+                    className={`world-pill ${isActive ? 'active' : ''}`}
+                    onClick={() => handleSwitchWorld(wId)}
+                    title={wDef.name}
+                  >
+                    {wId === 'world1' ? 'W1' : 'W2'}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <span className="phase-badge">Phase {phase}</span>
           <span className="workspace-badge">
             {currentTier.size}×{currentTier.size}
@@ -1376,12 +1725,16 @@ export const App: React.FC = () => {
         </div>
 
         <div className="hud-metrics">
-          <div className="wallet-pill" title="Available funds">
-            <Coins size={16} className="gold-icon" />
-            <span className="wallet-amount">{formatMoney(money)}</span>
+          <div className="wallet-pill" title={`Available ${world.currencyName}`}>
+            {activeWorld === 'world2' ? (
+              <Sparkles size={16} className="arcane-icon" />
+            ) : (
+              <Coins size={16} className="gold-icon" />
+            )}
+            <span className="wallet-amount">{formatMoney(money, cur)}</span>
             {sellPop && (
               <span key={sellPop.id} className="sell-pop">
-                +{formatMoney(sellPop.amount)}
+                +{formatMoney(sellPop.amount, cur)}
               </span>
             )}
           </div>
@@ -1394,7 +1747,9 @@ export const App: React.FC = () => {
             title="Sell materials matching your Sell filter (S)"
           >
             <span>Sell</span>
-            <strong className="sell-cta-val">{formatMoney(filteredSellValue)}</strong>
+            <strong className="sell-cta-val">
+              {formatMoney(filteredSellValue, cur)}
+            </strong>
           </button>
         </div>
 
@@ -1482,12 +1837,14 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              {hardwareUnlocked && (
+              {hardwareTabUnlocked && (
                 <div className="eraser-filter-group">
                   <span className="brush-label">Hardware</span>
                   <div className="eraser-filter-pills">
                     {(['drain', 'spout', 'wall'] as const).map((key) => {
-                      if (key !== 'drain' && phase < SPOUT_UNLOCK_PHASE) return null;
+                      if (key === 'drain' && !drainUnlocked) return null;
+                      if (key === 'spout' && phase < SPOUT_UNLOCK_PHASE) return null;
+                      if (key === 'wall' && !anyWallUnlocked) return null;
                       const label =
                         key === 'drain' ? 'Drain' : key === 'spout' ? 'Spout' : 'Wall';
                       const active = sellHardwareFilter[key];
@@ -1526,6 +1883,7 @@ export const App: React.FC = () => {
         <section className="stage-column">
           <SandboxCanvas
             simRef={simRef}
+            world={world}
             selectedTool={selectedTool}
             brushRadius={brushRadius}
             lineMode={lineMode}
@@ -1544,7 +1902,7 @@ export const App: React.FC = () => {
             onPlaceSpout={handlePlaceSpout}
             onSelectHardware={(target) => {
               setSelectedHardware(target);
-              if (target && hardwareUnlocked) {
+              if (target && hardwareTabUnlocked) {
                 setActiveTab('hardware');
               }
             }}
@@ -1564,9 +1922,9 @@ export const App: React.FC = () => {
                 </span>
                 <div className="pinned-strip-items">
                   {pinnedReactionList.map((rule) => {
-                    const matA = MATERIALS[rule.a];
-                    const matB = MATERIALS[rule.b];
-                    const prod = MATERIALS[rule.product];
+                    const matA = world.materials[rule.a];
+                    const matB = world.materials[rule.b];
+                    const prod = world.materials[rule.product];
                     return (
                       <div key={rule.id} className="pinned-pill">
                         <span
@@ -1574,12 +1932,18 @@ export const App: React.FC = () => {
                           style={{ backgroundColor: matA.hex }}
                         />
                         <span>{matA.name}</span>
-                        <span className="op">+</span>
-                        <span
-                          className="swatch-dot"
-                          style={{ backgroundColor: matB.hex }}
-                        />
-                        <span>{matB.name}</span>
+                        {rule.kind === 'drop-charge' ? (
+                          <span className="op">{rule.mechanicBadge ?? 'Drop'}</span>
+                        ) : (
+                          <>
+                            <span className="op">{rule.kind === 'aura' ? 'near' : '+'}</span>
+                            <span
+                              className="swatch-dot"
+                              style={{ backgroundColor: matB.hex }}
+                            />
+                            <span>{matB.name}</span>
+                          </>
+                        )}
                         <span className="op">→</span>
                         <span
                           className="swatch-dot"
@@ -1612,42 +1976,21 @@ export const App: React.FC = () => {
                     className={`net-rate-pill ${
                       economyRates.netPerSec >= 0 ? 'pos' : 'neg'
                     }`}
-                    title={`Sold +${formatMoney(economyRates.soldPerSec)}/s · Spent -${formatMoney(
-                      economyRates.spentPerSec
+                    title={`Sold +${formatMoney(economyRates.soldPerSec, cur)}/s · Spent -${formatMoney(
+                      economyRates.spentPerSec,
+                      cur
                     )}/s`}
                   >
                     Net {economyRates.netPerSec >= 0 ? '+' : ''}
-                    {formatMoney(economyRates.netPerSec)}/s
+                    {formatMoney(economyRates.netPerSec, cur)}/s
                   </span>
                 )}
               </span>
-              <span className="tool-hint">
-                {hoverReadout ??
-                  (selectedTool === 'eraser'
-                    ? activeEraserLabels.length > 0
-                      ? `Eraser (${activeEraserLabels.join(', ')}): 100% refund`
-                      : 'Eraser: select at least one filter'
-                    : selectedTool === 'hw-select'
-                      ? 'Inspect: tap, drag, or use arrow keys to nudge Drain/Spout'
-                      : selectedTool === 'hw-drain'
-                        ? `Filtered Drain (${formatMoney(DRAIN_BASE_COST)}): tap canvas to place`
-                        : selectedTool === 'hw-spout'
-                          ? `Material Spout (${formatMoney(SPOUT_BASE_COST)}): tap canvas to place`
-                          : selectedTool === 'hw-wall'
-                            ? `Permanent Wall (${formatMoney(WALL_COST)}/cell): ${
-                                lineMode ? 'drag for straight line' : 'drag to build (Shift = line)'
-                              }`
-                            : `${MATERIALS[selectedTool].name}: ${
-                                MATERIALS[selectedTool].buyCost === 0
-                                  ? 'Free (sells $1)'
-                                  : `${formatMoney(MATERIALS[selectedTool].buyCost ?? 0)} buy / ${formatMoney(
-                                      MATERIALS[selectedTool].sellValue
-                                    )} sell`
-                              }`)}
-              </span>
+              <span className="tool-hint">{selectedToolHint}</span>
             </div>
 
             <MaterialPalette
+              world={world}
               phase={phase}
               unlockedMaterials={unlockedMaterials}
               selectedTool={selectedTool}
@@ -1667,6 +2010,9 @@ export const App: React.FC = () => {
               canRedoWalls={canRedoWalls}
               onUndoWalls={handleUndoWalls}
               onRedoWalls={handleRedoWalls}
+              magicGates={magicGates}
+              magicGateClosed={magicGateClosed}
+              onToggleMagicGate={handleToggleMagicGate}
             />
           </div>
         </section>
@@ -1684,7 +2030,7 @@ export const App: React.FC = () => {
               <span>Shop</span>
               {canBuySomething && <span className="notify-dot" />}
             </button>
-            {hardwareUnlocked && (
+            {hardwareTabUnlocked && (
               <button
                 type="button"
                 role="tab"
@@ -1721,21 +2067,26 @@ export const App: React.FC = () => {
           <div className="tab-body">
             {activeTab === 'shop' && (
               <ShopPanel
+                world={world}
                 money={money}
                 phase={phase}
                 workspaceLevel={workspaceLevel}
                 maxWorkspaceLevel={maxWorkspaceLevel}
                 brushLevel={brushLevel}
                 brushRadius={brushRadius}
+                world2Unlocked={world2Unlocked}
                 onAdvancePhase={handleAdvancePhase}
                 onBuyWorkspaceUpgrade={handleBuyWorkspaceUpgrade}
                 onSwitchWorkspaceSize={handleSwitchWorkspaceSize}
                 onBuyBrushUpgrade={handleBuyBrushUpgrade}
                 onSelectBrushRadius={setBrushRadius}
+                onUnlockWorld2={handleUnlockWorld2}
+                onSwitchWorld={handleSwitchWorld}
               />
             )}
-            {activeTab === 'hardware' && hardwareUnlocked && (
+            {activeTab === 'hardware' && hardwareTabUnlocked && (
               <HardwarePanel
+                world={world}
                 phase={phase}
                 money={money}
                 selectedTool={selectedTool}
@@ -1767,11 +2118,16 @@ export const App: React.FC = () => {
                 canRedoWalls={canRedoWalls}
                 onUndoWalls={handleUndoWalls}
                 onRedoWalls={handleRedoWalls}
+                magicGates={magicGates}
+                magicGateClosed={magicGateClosed}
+                onUpdateMagicGate={handleUpdateMagicGate}
+                onToggleMagicGate={handleToggleMagicGate}
                 economyRates={economyRates}
               />
             )}
             {activeTab === 'recipes' && (
               <RecipeCodex
+                world={world}
                 discoveredRecipes={discoveredRecipes}
                 pinnedRecipes={pinnedRecipes}
                 onTogglePinRecipe={handleTogglePinRecipe}
@@ -1779,11 +2135,12 @@ export const App: React.FC = () => {
             )}
             {activeTab === 'contents' && (
               <WorkspaceContents
+                world={world}
                 summary={summary}
                 lifetimeEarned={lifetimeEarned}
                 totalSoldParticles={totalSoldParticles}
                 discoveredCount={discoveredMaterials.size}
-                totalMaterials={ALL_NON_EMPTY_MATERIALS.length}
+                totalMaterials={world.allNonEmptyMaterials.length}
                 blueprints={blueprints}
                 getBlueprintLoadCheck={handleGetBlueprintLoadCheck}
                 onSaveBlueprint={handleSaveBlueprint}

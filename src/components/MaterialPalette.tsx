@@ -7,6 +7,7 @@ import {
   Redo2,
   Slash,
   Square,
+  Timer,
   Undo2,
   Workflow,
 } from 'lucide-react';
@@ -14,19 +15,18 @@ import {
   DRAIN_BASE_COST,
   DRAIN_UNLOCK_PHASE,
   HardwareEraseFilter,
+  MAGIC_WALL_COST,
+  MAGIC_WALL_META,
+  MagicGateConfig,
+  MagicWallChannel,
   SPOUT_BASE_COST,
   SPOUT_UNLOCK_PHASE,
   WALL_COST,
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
-import {
-  BASE_MATERIAL_IDS,
-  MATERIALS,
-  MaterialCategory,
-  MaterialId,
-} from '../engine/materials';
+import { MaterialCategory, MaterialId } from '../engine/materials';
 import { EraserFilter } from '../engine/simulation';
-import { BRUSH_TIERS } from '../engine/upgrades';
+import { WorldDef } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 import { BrushTool } from './SandboxCanvas';
 
@@ -43,6 +43,7 @@ const HW_ERASER_CATEGORIES: Array<{ key: keyof HardwareEraseFilter; label: strin
 ];
 
 interface MaterialPaletteProps {
+  world: WorldDef;
   phase: number;
   unlockedMaterials: Set<MaterialId>;
   selectedTool: BrushTool;
@@ -62,9 +63,13 @@ interface MaterialPaletteProps {
   canRedoWalls: boolean;
   onUndoWalls: () => void;
   onRedoWalls: () => void;
+  magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
+  magicGateClosed: [boolean, boolean, boolean];
+  onToggleMagicGate: (channel: MagicWallChannel) => void;
 }
 
 export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
+  world,
   phase,
   unlockedMaterials,
   selectedTool,
@@ -84,20 +89,27 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   canRedoWalls,
   onUndoWalls,
   onRedoWalls,
+  magicGates,
+  magicGateClosed,
+  onToggleMagicGate,
 }) => {
-  const unlockedBaseMaterials = BASE_MATERIAL_IDS.filter((id) =>
-    unlockedMaterials.has(id)
+  const cur = world.currencySymbol;
+  const unlockedBaseMaterials = world.baseMaterialIds.filter((id) =>
+    unlockedMaterials.has(id as MaterialId)
   );
+  const magicWallsUnlocked =
+    world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
   const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
+  const anyWallUnlocked = wallUnlocked || magicWallsUnlocked;
 
   return (
     <div className="palette-bar">
       {/* Only show unlocked materials */}
       <div className="palette-materials">
         {unlockedBaseMaterials.map((id) => {
-          const mat = MATERIALS[id];
+          const mat = world.materials[id];
           const isSelected = selectedTool === id;
           const cost = mat.buyCost ?? 0;
           const canAfford = cost === 0 || money >= cost;
@@ -109,9 +121,9 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               className={`mat-btn ${isSelected ? 'selected' : ''} ${
                 !canAfford ? 'cant-afford' : ''
               }`}
-              onClick={() => onSelectTool(id)}
+              onClick={() => onSelectTool(id as MaterialId)}
               title={`${mat.name}: ${
-                cost === 0 ? 'Free' : `${formatMoney(cost)}/cell`
+                cost === 0 ? 'Free' : `${formatMoney(cost, cur)}/cell`
               } — ${mat.description}`}
             >
               <span
@@ -124,7 +136,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               <span className="mat-btn-meta">
                 <span className="mat-btn-name">{mat.name}</span>
                 <span className="mat-btn-cost">
-                  {cost === 0 ? 'FREE' : formatMoney(cost)}
+                  {cost === 0 ? 'FREE' : formatMoney(cost, cur)}
                 </span>
               </span>
             </button>
@@ -162,7 +174,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
           </button>
           <span className="brush-label">Brush</span>
           <div className="brush-pills">
-            {BRUSH_TIERS.map((b) => {
+            {world.brushTiers.map((b) => {
               const unlocked = b.level <= brushLevel;
               return (
                 <button
@@ -193,6 +205,78 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         </div>
       </div>
 
+      {/* World 2 Magic Walls quick-paint & 1-tap gate toggle strip */}
+      {magicWallsUnlocked && (
+        <div className="magic-gate-strip" role="group" aria-label="Magic Walls">
+          {MAGIC_WALL_META.map((meta) => {
+            const toolId = `hw-mwall-${meta.channel}` as BrushTool;
+            const cfg = magicGates[meta.channel];
+            const closed = magicGateClosed[meta.channel];
+            const isSelected = selectedTool === toolId;
+            return (
+              <div
+                key={meta.channel}
+                className={`magic-gate-chip ${isSelected ? 'selected' : ''}`}
+                style={{ '--gate-color': meta.hex } as React.CSSProperties}
+              >
+                <button
+                  type="button"
+                  className="magic-gate-paint-btn"
+                  onClick={() => onSelectTool(toolId)}
+                  title={`Paint ${meta.name} (${formatMoney(MAGIC_WALL_COST, cur)}/cell)`}
+                >
+                  <span
+                    className="swatch-dot"
+                    style={{ backgroundColor: meta.hex }}
+                  />
+                  <span>{meta.shortName}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`magic-gate-state-btn ${closed ? 'closed' : 'open'}`}
+                  onClick={() => onToggleMagicGate(meta.channel)}
+                  title={`Toggle ${meta.name} (${meta.hotkey}) — currently ${
+                    cfg.mode === 'timer'
+                      ? `Timer (${closed ? 'Closed' : 'Open'})`
+                      : closed
+                        ? 'Closed'
+                        : 'Open'
+                  }`}
+                >
+                  {cfg.mode === 'timer' && <Timer size={10} />}
+                  <span>{closed ? 'Shut' : 'Open'}</span>
+                </button>
+              </div>
+            );
+          })}
+
+          {!drainUnlocked && (
+            <div className="hw-quick-history">
+              <button
+                type="button"
+                className="hw-quick-btn icon-only"
+                disabled={!canUndoWalls}
+                onClick={onUndoWalls}
+                title="Undo wall change (Ctrl+Z)"
+                aria-label="Undo wall change"
+              >
+                <Undo2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="hw-quick-btn icon-only"
+                disabled={!canRedoWalls}
+                onClick={onRedoWalls}
+                title="Redo wall change (Ctrl+Y)"
+                aria-label="Redo wall change"
+              >
+                <Redo2 size={13} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Always-visible Hardware quick selectors (only unlocked hardware) */}
       {drainUnlocked && (
         <div className="hw-quick-row" role="group" aria-label="Hardware quick select">
@@ -209,7 +293,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             type="button"
             className={`hw-quick-btn ${selectedTool === 'hw-drain' ? 'selected' : ''}`}
             onClick={() => onSelectTool('hw-drain')}
-            title={`Place Drain (${formatMoney(DRAIN_BASE_COST)})`}
+            title={`Place Drain (${formatMoney(DRAIN_BASE_COST, cur)})`}
           >
             <Filter size={13} className="hw-icon green" />
             <span>Drain</span>
@@ -220,7 +304,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               type="button"
               className={`hw-quick-btn ${selectedTool === 'hw-spout' ? 'selected' : ''}`}
               onClick={() => onSelectTool('hw-spout')}
-              title={`Place Spout (${formatMoney(SPOUT_BASE_COST)})`}
+              title={`Place Spout (${formatMoney(SPOUT_BASE_COST, cur)})`}
             >
               <Workflow size={13} className="hw-icon purple" />
               <span>Spout</span>
@@ -232,14 +316,14 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               type="button"
               className={`hw-quick-btn ${selectedTool === 'hw-wall' ? 'selected' : ''}`}
               onClick={() => onSelectTool('hw-wall')}
-              title={`Build Wall (${formatMoney(WALL_COST)}/cell)`}
+              title={`Build Wall (${formatMoney(WALL_COST, cur)}/cell)`}
             >
               <Square size={13} className="hw-icon muted" />
               <span>Wall</span>
             </button>
           )}
 
-          {wallUnlocked && (
+          {anyWallUnlocked && (
             <div className="hw-quick-history">
               <button
                 type="button"
@@ -289,14 +373,15 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             </div>
           </div>
 
-          {drainUnlocked && (
+          {(drainUnlocked || magicWallsUnlocked) && (
             <div className="eraser-filter-group hw-sub" role="group" aria-label="Hardware erase filter">
               <span className="brush-label">Hardware</span>
               <div className="eraser-filter-pills">
                 {HW_ERASER_CATEGORIES.map((cat) => {
                   const locked =
+                    (cat.key === 'drain' && !drainUnlocked) ||
                     (cat.key === 'spout' && !spoutUnlocked) ||
-                    (cat.key === 'wall' && !wallUnlocked);
+                    (cat.key === 'wall' && !anyWallUnlocked);
                   if (locked) return null;
                   const active = hardwareEraseFilter[cat.key];
                   return (

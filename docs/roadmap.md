@@ -126,5 +126,5 @@ Introduce **new cellular automata physics** rather than reskinning World 1's `A 
 - [x] **Phase 1A — Phase Progression** — Replace individual material unlocks with Phases 0–4 gating materials, Brush/Workspace upgrade levels, and Hardware tab
 - [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell, Undo/Redo), unified Material/Hardware Erase & Sell filters, independently upgradeable/downgradeable Drains (\$100M each, `r=2→32`, category & specific-material filters), independently upgradeable/downgradeable Spouts (\$1B each, `1/8t→8/t`, per-spout pause, Ice excluded), alignment snapping, 1px nudge, straight-line drawing & `$/s` telemetry
 - [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$250B
-- [ ] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$250B portal, 3-color timed Magic Walls)
+- [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$250B portal, 3-color timed Magic Walls)
 - [ ] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)

@@ -3,10 +3,13 @@ import {
   DRAIN_SIZE_TIERS,
   DrainNode,
   HardwareEraseFilter,
+  MAGIC_WALL_META,
   SpoutNode,
+  WallType,
 } from '../engine/hardware';
-import { MATERIALS, MaterialId } from '../engine/materials';
+import { MaterialId } from '../engine/materials';
 import { DustSimulation, EraserFilter } from '../engine/simulation';
+import { WorldDef } from '../engine/worlds';
 
 export type BrushTool =
   | MaterialId
@@ -14,7 +17,10 @@ export type BrushTool =
   | 'hw-select'
   | 'hw-drain'
   | 'hw-spout'
-  | 'hw-wall';
+  | 'hw-wall'
+  | 'hw-mwall-0'
+  | 'hw-mwall-1'
+  | 'hw-mwall-2';
 
 export type SelectedHardware = { kind: 'drain' | 'spout'; id: number } | null;
 
@@ -22,12 +28,14 @@ export interface HoverInspectInfo {
   x: number;
   y: number;
   materialId: MaterialId;
+  wallType: number;
   isWall: boolean;
   hardware: SelectedHardware;
 }
 
 interface SandboxCanvasProps {
   simRef: React.MutableRefObject<DustSimulation>;
+  world: WorldDef;
   selectedTool: BrushTool;
   brushRadius: number;
   lineMode: boolean;
@@ -73,7 +81,10 @@ function clampPan(
   };
 }
 
-function getDrainPalette(drain: DrainNode): {
+function getDrainPalette(
+  drain: DrainNode,
+  world: WorldDef
+): {
   stroke: string;
   bg: string;
   badgeBg: string;
@@ -89,14 +100,16 @@ function getDrainPalette(drain: DrainNode): {
       };
     }
     if (drain.materialFilter.length === 1) {
-      const m = MATERIALS[drain.materialFilter[0]];
-      const [r, g, b] = m.color;
-      return {
-        stroke: `rgba(${r}, ${g}, ${b}, 0.9)`,
-        bg: `rgba(${r}, ${g}, ${b}, 0.14)`,
-        badgeBg: m.hex,
-        badgeText: getContrastText(m.color),
-      };
+      const m = world.materials[drain.materialFilter[0]];
+      if (m) {
+        const [r, g, b] = m.color;
+        return {
+          stroke: `rgba(${r}, ${g}, ${b}, 0.9)`,
+          bg: `rgba(${r}, ${g}, ${b}, 0.14)`,
+          badgeBg: m.hex,
+          badgeText: getContrastText(m.color),
+        };
+      }
     }
     return {
       stroke: 'rgba(34, 211, 238, 0.9)',
@@ -154,6 +167,7 @@ function getContrastText(rgb: [number, number, number]): string {
 
 export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   simRef,
+  world,
   selectedTool,
   brushRadius,
   lineMode,
@@ -329,11 +343,13 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     const sim = simRef.current;
     const idx = sim.index(pos.x, pos.y);
     const hwHit = sim.findHardwareAt(pos.x, pos.y, 3);
+    const wt = sim.walls[idx];
     onHoverInspectRef.current({
       x: pos.x,
       y: pos.y,
       materialId: sim.cells[idx] as MaterialId,
-      isWall: sim.walls[idx] !== 0,
+      wallType: wt,
+      isWall: wt !== 0,
       hardware: hwHit,
     });
   };
@@ -360,12 +376,25 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       return;
     }
 
-    if (tool === 'hw-wall') {
+    if (
+      tool === 'hw-wall' ||
+      tool === 'hw-mwall-0' ||
+      tool === 'hw-mwall-1' ||
+      tool === 'hw-mwall-2'
+    ) {
       if (!wallHistoryPushedRef.current) {
         sim.pushWallHistory();
         wallHistoryPushedRef.current = true;
       }
-      const res = sim.paintWallLine(x0, y0, x1, y1, r, moneyRef.current);
+      const wallType: WallType =
+        tool === 'hw-mwall-0'
+          ? WallType.MAGIC_RED
+          : tool === 'hw-mwall-1'
+            ? WallType.MAGIC_BLUE
+            : tool === 'hw-mwall-2'
+              ? WallType.MAGIC_GOLD
+              : WallType.STONE;
+      const res = sim.paintWallLine(x0, y0, x1, y1, r, moneyRef.current, wallType);
       if (res.refunded > 0) {
         onRefundRef.current(res.refunded);
       }
@@ -771,6 +800,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     previewColor = '#f87171';
   } else if (selectedTool === 'hw-wall') {
     previewColor = '#94a3b8';
+  } else if (selectedTool === 'hw-mwall-0') {
+    previewColor = MAGIC_WALL_META[0].hex;
+  } else if (selectedTool === 'hw-mwall-1') {
+    previewColor = MAGIC_WALL_META[1].hex;
+  } else if (selectedTool === 'hw-mwall-2') {
+    previewColor = MAGIC_WALL_META[2].hex;
   } else if (selectedTool === 'hw-drain') {
     previewColor = '#34d399';
     previewRadius = DRAIN_SIZE_TIERS[0].radius;
@@ -781,7 +816,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     previewColor = '#facc15';
     previewRadius = 2;
   } else {
-    previewColor = MATERIALS[selectedTool].hex;
+    previewColor = world.materials[selectedTool]?.hex ?? '#38bdf8';
   }
 
   const diameterPct = ((previewRadius * 2 + 1) / workspaceSize) * 100;
@@ -858,7 +893,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
               const ringPct = ((tier.radius * 2 + 1) / workspaceSize) * 100;
               const isSelected =
                 selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
-              const palette = getDrainPalette(d);
+              const palette = getDrainPalette(d, world);
               return (
                 <React.Fragment key={`drain-${d.id}`}>
                   <div
@@ -888,7 +923,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
             })}
 
             {spouts.map((s) => {
-              const mat = MATERIALS[s.materialId];
+              const mat = world.materials[s.materialId] ?? world.materials[world.starterMaterialId];
               const isSelected =
                 selectedHardware?.kind === 'spout' && selectedHardware.id === s.id;
               return (

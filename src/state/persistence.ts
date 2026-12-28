@@ -6,26 +6,32 @@ import {
   computeSpoutInvestedCost,
   decodeUint8Base64,
   encodeUint8Base64,
+  inspectWallMask,
 } from '../engine/blueprints';
 import {
   DRAIN_SIZE_TIERS,
   DrainNode,
+  MagicGateConfig,
+  MagicGateMode,
   SPOUT_THROUGHPUT_TIERS,
   SpoutNode,
+  WallType,
+  createDefaultMagicGates,
 } from '../engine/hardware';
-import { BASE_MATERIAL_IDS, MATERIAL_COUNT, MaterialId } from '../engine/materials';
-import { REACTIONS } from '../engine/reactions';
+import { MaterialId } from '../engine/materials';
+import { WORLD_1_DEF } from '../engine/world1';
+import { WORLD_2_DEF } from '../engine/world2';
 import {
-  BRUSH_TIERS,
-  PHASE_TIERS,
-  WORKSPACE_TIERS,
-  getUnlockedMaterialsForPhase,
-} from '../engine/upgrades';
+  WorldDef,
+  WorldId,
+  getWorldUnlockedMaterialsForPhase,
+  getWorldValidSpoutMaterials,
+} from '../engine/worlds';
 
-const STORAGE_KEY = 'dust_game_save_v1';
+const STORAGE_KEY_V1 = 'dust_game_save_v1';
+const STORAGE_KEY_V2 = 'dust_game_save_v2';
 
-export interface SavedGameState {
-  version: 1;
+export interface SavedWorldState {
   money: number;
   lifetimeEarned: number;
   totalSoldParticles: number;
@@ -39,24 +45,28 @@ export interface SavedGameState {
   pinnedRecipes: string[];
   sellFilter: { base: boolean; intermediate: boolean; keystone: boolean };
   sellHardwareFilter: { drain: boolean; spout: boolean; wall: boolean };
-  wideMode: boolean;
   gridWidth: number;
   gridHeight: number;
   gridBase64: string;
   wallsBase64: string;
   drains: DrainNode[];
   spouts: SpoutNode[];
+  magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   blueprints: Array<ReactorBlueprint | null>;
 }
 
-const VALID_SPOUT_MATERIALS = new Set<MaterialId>(
-  BASE_MATERIAL_IDS.filter((id) => id !== MaterialId.ICE)
-);
+/** Legacy v1 save shape kept for backwards-compatible loading and tests */
+export interface SavedGameState extends SavedWorldState {
+  version: 1;
+  wideMode: boolean;
+}
 
-function sanitizeSpoutMaterial(matId: unknown): MaterialId {
-  return typeof matId === 'number' && VALID_SPOUT_MATERIALS.has(matId as MaterialId)
-    ? (matId as MaterialId)
-    : MaterialId.DUST;
+export interface SavedAppState {
+  version: 2;
+  activeWorld: WorldId;
+  unlockedWorlds: WorldId[];
+  wideMode: boolean;
+  worlds: Record<WorldId, SavedWorldState>;
 }
 
 export function encodeGrid(cells: Uint8Array): string {
@@ -69,7 +79,15 @@ export function decodeGrid(base64: string): Uint8Array {
 
 export function saveGame(state: SavedGameState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY_V1, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function saveMultiWorldGame(state: SavedAppState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors gracefully
   }
@@ -113,299 +131,452 @@ export function inferLegacyPhase(
   return inferred;
 }
 
+function sanitizeMagicGates(
+  raw: unknown
+): [MagicGateConfig, MagicGateConfig, MagicGateConfig] {
+  const defaults = createDefaultMagicGates();
+  if (!Array.isArray(raw)) return defaults;
+  return [0, 1, 2].map((i) => {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') return defaults[i];
+    const obj = item as Partial<MagicGateConfig>;
+    const mode: MagicGateMode =
+      obj.mode === 'open' || obj.mode === 'closed' || obj.mode === 'timer'
+        ? obj.mode
+        : defaults[i].mode;
+    return {
+      mode,
+      closedTicks: Math.max(1, Math.min(3600, Math.floor(Number(obj.closedTicks) || defaults[i].closedTicks))),
+      openTicks: Math.max(1, Math.min(3600, Math.floor(Number(obj.openTicks) || defaults[i].openTicks))),
+      phaseOffset: Math.max(0, Math.min(3600, Math.floor(Number(obj.phaseOffset) || 0))),
+    };
+  }) as [MagicGateConfig, MagicGateConfig, MagicGateConfig];
+}
+
+export function createEmptyWorldState(world: WorldDef): SavedWorldState {
+  const starterSize = world.workspaceTiers[0].size;
+  const starterMat = world.starterMaterialId as MaterialId;
+  return {
+    money: 0,
+    lifetimeEarned: 0,
+    totalSoldParticles: 0,
+    phase: 0,
+    workspaceLevel: 0,
+    maxWorkspaceLevel: 0,
+    brushLevel: 0,
+    unlockedMaterials: [starterMat],
+    discoveredMaterials: [starterMat],
+    discoveredRecipes: [],
+    pinnedRecipes: [],
+    sellFilter: { base: true, intermediate: true, keystone: true },
+    sellHardwareFilter: { drain: false, spout: false, wall: false },
+    gridWidth: starterSize,
+    gridHeight: starterSize,
+    gridBase64: '',
+    wallsBase64: '',
+    drains: [],
+    spouts: [],
+    magicGates: createDefaultMagicGates(),
+    blueprints: Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null),
+  };
+}
+
+export function sanitizeWorldState(
+  parsed: Partial<SavedWorldState> | null | undefined,
+  world: WorldDef
+): SavedWorldState {
+  if (!parsed || typeof parsed !== 'object') {
+    return createEmptyWorldState(world);
+  }
+
+  const validSpoutMats = getWorldValidSpoutMaterials(world);
+  const starterMat = world.starterMaterialId as MaterialId;
+  const sanitizeSpoutMat = (matId: unknown): MaterialId =>
+    typeof matId === 'number' && validSpoutMats.has(matId)
+      ? (matId as MaterialId)
+      : starterMat;
+
+  const workspaceLevel = Math.max(
+    0,
+    Math.min(world.workspaceTiers.length - 1, Number(parsed.workspaceLevel) || 0)
+  );
+  const maxWorkspaceLevel = Math.max(
+    workspaceLevel,
+    Math.min(
+      world.workspaceTiers.length - 1,
+      typeof parsed.maxWorkspaceLevel === 'number'
+        ? Math.floor(parsed.maxWorkspaceLevel)
+        : workspaceLevel
+    )
+  );
+  const brushLevel = Math.max(
+    0,
+    Math.min(world.brushTiers.length - 1, Number(parsed.brushLevel) || 0)
+  );
+
+  const legacyUnlocked = Array.isArray(parsed.unlockedMaterials)
+    ? (Array.from(new Set([starterMat, ...parsed.unlockedMaterials])) as MaterialId[])
+    : [starterMat];
+
+  const phase =
+    typeof parsed.phase === 'number' && Number.isFinite(parsed.phase)
+      ? Math.max(0, Math.min(world.phases.length - 1, Math.floor(parsed.phase)))
+      : world.id === 'world1'
+        ? inferLegacyPhase(legacyUnlocked, workspaceLevel, brushLevel)
+        : 0;
+
+  const unlockedMaterials = Array.from(
+    getWorldUnlockedMaterialsForPhase(world, phase)
+  ) as MaterialId[];
+  const expectedSize = world.workspaceTiers[workspaceLevel].size;
+
+  const discoveredMaterials = Array.isArray(parsed.discoveredMaterials)
+    ? (Array.from(
+        new Set([
+          starterMat,
+          ...unlockedMaterials,
+          ...parsed.discoveredMaterials.filter(
+            (id): id is MaterialId =>
+              typeof id === 'number' && id > 0 && id < world.materialCount
+          ),
+        ])
+      ) as MaterialId[])
+    : [...unlockedMaterials];
+
+  const discoveredRecipes = Array.isArray(parsed.discoveredRecipes)
+    ? Array.from(
+        new Set(
+          parsed.discoveredRecipes.filter((id): id is string => typeof id === 'string')
+        )
+      )
+    : world.reactions
+        .filter(
+          (r) =>
+            !r.transformOnly &&
+            r.kind !== 'drop-charge' &&
+            r.kind !== 'aura' &&
+            discoveredMaterials.includes(r.product as MaterialId)
+        )
+        .map((r) => r.id);
+
+  const drains: DrainNode[] = Array.isArray(parsed.drains)
+    ? parsed.drains
+        .filter(
+          (d): d is DrainNode =>
+            typeof d === 'object' &&
+            d !== null &&
+            typeof d.id === 'number' &&
+            typeof d.x === 'number' &&
+            typeof d.y === 'number'
+        )
+        .map((d) => {
+          const sizeLevel = Math.max(
+            0,
+            Math.min(DRAIN_SIZE_TIERS.length - 1, Number(d.sizeLevel) || 0)
+          );
+          return {
+            id: d.id,
+            x: Math.floor(d.x),
+            y: Math.floor(d.y),
+            sizeLevel,
+            filter: {
+              base: Boolean(d.filter?.base),
+              intermediate: Boolean(d.filter?.intermediate),
+              keystone: Boolean(d.filter?.keystone),
+            },
+            materialFilter: Array.isArray(d.materialFilter)
+              ? (Array.from(
+                  new Set(
+                    d.materialFilter.filter(
+                      (id): id is MaterialId =>
+                        typeof id === 'number' && id > 0 && id < world.materialCount
+                    )
+                  )
+                ) as MaterialId[])
+              : undefined,
+            investedCost: computeDrainInvestedCost(sizeLevel),
+          };
+        })
+    : [];
+
+  const spouts: SpoutNode[] = Array.isArray(parsed.spouts)
+    ? parsed.spouts
+        .filter(
+          (s): s is SpoutNode =>
+            typeof s === 'object' &&
+            s !== null &&
+            typeof s.id === 'number' &&
+            typeof s.x === 'number' &&
+            typeof s.y === 'number'
+        )
+        .map((s) => {
+          const throughputLevel = Math.max(
+            0,
+            Math.min(
+              SPOUT_THROUGHPUT_TIERS.length - 1,
+              Number(s.throughputLevel) || 0
+            )
+          );
+          return {
+            id: s.id,
+            x: Math.floor(s.x),
+            y: Math.floor(s.y),
+            materialId: sanitizeSpoutMat(s.materialId),
+            throughputLevel,
+            cooldown: 0,
+            paused: Boolean(s.paused),
+            investedCost: computeSpoutInvestedCost(throughputLevel),
+          };
+        })
+    : [];
+
+  const blueprints: Array<ReactorBlueprint | null> = Array.from(
+    { length: BLUEPRINT_SLOT_COUNT },
+    (_, idx) => {
+      const rawBp = Array.isArray(parsed.blueprints) ? parsed.blueprints[idx] : null;
+      if (!rawBp || typeof rawBp !== 'object') return null;
+      const bpWsLevel = Math.max(
+        0,
+        Math.min(world.workspaceTiers.length - 1, Number(rawBp.workspaceLevel) || 0)
+      );
+      const bpDrains: DrainNode[] = Array.isArray(rawBp.drains)
+        ? rawBp.drains
+            .filter(
+              (d): d is DrainNode =>
+                typeof d === 'object' &&
+                d !== null &&
+                typeof d.x === 'number' &&
+                typeof d.y === 'number'
+            )
+            .map((d, i) => {
+              const sizeLevel = Math.max(
+                0,
+                Math.min(DRAIN_SIZE_TIERS.length - 1, Number(d.sizeLevel) || 0)
+              );
+              return {
+                id: Number(d.id) || i + 1,
+                x: Math.floor(d.x),
+                y: Math.floor(d.y),
+                sizeLevel,
+                filter: {
+                  base: Boolean(d.filter?.base),
+                  intermediate: Boolean(d.filter?.intermediate),
+                  keystone: Boolean(d.filter?.keystone),
+                },
+                materialFilter: Array.isArray(d.materialFilter)
+                  ? (Array.from(
+                      new Set(
+                        d.materialFilter.filter(
+                          (id): id is MaterialId =>
+                            typeof id === 'number' && id > 0 && id < world.materialCount
+                        )
+                      )
+                    ) as MaterialId[])
+                  : undefined,
+                investedCost: computeDrainInvestedCost(sizeLevel),
+              };
+            })
+        : [];
+      const bpSpouts: SpoutNode[] = Array.isArray(rawBp.spouts)
+        ? rawBp.spouts
+            .filter(
+              (s): s is SpoutNode =>
+                typeof s === 'object' &&
+                s !== null &&
+                typeof s.x === 'number' &&
+                typeof s.y === 'number'
+            )
+            .map((s, i) => {
+              const throughputLevel = Math.max(
+                0,
+                Math.min(
+                  SPOUT_THROUGHPUT_TIERS.length - 1,
+                  Number(s.throughputLevel) || 0
+                )
+              );
+              return {
+                id: Number(s.id) || i + 1,
+                x: Math.floor(s.x),
+                y: Math.floor(s.y),
+                materialId: sanitizeSpoutMat(s.materialId),
+                throughputLevel,
+                cooldown: 0,
+                paused: Boolean(s.paused),
+                investedCost: computeSpoutInvestedCost(throughputLevel),
+              };
+            })
+        : [];
+
+      const bpSize = world.workspaceTiers[bpWsLevel].size;
+      const bpLen = bpSize * bpSize;
+      const wallsBase64 = typeof rawBp.wallsBase64 === 'string' ? rawBp.wallsBase64 : '';
+      const iceBase64 = typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '';
+
+      const rawWalls = wallsBase64 ? decodeUint8Base64(wallsBase64) : null;
+      const wallStats = inspectWallMask(rawWalls, bpLen, world.supportsMagicWalls);
+
+      const rawIce = iceBase64 ? decodeUint8Base64(iceBase64) : null;
+      let iceCount = 0;
+      if (rawIce && world.blueprintDividerMaterialId !== null) {
+        const iLen = Math.min(bpLen, rawIce.length);
+        for (let i = 0; i < iLen; i++) {
+          const isStoneWall =
+            rawWalls !== null &&
+            i < rawWalls.length &&
+            rawWalls[i] === WallType.STONE;
+          if (rawIce[i] !== 0 && !isStoneWall) iceCount++;
+        }
+      }
+
+      return {
+        slotIndex: idx,
+        name:
+          typeof rawBp.name === 'string' && rawBp.name.trim()
+            ? rawBp.name.trim()
+            : `Blueprint ${idx + 1}`,
+        workspaceLevel: bpWsLevel,
+        size: bpSize,
+        wallsBase64: wallStats.wallCount > 0 ? wallsBase64 : '',
+        iceBase64: iceCount > 0 ? iceBase64 : '',
+        wallCount: wallStats.wallCount,
+        stoneWallCount: wallStats.stoneWallCount,
+        magicWallCount: wallStats.magicWallCount,
+        wallValue: wallStats.wallValue,
+        iceCount,
+        drains: bpDrains,
+        spouts: bpSpouts,
+        magicGates: world.supportsMagicWalls
+          ? sanitizeMagicGates(rawBp.magicGates)
+          : undefined,
+        totalCost: computeBlueprintCost(
+          wallStats.wallCount,
+          iceCount,
+          bpDrains,
+          bpSpouts,
+          world,
+          wallStats.wallValue
+        ),
+        savedAt: Number(rawBp.savedAt) || Date.now(),
+      };
+    }
+  );
+
+  return {
+    money: Math.max(0, Number(parsed.money) || 0),
+    lifetimeEarned: Math.max(0, Number(parsed.lifetimeEarned) || 0),
+    totalSoldParticles: Math.max(0, Number(parsed.totalSoldParticles) || 0),
+    phase,
+    workspaceLevel,
+    maxWorkspaceLevel,
+    brushLevel,
+    unlockedMaterials,
+    discoveredMaterials,
+    discoveredRecipes,
+    pinnedRecipes: Array.isArray(parsed.pinnedRecipes)
+      ? Array.from(
+          new Set(parsed.pinnedRecipes.filter((id): id is string => typeof id === 'string'))
+        )
+      : [],
+    sellFilter:
+      parsed.sellFilter && typeof parsed.sellFilter === 'object'
+        ? {
+            base: Boolean(parsed.sellFilter.base),
+            intermediate: Boolean(parsed.sellFilter.intermediate),
+            keystone: Boolean(parsed.sellFilter.keystone),
+          }
+        : { base: true, intermediate: true, keystone: true },
+    sellHardwareFilter:
+      parsed.sellHardwareFilter && typeof parsed.sellHardwareFilter === 'object'
+        ? {
+            drain: Boolean(parsed.sellHardwareFilter.drain),
+            spout: Boolean(parsed.sellHardwareFilter.spout),
+            wall: Boolean(parsed.sellHardwareFilter.wall),
+          }
+        : { drain: false, spout: false, wall: false },
+    gridWidth: Number(parsed.gridWidth) || expectedSize,
+    gridHeight: Number(parsed.gridHeight) || expectedSize,
+    gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',
+    wallsBase64: typeof parsed.wallsBase64 === 'string' ? parsed.wallsBase64 : '',
+    drains,
+    spouts,
+    magicGates: sanitizeMagicGates(parsed.magicGates),
+    blueprints,
+  };
+}
+
+/** Legacy v1 loader (also used for migrating older saves and unit tests) */
 export function loadGame(): SavedGameState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY_V1);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedGameState>;
     if (parsed.version !== 1) return null;
-
-    const workspaceLevel = Math.max(
-      0,
-      Math.min(WORKSPACE_TIERS.length - 1, Number(parsed.workspaceLevel) || 0)
-    );
-    const maxWorkspaceLevel = Math.max(
-      workspaceLevel,
-      Math.min(
-        WORKSPACE_TIERS.length - 1,
-        typeof parsed.maxWorkspaceLevel === 'number'
-          ? Math.floor(parsed.maxWorkspaceLevel)
-          : workspaceLevel
-      )
-    );
-    const brushLevel = Math.max(
-      0,
-      Math.min(BRUSH_TIERS.length - 1, Number(parsed.brushLevel) || 0)
-    );
-    const legacyUnlocked = Array.isArray(parsed.unlockedMaterials)
-      ? (Array.from(new Set([MaterialId.DUST, ...parsed.unlockedMaterials])) as MaterialId[])
-      : [MaterialId.DUST];
-
-    const phase =
-      typeof parsed.phase === 'number' && Number.isFinite(parsed.phase)
-        ? Math.max(0, Math.min(PHASE_TIERS.length - 1, Math.floor(parsed.phase)))
-        : inferLegacyPhase(legacyUnlocked, workspaceLevel, brushLevel);
-
-    const unlockedMaterials = Array.from(getUnlockedMaterialsForPhase(phase));
-    const expectedSize = WORKSPACE_TIERS[workspaceLevel].size;
-
-    const discoveredMaterials = Array.isArray(parsed.discoveredMaterials)
-      ? (Array.from(
-          new Set([MaterialId.DUST, ...unlockedMaterials, ...parsed.discoveredMaterials])
-        ) as MaterialId[])
-      : [...unlockedMaterials];
-    const discoveredRecipes = Array.isArray(parsed.discoveredRecipes)
-      ? Array.from(
-          new Set(
-            parsed.discoveredRecipes.filter((id): id is string => typeof id === 'string')
-          )
-        )
-      : REACTIONS.filter(
-          (r) => !r.transformOnly && discoveredMaterials.includes(r.product)
-        ).map((r) => r.id);
-
-    const drains: DrainNode[] = Array.isArray(parsed.drains)
-      ? parsed.drains
-          .filter(
-            (d): d is DrainNode =>
-              typeof d === 'object' &&
-              d !== null &&
-              typeof d.id === 'number' &&
-              typeof d.x === 'number' &&
-              typeof d.y === 'number'
-          )
-          .map((d) => {
-            const sizeLevel = Math.max(
-              0,
-              Math.min(DRAIN_SIZE_TIERS.length - 1, Number(d.sizeLevel) || 0)
-            );
-            return {
-              id: d.id,
-              x: Math.floor(d.x),
-              y: Math.floor(d.y),
-              sizeLevel,
-              filter: {
-                base: Boolean(d.filter?.base),
-                intermediate: Boolean(d.filter?.intermediate),
-                keystone: Boolean(d.filter?.keystone),
-              },
-              materialFilter: Array.isArray(d.materialFilter)
-                ? (Array.from(
-                    new Set(
-                      d.materialFilter.filter(
-                        (id): id is MaterialId =>
-                          typeof id === 'number' && id > 0 && id < MATERIAL_COUNT
-                      )
-                    )
-                  ) as MaterialId[])
-                : undefined,
-              investedCost: computeDrainInvestedCost(sizeLevel),
-            };
-          })
-      : [];
-
-    const spouts: SpoutNode[] = Array.isArray(parsed.spouts)
-      ? parsed.spouts
-          .filter(
-            (s): s is SpoutNode =>
-              typeof s === 'object' &&
-              s !== null &&
-              typeof s.id === 'number' &&
-              typeof s.x === 'number' &&
-              typeof s.y === 'number'
-          )
-          .map((s) => {
-            const throughputLevel = Math.max(
-              0,
-              Math.min(
-                SPOUT_THROUGHPUT_TIERS.length - 1,
-                Number(s.throughputLevel) || 0
-              )
-            );
-            return {
-              id: s.id,
-              x: Math.floor(s.x),
-              y: Math.floor(s.y),
-              materialId: sanitizeSpoutMaterial(s.materialId),
-              throughputLevel,
-              cooldown: 0,
-              paused: Boolean(s.paused),
-              investedCost: computeSpoutInvestedCost(throughputLevel),
-            };
-          })
-      : [];
-
-    const blueprints: Array<ReactorBlueprint | null> = Array.from(
-      { length: BLUEPRINT_SLOT_COUNT },
-      (_, idx) => {
-        const rawBp = Array.isArray(parsed.blueprints) ? parsed.blueprints[idx] : null;
-        if (!rawBp || typeof rawBp !== 'object') return null;
-        const bpWsLevel = Math.max(
-          0,
-          Math.min(WORKSPACE_TIERS.length - 1, Number(rawBp.workspaceLevel) || 0)
-        );
-        const bpDrains: DrainNode[] = Array.isArray(rawBp.drains)
-          ? rawBp.drains
-              .filter(
-                (d): d is DrainNode =>
-                  typeof d === 'object' &&
-                  d !== null &&
-                  typeof d.x === 'number' &&
-                  typeof d.y === 'number'
-              )
-              .map((d, i) => {
-                const sizeLevel = Math.max(
-                  0,
-                  Math.min(DRAIN_SIZE_TIERS.length - 1, Number(d.sizeLevel) || 0)
-                );
-                return {
-                  id: Number(d.id) || i + 1,
-                  x: Math.floor(d.x),
-                  y: Math.floor(d.y),
-                  sizeLevel,
-                  filter: {
-                    base: Boolean(d.filter?.base),
-                    intermediate: Boolean(d.filter?.intermediate),
-                    keystone: Boolean(d.filter?.keystone),
-                  },
-                  materialFilter: Array.isArray(d.materialFilter)
-                    ? (Array.from(
-                        new Set(
-                          d.materialFilter.filter(
-                            (id): id is MaterialId =>
-                              typeof id === 'number' && id > 0 && id < MATERIAL_COUNT
-                          )
-                        )
-                      ) as MaterialId[])
-                    : undefined,
-                  investedCost: computeDrainInvestedCost(sizeLevel),
-                };
-              })
-          : [];
-        const bpSpouts: SpoutNode[] = Array.isArray(rawBp.spouts)
-          ? rawBp.spouts
-              .filter(
-                (s): s is SpoutNode =>
-                  typeof s === 'object' &&
-                  s !== null &&
-                  typeof s.x === 'number' &&
-                  typeof s.y === 'number'
-              )
-              .map((s, i) => {
-                const throughputLevel = Math.max(
-                  0,
-                  Math.min(
-                    SPOUT_THROUGHPUT_TIERS.length - 1,
-                    Number(s.throughputLevel) || 0
-                  )
-                );
-                return {
-                  id: Number(s.id) || i + 1,
-                  x: Math.floor(s.x),
-                  y: Math.floor(s.y),
-                  materialId: sanitizeSpoutMaterial(s.materialId),
-                  throughputLevel,
-                  cooldown: 0,
-                  paused: Boolean(s.paused),
-                  investedCost: computeSpoutInvestedCost(throughputLevel),
-                };
-              })
-          : [];
-        const bpSize = WORKSPACE_TIERS[bpWsLevel].size;
-        const bpLen = bpSize * bpSize;
-        const wallsBase64 = typeof rawBp.wallsBase64 === 'string' ? rawBp.wallsBase64 : '';
-        const iceBase64 = typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '';
-
-        // Recompute exact wall & ice counts from masks so totalCost always matches applyBlueprint()
-        const rawWalls = wallsBase64 ? decodeUint8Base64(wallsBase64) : null;
-        let wallCount = 0;
-        if (rawWalls) {
-          const wLen = Math.min(bpLen, rawWalls.length);
-          for (let i = 0; i < wLen; i++) {
-            if (rawWalls[i] !== 0) wallCount++;
-          }
-        }
-        const rawIce = iceBase64 ? decodeUint8Base64(iceBase64) : null;
-        let iceCount = 0;
-        if (rawIce) {
-          const iLen = Math.min(bpLen, rawIce.length);
-          for (let i = 0; i < iLen; i++) {
-            const hasWall = rawWalls !== null && i < rawWalls.length && rawWalls[i] !== 0;
-            if (rawIce[i] !== 0 && !hasWall) iceCount++;
-          }
-        }
-
-        return {
-          slotIndex: idx,
-          name:
-            typeof rawBp.name === 'string' && rawBp.name.trim()
-              ? rawBp.name.trim()
-              : `Blueprint ${idx + 1}`,
-          workspaceLevel: bpWsLevel,
-          size: bpSize,
-          wallsBase64: wallCount > 0 ? wallsBase64 : '',
-          iceBase64: iceCount > 0 ? iceBase64 : '',
-          wallCount,
-          iceCount,
-          drains: bpDrains,
-          spouts: bpSpouts,
-          totalCost: computeBlueprintCost(wallCount, iceCount, bpDrains, bpSpouts),
-          savedAt: Number(rawBp.savedAt) || Date.now(),
-        };
-      }
-    );
-
+    const world1 = sanitizeWorldState(parsed, WORLD_1_DEF);
     return {
       version: 1,
-      money: Math.max(0, Number(parsed.money) || 0),
-      lifetimeEarned: Math.max(0, Number(parsed.lifetimeEarned) || 0),
-      totalSoldParticles: Math.max(0, Number(parsed.totalSoldParticles) || 0),
-      phase,
-      workspaceLevel,
-      maxWorkspaceLevel,
-      brushLevel,
-      unlockedMaterials,
-      discoveredMaterials,
-      discoveredRecipes,
-      pinnedRecipes: Array.isArray(parsed.pinnedRecipes)
-        ? Array.from(
-            new Set(parsed.pinnedRecipes.filter((id): id is string => typeof id === 'string'))
-          )
-        : [],
-      sellFilter:
-        parsed.sellFilter && typeof parsed.sellFilter === 'object'
-          ? {
-              base: Boolean(parsed.sellFilter.base),
-              intermediate: Boolean(parsed.sellFilter.intermediate),
-              keystone: Boolean(parsed.sellFilter.keystone),
-            }
-          : { base: true, intermediate: true, keystone: true },
-      sellHardwareFilter:
-        parsed.sellHardwareFilter && typeof parsed.sellHardwareFilter === 'object'
-          ? {
-              drain: Boolean(parsed.sellHardwareFilter.drain),
-              spout: Boolean(parsed.sellHardwareFilter.spout),
-              wall: Boolean(parsed.sellHardwareFilter.wall),
-            }
-          : { drain: false, spout: false, wall: false },
-      wideMode:
-        typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
-      gridWidth: Number(parsed.gridWidth) || expectedSize,
-      gridHeight: Number(parsed.gridHeight) || expectedSize,
-      gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',
-      wallsBase64: typeof parsed.wallsBase64 === 'string' ? parsed.wallsBase64 : '',
-      drains,
-      spouts,
-      blueprints,
+      wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
+      ...world1,
     };
   } catch {
     return null;
   }
 }
 
+/** Multi-world v2 loader with seamless automatic migration from v1 saves */
+export function loadMultiWorldGame(): SavedAppState | null {
+  try {
+    const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<SavedAppState>;
+      if (parsed.version === 2 && parsed.worlds && typeof parsed.worlds === 'object') {
+        const unlockedSet = new Set<WorldId>(['world1']);
+        if (Array.isArray(parsed.unlockedWorlds)) {
+          for (const id of parsed.unlockedWorlds) {
+            if (id === 'world1' || id === 'world2') {
+              unlockedSet.add(id);
+            }
+          }
+        }
+        const unlockedWorlds = Array.from(unlockedSet);
+        const activeWorld: WorldId =
+          parsed.activeWorld === 'world2' && unlockedSet.has('world2')
+            ? 'world2'
+            : 'world1';
+        return {
+          version: 2,
+          activeWorld,
+          unlockedWorlds,
+          wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
+          worlds: {
+            world1: sanitizeWorldState(parsed.worlds.world1, WORLD_1_DEF),
+            world2: sanitizeWorldState(parsed.worlds.world2, WORLD_2_DEF),
+          },
+        };
+      }
+    }
+  } catch {
+    // Fall through to legacy v1 migration
+  }
+
+  const legacy = loadGame();
+  if (!legacy) return null;
+  const { version: _v, wideMode, ...world1State } = legacy;
+  return {
+    version: 2,
+    activeWorld: 'world1',
+    unlockedWorlds: ['world1'],
+    wideMode,
+    worlds: {
+      world1: world1State,
+      world2: createEmptyWorldState(WORLD_2_DEF),
+    },
+  };
+}
+
 export function clearSavedGame(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY_V1);
+    localStorage.removeItem(STORAGE_KEY_V2);
   } catch {
     // Ignore
   }

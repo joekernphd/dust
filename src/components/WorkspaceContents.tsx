@@ -16,11 +16,13 @@ import {
   BlueprintLoadCheck,
   ReactorBlueprint,
 } from '../engine/blueprints';
-import { ALL_NON_EMPTY_MATERIALS, MaterialId } from '../engine/materials';
+import { MaterialId } from '../engine/materials';
 import { WorkspaceSummary } from '../engine/simulation';
+import { WorldDef } from '../engine/worlds';
 import { formatCount, formatMoney } from '../utils/format';
 
 interface WorkspaceContentsProps {
+  world: WorldDef;
   summary: WorkspaceSummary;
   lifetimeEarned: number;
   totalSoldParticles: number;
@@ -37,6 +39,7 @@ interface WorkspaceContentsProps {
 }
 
 export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
+  world,
   summary,
   lifetimeEarned,
   totalSoldParticles,
@@ -89,26 +92,31 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
     }
   };
 
-  const rows = ALL_NON_EMPTY_MATERIALS.map((mat) => {
-    const count = summary.counts[mat.id] ?? 0;
-    return {
-      mat,
-      count,
-      value: count * mat.sellValue,
-    };
-  })
+  const cur = world.currencySymbol;
+  const starterName = world.materials[world.starterMaterialId]?.name ?? 'Dust';
+  const rows = world.allNonEmptyMaterials
+    .map((mat) => {
+      const count = summary.counts[mat.id as MaterialId] ?? 0;
+      return {
+        mat,
+        count,
+        value: count * mat.sellValue,
+      };
+    })
     .filter((r) => r.count > 0)
     .sort((a, b) => b.value - a.value);
 
   const fillPct =
     summary.capacity > 0 ? (summary.totalParticles / summary.capacity) * 100 : 0;
 
-  const iceCount = summary.counts[MaterialId.ICE] ?? 0;
+  const dividerId = world.blueprintDividerMaterialId;
+  const dividerCount =
+    dividerId !== null ? (summary.counts[dividerId as MaterialId] ?? 0) : 0;
   const hasSavableLayout =
     summary.wallCount > 0 ||
     summary.drainCount > 0 ||
     summary.spoutCount > 0 ||
-    iceCount > 0;
+    dividerCount > 0;
   const hasAnythingInSpace =
     summary.totalParticles > 0 ||
     summary.wallCount > 0 ||
@@ -140,7 +148,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
 
         {rows.length === 0 ? (
           <div className="empty-state">
-            Workspace is empty. Pour some free <strong>Dust</strong> to get started!
+            Workspace is empty. Pour some free <strong>{starterName}</strong> to get started!
           </div>
         ) : (
           <div className="contents-list">
@@ -164,11 +172,11 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                       )}
                     </div>
                     <div className="content-sub">
-                      {formatCount(count)} × {formatMoney(mat.sellValue)}
+                      {formatCount(count)} × {formatMoney(mat.sellValue, cur)}
                     </div>
                   </div>
                 </div>
-                <div className="content-val">{formatMoney(value)}</div>
+                <div className="content-val">{formatMoney(value, cur)}</div>
               </div>
             ))}
           </div>
@@ -178,7 +186,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
       <section className="panel-section stats-grid">
         <div className="stat-box" onClick={() => handleStatClick('lifetime')}>
           <span className="stat-label">Lifetime Earned</span>
-          <span className="stat-value">{formatMoney(lifetimeEarned)}</span>
+          <span className="stat-value">{formatMoney(lifetimeEarned, cur)}</span>
         </div>
         <div className="stat-box" onClick={() => handleStatClick('sold')}>
           <span className="stat-label">Particles Sold</span>
@@ -199,8 +207,9 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
           <span>Reactor Blueprints</span>
         </div>
         <p className="section-hint">
-          Saves placed Walls, Drains, Spouts &amp; Ice dividers. Loading sells current
-          materials and refunds existing hardware before building the saved layout.
+          Saves placed Walls{world.supportsMagicWalls ? ' (Stone & Magic Gates)' : ''},
+          Drains, Spouts{dividerId !== null ? ' & Ice dividers' : ''}. Loading sells
+          current materials and refunds existing hardware before building the saved layout.
         </p>
 
         <div className="bp-list">
@@ -301,7 +310,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                       </div>
                     )}
                     <div className="upgrade-desc">
-                      {parts || 'Empty'} · Cost {formatMoney(bp.totalCost)}
+                      {parts || 'Empty'} · Cost {formatMoney(bp.totalCost, cur)}
                     </div>
                   </div>
 
@@ -328,7 +337,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                 {!check.ok && (
                   <div className="bp-blocked-note">
                     {check.shortfall !== undefined
-                      ? `Need ${formatMoney(check.shortfall)} more to build`
+                      ? `Need ${formatMoney(check.shortfall, cur)} more to build`
                       : check.reason}
                   </div>
                 )}

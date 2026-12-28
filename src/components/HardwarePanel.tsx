@@ -15,7 +15,9 @@ import {
   Pause,
   Play,
   Redo2,
+  Sparkles,
   Square,
+  Timer,
   Trash2,
   Undo2,
   Workflow,
@@ -23,8 +25,14 @@ import {
 import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
+  DRAIN_UNLOCK_PHASE,
   DrainNode,
   HardwareFilter,
+  MAGIC_WALL_COST,
+  MAGIC_WALL_META,
+  MagicGateConfig,
+  MagicGateMode,
+  MagicWallChannel,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
@@ -32,13 +40,8 @@ import {
   WALL_COST,
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
-import {
-  ALL_NON_EMPTY_MATERIALS,
-  BASE_MATERIAL_IDS,
-  MATERIALS,
-  MaterialCategory,
-  MaterialId,
-} from '../engine/materials';
+import { MaterialCategory, MaterialId } from '../engine/materials';
+import { WorldDef, getWorldValidSpoutMaterials } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 import { BrushTool, SelectedHardware } from './SandboxCanvas';
 
@@ -48,7 +51,12 @@ const FILTER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
   { key: 'keystone', label: 'Keystone' },
 ];
 
+const CLOSED_TICK_PRESETS = [30, 60, 90, 120, 240];
+const OPEN_TICK_PRESETS = [15, 30, 60, 90];
+const OFFSET_TICK_PRESETS = [0, 30, 60, 90];
+
 interface HardwarePanelProps {
+  world: WorldDef;
   phase: number;
   money: number;
   selectedTool: BrushTool;
@@ -80,6 +88,10 @@ interface HardwarePanelProps {
   canRedoWalls: boolean;
   onUndoWalls: () => void;
   onRedoWalls: () => void;
+  magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
+  magicGateClosed: [boolean, boolean, boolean];
+  onUpdateMagicGate: (channel: MagicWallChannel, patch: Partial<MagicGateConfig>) => void;
+  onToggleMagicGate: (channel: MagicWallChannel) => void;
   economyRates: {
     soldPerSec: number;
     spentPerSec: number;
@@ -88,6 +100,7 @@ interface HardwarePanelProps {
 }
 
 export const HardwarePanel: React.FC<HardwarePanelProps> = ({
+  world,
   phase,
   money,
   selectedTool,
@@ -119,10 +132,19 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   canRedoWalls,
   onUndoWalls,
   onRedoWalls,
+  magicGates,
+  magicGateClosed,
+  onUpdateMagicGate,
+  onToggleMagicGate,
   economyRates,
 }) => {
+  const cur = world.currencySymbol;
+  const magicWallsUnlocked =
+    world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
+  const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
+  const anyWallUnlocked = wallUnlocked || magicWallsUnlocked;
 
   const selectedDrain =
     selectedHardware?.kind === 'drain'
@@ -152,7 +174,6 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
     const panel = panelScrollRef.current;
     const inspector = inspectorRef.current;
     if (!panel || !inspector) return;
-    // Only scroll internally if the side panel is its own scroll container
     if (panel.scrollHeight <= panel.clientHeight + 2) return;
     const panelRect = panel.getBoundingClientRect();
     const inspRect = inspector.getBoundingClientRect();
@@ -160,12 +181,12 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
     panel.scrollTo({ top: targetTop, behavior: 'smooth' });
   }, [selectedHardware?.kind, selectedHardware?.id]);
 
-  // Exclude Ice from spout options
-  const spoutMaterialOptions = BASE_MATERIAL_IDS.filter(
-    (id) => id !== MaterialId.ICE && unlockedMaterials.has(id)
+  const validSpoutMats = getWorldValidSpoutMaterials(world);
+  const spoutMaterialOptions = world.baseMaterialIds.filter(
+    (id) => validSpoutMats.has(id) && unlockedMaterials.has(id as MaterialId)
   );
-  const discoveredMaterialList = ALL_NON_EMPTY_MATERIALS.filter((m) =>
-    discoveredMaterials.has(m.id)
+  const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
+    discoveredMaterials.has(m.id as MaterialId)
   );
 
   return (
@@ -174,7 +195,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         <Cpu size={15} />
         <div>
           <strong>Hardware</strong> stays intact when you click <strong>Sell</strong>.
-          Use <strong>Inspect</strong> to tap, drag, or nudge any Drain/Spout.
+          {magicWallsUnlocked
+            ? ' Toggle or time Magic Walls, and inspect Drains/Spouts below.'
+            : ' Use Inspect to tap, drag, or nudge any Drain/Spout.'}
         </div>
       </div>
 
@@ -183,13 +206,13 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
           <div className="stat-box">
             <span className="stat-label">Sold / s</span>
             <span className="stat-value rate-pos">
-              +{formatMoney(economyRates.soldPerSec)}
+              +{formatMoney(economyRates.soldPerSec, cur)}
             </span>
           </div>
           <div className="stat-box">
             <span className="stat-label">Spent / s</span>
             <span className="stat-value rate-neg">
-              -{formatMoney(economyRates.spentPerSec)}
+              -{formatMoney(economyRates.spentPerSec, cur)}
             </span>
           </div>
           <div className="stat-box">
@@ -200,8 +223,142 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               }`}
             >
               {economyRates.netPerSec >= 0 ? '+' : ''}
-              {formatMoney(economyRates.netPerSec)}
+              {formatMoney(economyRates.netPerSec, cur)}
             </span>
+          </div>
+        </section>
+      )}
+
+      {/* World 2 Magic Gates: 3 independent color-coded toggle/timer channels */}
+      {magicWallsUnlocked && (
+        <section className="panel-section">
+          <div className="section-heading">
+            <Sparkles size={14} />
+            <span>Magic Walls ({formatMoney(MAGIC_WALL_COST, cur)}/cell)</span>
+          </div>
+          <p className="section-hint">
+            Paint 3 separate gate channels. Toggle manually (Z / X / C) or put on a
+            repeating cycle timer. Particles trapped inside a closed gate freeze in stasis.
+          </p>
+
+          <div className="magic-gates-list">
+            {MAGIC_WALL_META.map((meta) => {
+              const toolId = `hw-mwall-${meta.channel}` as BrushTool;
+              const cfg = magicGates[meta.channel];
+              const closed = magicGateClosed[meta.channel];
+              const isPainting = selectedTool === toolId;
+              return (
+                <div
+                  key={meta.channel}
+                  className="upgrade-card magic-gate-card"
+                  style={{ borderColor: isPainting ? meta.hex : undefined }}
+                >
+                  <div className="magic-gate-top">
+                    <button
+                      type="button"
+                      className={`magic-gate-paint-pill ${isPainting ? 'active' : ''}`}
+                      style={{ '--gate-color': meta.hex } as React.CSSProperties}
+                      onClick={() => onSelectTool(toolId)}
+                    >
+                      <span
+                        className="swatch-dot"
+                        style={{ backgroundColor: meta.hex }}
+                      />
+                      <strong>{meta.name}</strong>
+                      <span className="unit-price">({meta.hotkey})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`magic-status-pill ${closed ? 'closed' : 'open'}`}
+                      onClick={() => onToggleMagicGate(meta.channel)}
+                    >
+                      {closed ? 'CLOSED' : 'OPEN'}
+                    </button>
+                  </div>
+
+                  <div className="drain-mode-toggle magic-mode-toggle" role="group">
+                    {(['closed', 'open', 'timer'] as MagicGateMode[]).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`drain-mode-btn ${cfg.mode === mode ? 'active' : ''}`}
+                        onClick={() => onUpdateMagicGate(meta.channel, { mode })}
+                      >
+                        {mode === 'timer' && <Timer size={10} />}
+                        {mode === 'closed'
+                          ? 'Closed'
+                          : mode === 'open'
+                            ? 'Open'
+                            : 'Timer'}
+                      </button>
+                    ))}
+                  </div>
+
+                  {cfg.mode === 'timer' && (
+                    <div className="magic-timer-grid">
+                      <div className="magic-timer-row">
+                        <span className="hw-config-label">Closed</span>
+                        <div className="brush-pills">
+                          {CLOSED_TICK_PRESETS.map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              className={`brush-pill ${
+                                cfg.closedTicks === t ? 'active' : ''
+                              }`}
+                              onClick={() =>
+                                onUpdateMagicGate(meta.channel, { closedTicks: t })
+                              }
+                            >
+                              {(t / 60).toFixed(t % 60 === 0 ? 0 : 1)}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="magic-timer-row">
+                        <span className="hw-config-label">Open</span>
+                        <div className="brush-pills">
+                          {OPEN_TICK_PRESETS.map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              className={`brush-pill ${
+                                cfg.openTicks === t ? 'active' : ''
+                              }`}
+                              onClick={() =>
+                                onUpdateMagicGate(meta.channel, { openTicks: t })
+                              }
+                            >
+                              {(t / 60).toFixed(t % 60 === 0 ? 0 : 2).replace(/0$/, '')}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="magic-timer-row">
+                        <span className="hw-config-label">Offset</span>
+                        <div className="brush-pills">
+                          {OFFSET_TICK_PRESETS.map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              className={`brush-pill ${
+                                cfg.phaseOffset === t ? 'active' : ''
+                              }`}
+                              onClick={() =>
+                                onUpdateMagicGate(meta.channel, { phaseOffset: t })
+                              }
+                            >
+                              {(t / 60).toFixed(t % 60 === 0 ? 0 : 1)}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -215,12 +372,17 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         <div className="hw-tools-grid cols-2">
           <button
             type="button"
-            className={`hw-tool-btn ${selectedTool === 'hw-select' ? 'selected' : ''}`}
-            onClick={() => onSelectTool('hw-select')}
+            disabled={!drainUnlocked}
+            className={`hw-tool-btn ${selectedTool === 'hw-select' ? 'selected' : ''} ${
+              !drainUnlocked ? 'locked' : ''
+            }`}
+            onClick={() => drainUnlocked && onSelectTool('hw-select')}
           >
             <MousePointerClick size={16} className="hw-icon gold" />
             <span className="hw-tool-name">Inspect</span>
-            <span className="hw-tool-cost">Tap / drag device</span>
+            <span className="hw-tool-cost">
+              {drainUnlocked ? 'Tap / drag device' : 'Phase 3'}
+            </span>
           </button>
 
           <button
@@ -234,7 +396,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
           </button>
         </div>
 
-        {wallUnlocked && (
+        {anyWallUnlocked && (
           <div className="hw-undo-row">
             <button
               type="button"
@@ -267,12 +429,21 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         <div className="hw-tools-grid cols-3">
           <button
             type="button"
-            className={`hw-tool-btn ${selectedTool === 'hw-drain' ? 'selected' : ''}`}
-            onClick={() => onSelectTool('hw-drain')}
+            disabled={!drainUnlocked}
+            className={`hw-tool-btn ${selectedTool === 'hw-drain' ? 'selected' : ''} ${
+              !drainUnlocked ? 'locked' : ''
+            }`}
+            onClick={() => drainUnlocked && onSelectTool('hw-drain')}
           >
-            <Filter size={16} className="hw-icon green" />
+            {drainUnlocked ? (
+              <Filter size={16} className="hw-icon green" />
+            ) : (
+              <Lock size={15} className="hw-icon muted" />
+            )}
             <span className="hw-tool-name">Drain</span>
-            <span className="hw-tool-cost">{formatMoney(DRAIN_BASE_COST)}</span>
+            <span className="hw-tool-cost">
+              {drainUnlocked ? formatMoney(DRAIN_BASE_COST, cur) : 'Phase 3'}
+            </span>
           </button>
 
           <button
@@ -290,7 +461,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             )}
             <span className="hw-tool-name">Spout</span>
             <span className="hw-tool-cost">
-              {spoutUnlocked ? formatMoney(SPOUT_BASE_COST) : 'Phase 4'}
+              {spoutUnlocked ? formatMoney(SPOUT_BASE_COST, cur) : 'Phase 4'}
             </span>
           </button>
 
@@ -309,16 +480,16 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             )}
             <span className="hw-tool-name">Wall</span>
             <span className="hw-tool-cost">
-              {wallUnlocked ? `${formatMoney(WALL_COST)}/cell` : 'Phase 4'}
+              {wallUnlocked ? `${formatMoney(WALL_COST, cur)}/cell` : 'Phase 4'}
             </span>
           </button>
         </div>
 
         {/* Placement defaults for Drain / Spout */}
-        {selectedTool === 'hw-drain' && (
+        {selectedTool === 'hw-drain' && drainUnlocked && (
           <div className="upgrade-card hw-config-box">
             <div className="hw-config-label">
-              New Drain Filter — tap canvas to place ({formatMoney(DRAIN_BASE_COST)})
+              New Drain Filter — tap canvas to place ({formatMoney(DRAIN_BASE_COST, cur)})
             </div>
             <div className="eraser-filter-pills">
               {FILTER_CATEGORIES.map((cat) => {
@@ -342,18 +513,18 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         {selectedTool === 'hw-spout' && spoutUnlocked && (
           <div className="upgrade-card hw-config-box">
             <div className="hw-config-label">
-              New Spout Material — tap canvas to place ({formatMoney(SPOUT_BASE_COST)})
+              New Spout Material — tap canvas to place ({formatMoney(SPOUT_BASE_COST, cur)})
             </div>
             <div className="spout-mat-pills">
               {spoutMaterialOptions.map((matId) => {
-                const mat = MATERIALS[matId];
+                const mat = world.materials[matId];
                 const active = placementSpoutMaterial === matId;
                 return (
                   <button
                     key={matId}
                     type="button"
                     className={`spout-mat-pill ${active ? 'active' : ''}`}
-                    onClick={() => onSelectPlacementSpoutMaterial(matId)}
+                    onClick={() => onSelectPlacementSpoutMaterial(matId as MaterialId)}
                   >
                     <span
                       className="swatch-dot"
@@ -391,7 +562,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     </div>
                     <div className="upgrade-desc">
                       Pos ({selectedDrain.x}, {selectedDrain.y}) · Value{' '}
-                      {formatMoney(selectedDrain.investedCost)}
+                      {formatMoney(selectedDrain.investedCost, cur)}
                     </div>
                   </div>
                 </div>
@@ -481,7 +652,8 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   <div className="specific-mat-wrap">
                     <div className="spout-mat-pills">
                       {discoveredMaterialList.map((mat) => {
-                        const active = selectedSpecific.includes(mat.id);
+                        const matId = mat.id as MaterialId;
+                        const active = selectedSpecific.includes(matId);
                         return (
                           <button
                             key={mat.id}
@@ -492,8 +664,8 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                             }`}
                             onClick={() => {
                               const next = active
-                                ? selectedSpecific.filter((id) => id !== mat.id)
-                                : [...selectedSpecific, mat.id];
+                                ? selectedSpecific.filter((id) => id !== matId)
+                                : [...selectedSpecific, matId];
                               onSetDrainMaterialFilter(selectedDrain.id, next);
                             }}
                           >
@@ -522,7 +694,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     onClick={() => onUpgradeDrain(selectedDrain.id)}
                   >
                     <ArrowUpCircle size={14} /> Upgrade Size to {nextTier.label} (r=
-                    {nextTier.radius}) — {formatMoney(nextTier.upgradeCost)}
+                    {nextTier.radius}) — {formatMoney(nextTier.upgradeCost, cur)}
                   </button>
                 ) : (
                   <div className="maxed-note">
@@ -538,7 +710,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   >
                     <ArrowDownCircle size={13} /> Downgrade to{' '}
                     {DRAIN_SIZE_TIERS[selectedDrain.sizeLevel - 1].label} (+
-                    {formatMoney(tier.upgradeCost)})
+                    {formatMoney(tier.upgradeCost, cur)})
                   </button>
                 )}
 
@@ -548,7 +720,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   onClick={() => onRemoveDrain(selectedDrain.id)}
                 >
                   <Trash2 size={13} /> Remove Drain (Refund{' '}
-                  {formatMoney(selectedDrain.investedCost)})
+                  {formatMoney(selectedDrain.investedCost, cur)})
                 </button>
               </div>
             );
@@ -579,7 +751,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     </div>
                     <div className="upgrade-desc">
                       Pos ({selectedSpout.x}, {selectedSpout.y}) · Value{' '}
-                      {formatMoney(selectedSpout.investedCost)}
+                      {formatMoney(selectedSpout.investedCost, cur)}
                     </div>
                   </div>
                   <button
@@ -640,14 +812,16 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 <div className="hw-config-label">Emitted Material</div>
                 <div className="spout-mat-pills">
                   {spoutMaterialOptions.map((matId) => {
-                    const mat = MATERIALS[matId];
+                    const mat = world.materials[matId];
                     const active = selectedSpout.materialId === matId;
                     return (
                       <button
                         key={matId}
                         type="button"
                         className={`spout-mat-pill ${active ? 'active' : ''}`}
-                        onClick={() => onChangeSpoutMaterial(selectedSpout.id, matId)}
+                        onClick={() =>
+                          onChangeSpoutMaterial(selectedSpout.id, matId as MaterialId)
+                        }
                       >
                         <span
                           className="swatch-dot"
@@ -667,7 +841,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     onClick={() => onUpgradeSpout(selectedSpout.id)}
                   >
                     <ArrowUpCircle size={14} /> Upgrade Rate to {nextTier.label} —{' '}
-                    {formatMoney(nextTier.upgradeCost)}
+                    {formatMoney(nextTier.upgradeCost, cur)}
                   </button>
                 ) : (
                   <div className="maxed-note">
@@ -683,7 +857,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   >
                     <ArrowDownCircle size={13} /> Downgrade to{' '}
                     {SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel - 1].label} (+
-                    {formatMoney(tier.upgradeCost)})
+                    {formatMoney(tier.upgradeCost, cur)})
                   </button>
                 )}
 
@@ -693,7 +867,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   onClick={() => onRemoveSpout(selectedSpout.id)}
                 >
                   <Trash2 size={13} /> Remove Spout (Refund{' '}
-                  {formatMoney(selectedSpout.investedCost)})
+                  {formatMoney(selectedSpout.investedCost, cur)})
                 </button>
               </div>
             );
@@ -711,8 +885,15 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
 
         {drains.length === 0 && spouts.length === 0 && wallCount === 0 ? (
           <div className="empty-state">
-            No hardware placed yet. Choose <strong>Drain</strong>
-            {spoutUnlocked ? ', Spout, or Wall' : ''} above and tap the canvas.
+            No hardware placed yet. Choose{' '}
+            <strong>
+              {drainUnlocked
+                ? spoutUnlocked
+                  ? 'Drain, Spout, or Wall'
+                  : 'Drain'
+                : 'a Magic Wall'}
+            </strong>{' '}
+            above and tap the canvas.
           </div>
         ) : (
           <div className="hw-device-list">
@@ -725,7 +906,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   ? d.materialFilter.length === 0
                     ? 'Off'
                     : d.materialFilter.length === 1
-                      ? MATERIALS[d.materialFilter[0]].name
+                      ? world.materials[d.materialFilter[0]]?.name ?? '1 mat'
                       : `${d.materialFilter.length} mats`
                   : [
                       d.filter.base && 'B',
@@ -760,7 +941,8 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               const tier =
                 SPOUT_THROUGHPUT_TIERS[s.throughputLevel] ??
                 SPOUT_THROUGHPUT_TIERS[0];
-              const mat = MATERIALS[s.materialId];
+              const mat =
+                world.materials[s.materialId] ?? world.materials[world.starterMaterialId];
               const isSelected =
                 selectedHardware?.kind === 'spout' && selectedHardware.id === s.id;
               return (
@@ -796,7 +978,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 onClick={onClearDevices}
               >
                 <Trash2 size={13} /> Clear Drains &amp; Spouts (Refund{' '}
-                {formatMoney(totalDeviceRefund)})
+                {formatMoney(totalDeviceRefund, cur)})
               </button>
             )}
           </div>

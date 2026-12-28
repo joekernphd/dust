@@ -3,16 +3,22 @@ import {
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
   DrainNode,
+  MAGIC_WALL_UNLOCK_PHASE,
+  MagicGateConfig,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
   SpoutNode,
   WALL_COST,
   WALL_UNLOCK_PHASE,
+  WallType,
+  getWallCellCost,
 } from './hardware';
-import { MATERIALS, MaterialId } from './materials';
+import { MaterialId } from './materials';
 import { DustSimulation } from './simulation';
-import { WORKSPACE_TIERS, getUnlockedMaterialsForPhase } from './upgrades';
+import { WORKSPACE_TIERS } from './upgrades';
+import { WorldDef, getWorldUnlockedMaterialsForPhase } from './worlds';
+import { WORLD_1_DEF } from './world1';
 
 export const BLUEPRINT_SLOT_COUNT = 3;
 
@@ -24,9 +30,13 @@ export interface ReactorBlueprint {
   wallsBase64: string;
   iceBase64: string;
   wallCount: number;
+  stoneWallCount?: number;
+  magicWallCount?: number;
+  wallValue?: number;
   iceCount: number;
   drains: DrainNode[];
   spouts: SpoutNode[];
+  magicGates?: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   totalCost: number;
   savedAt: number;
 }
@@ -77,7 +87,7 @@ export function computeSpoutInvestedCost(throughputLevel: number): number {
 }
 
 export function computeHardwareRefundValue(sim: DustSimulation): number {
-  let total = sim.getWallCount() * WALL_COST;
+  let total = sim.getWallValue();
   for (const d of sim.drains) {
     total += d.investedCost;
   }
@@ -87,14 +97,60 @@ export function computeHardwareRefundValue(sim: DustSimulation): number {
   return total;
 }
 
+export function inspectWallMask(
+  rawWalls: Uint8Array | null,
+  maxLen: number,
+  supportsMagicWalls: boolean
+): {
+  wallCount: number;
+  stoneWallCount: number;
+  magicWallCount: number;
+  wallValue: number;
+} {
+  let wallCount = 0;
+  let stoneWallCount = 0;
+  let magicWallCount = 0;
+  let wallValue = 0;
+  if (!rawWalls) {
+    return { wallCount, stoneWallCount, magicWallCount, wallValue };
+  }
+  const len = Math.min(maxLen, rawWalls.length);
+  for (let i = 0; i < len; i++) {
+    const rawW = rawWalls[i];
+    if (rawW === 0) continue;
+    const isMagic =
+      supportsMagicWalls &&
+      (rawW === WallType.MAGIC_RED ||
+        rawW === WallType.MAGIC_BLUE ||
+        rawW === WallType.MAGIC_GOLD);
+    const wt = isMagic ? rawW : WallType.STONE;
+    wallCount++;
+    if (isMagic) {
+      magicWallCount++;
+    } else {
+      stoneWallCount++;
+    }
+    wallValue += getWallCellCost(wt);
+  }
+  return { wallCount, stoneWallCount, magicWallCount, wallValue };
+}
+
 export function computeBlueprintCost(
-  wallCount: number,
+  wallCountOrValue: number,
   iceCount: number,
   drains: DrainNode[],
-  spouts: SpoutNode[]
+  spouts: SpoutNode[],
+  world: WorldDef = WORLD_1_DEF,
+  explicitWallValue?: number
 ): number {
-  const iceUnitCost = MATERIALS[MaterialId.ICE].buyCost ?? 0;
-  let total = wallCount * WALL_COST + iceCount * iceUnitCost;
+  const dividerId = world.blueprintDividerMaterialId;
+  const dividerUnitCost =
+    dividerId !== null ? (world.materials[dividerId]?.buyCost ?? 0) : 0;
+  const wallTotal =
+    explicitWallValue !== undefined
+      ? explicitWallValue
+      : wallCountOrValue * WALL_COST;
+  let total = wallTotal + iceCount * dividerUnitCost;
   for (const d of drains) {
     total += computeDrainInvestedCost(d.sizeLevel);
   }
@@ -105,9 +161,8 @@ export function computeBlueprintCost(
 }
 
 /**
- * Captures placed hardware (Walls, Drains, Spouts) plus solid Ice dividers.
- * Loose materials and reaction products are intentionally excluded so blueprints
- * can never duplicate value for free.
+ * Captures placed hardware (Stone/Magic Walls, Drains, Spouts, Magic Gate configs)
+ * plus solid divider material (Ice in World 1). Loose reaction products are excluded.
  */
 export function captureBlueprint(
   sim: DustSimulation,
@@ -115,16 +170,22 @@ export function captureBlueprint(
   slotIndex: number,
   name: string
 ): ReactorBlueprint {
+  const world = sim.world;
   const len = sim.width * sim.height;
+  const dividerId = world.blueprintDividerMaterialId;
   const iceMask = new Uint8Array(len);
   let iceCount = 0;
 
-  for (let i = 0; i < len; i++) {
-    if (sim.cells[i] === MaterialId.ICE && sim.walls[i] === 0) {
-      iceMask[i] = 1;
-      iceCount++;
+  if (dividerId !== null) {
+    for (let i = 0; i < len; i++) {
+      if (sim.cells[i] === dividerId && sim.walls[i] !== WallType.STONE) {
+        iceMask[i] = 1;
+        iceCount++;
+      }
     }
   }
+
+  const wallStats = inspectWallMask(sim.walls, len, world.supportsMagicWalls);
 
   const drains: DrainNode[] = sim.drains.map((d) => ({
     ...d,
@@ -139,20 +200,36 @@ export function captureBlueprint(
     investedCost: computeSpoutInvestedCost(s.throughputLevel),
   }));
 
-  const wallCount = sim.getWallCount();
-  const totalCost = computeBlueprintCost(wallCount, iceCount, drains, spouts);
+  const totalCost = computeBlueprintCost(
+    wallStats.wallCount,
+    iceCount,
+    drains,
+    spouts,
+    world,
+    wallStats.wallValue
+  );
 
   return {
     slotIndex,
     name: name.trim() || `Blueprint ${slotIndex + 1}`,
     workspaceLevel,
     size: sim.width,
-    wallsBase64: wallCount > 0 ? encodeUint8Base64(sim.walls) : '',
+    wallsBase64: wallStats.wallCount > 0 ? encodeUint8Base64(sim.walls) : '',
     iceBase64: iceCount > 0 ? encodeUint8Base64(iceMask) : '',
-    wallCount,
+    wallCount: wallStats.wallCount,
+    stoneWallCount: wallStats.stoneWallCount,
+    magicWallCount: wallStats.magicWallCount,
+    wallValue: wallStats.wallValue,
     iceCount,
     drains,
     spouts,
+    magicGates: world.supportsMagicWalls
+      ? [
+          { ...sim.magicGates[0] },
+          { ...sim.magicGates[1] },
+          { ...sim.magicGates[2] },
+        ]
+      : undefined,
     totalCost,
     savedAt: Date.now(),
   };
@@ -174,34 +251,45 @@ export function canLoadBlueprint(
   }
 ): BlueprintLoadCheck {
   const { phase, maxWorkspaceLevel, money, sim } = params;
+  const world = sim.world;
 
   if (bp.workspaceLevel > maxWorkspaceLevel) {
-    const reqTier = WORKSPACE_TIERS[bp.workspaceLevel];
+    const reqTier = world.workspaceTiers[bp.workspaceLevel];
     return {
       ok: false,
       reason: `Requires ${reqTier?.size ?? bp.size}×${reqTier?.size ?? bp.size} workspace`,
     };
   }
 
+  const stoneCount = bp.stoneWallCount ?? (bp.magicWallCount ? bp.wallCount - bp.magicWallCount : bp.wallCount);
+  const magicCount = bp.magicWallCount ?? 0;
+
+  if (magicCount > 0 && phase < MAGIC_WALL_UNLOCK_PHASE) {
+    return { ok: false, reason: `Requires Phase ${MAGIC_WALL_UNLOCK_PHASE} (Magic Walls)` };
+  }
   if (bp.drains.length > 0 && phase < DRAIN_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${DRAIN_UNLOCK_PHASE} (Drains)` };
   }
-  if (bp.wallCount > 0 && phase < WALL_UNLOCK_PHASE) {
+  if (stoneCount > 0 && phase < WALL_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${WALL_UNLOCK_PHASE} (Walls)` };
   }
   if (bp.spouts.length > 0 && phase < SPOUT_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${SPOUT_UNLOCK_PHASE} (Spouts)` };
   }
 
-  const unlockedMats = getUnlockedMaterialsForPhase(phase);
-  if (bp.iceCount > 0 && !unlockedMats.has(MaterialId.ICE)) {
-    return { ok: false, reason: 'Requires Phase 2 (Ice)' };
+  const unlockedMats = getWorldUnlockedMaterialsForPhase(world, phase);
+  if (bp.iceCount > 0 && world.blueprintDividerMaterialId !== null) {
+    if (!unlockedMats.has(world.blueprintDividerMaterialId)) {
+      const divName = world.materials[world.blueprintDividerMaterialId]?.name ?? 'Ice';
+      return { ok: false, reason: `Requires Phase 2 (${divName})` };
+    }
   }
   for (const s of bp.spouts) {
     if (!unlockedMats.has(s.materialId)) {
+      const matName = world.materials[s.materialId]?.name ?? 'material';
       return {
         ok: false,
-        reason: `Requires ${MATERIALS[s.materialId].name} unlocked`,
+        reason: `Requires ${matName} unlocked`,
       };
     }
   }
@@ -233,12 +321,13 @@ export interface BlueprintApplyResult {
  * Economy-safe blueprint loader:
  * 1) Sells all current loose materials and refunds all current hardware
  * 2) Resizes workspace to blueprint size
- * 3) Restores Walls, Drains, Spouts, and Ice dividers and deducts exact build cost
+ * 3) Restores Walls (Stone & Magic), Magic Gate configs, Drains, Spouts, and divider cells
  */
 export function applyBlueprint(
   sim: DustSimulation,
   bp: ReactorBlueprint
 ): BlueprintApplyResult {
+  const world = sim.world;
   const sold = sim.sellAll();
   const hardwareRefunded = sim.clearHardware();
 
@@ -261,25 +350,28 @@ export function applyBlueprint(
     investedCost: computeSpoutInvestedCost(s.throughputLevel),
   }));
 
-  sim.loadHardware(rawWalls, canonicalDrains, canonicalSpouts);
+  sim.loadHardware(rawWalls, canonicalDrains, canonicalSpouts, bp.magicGates);
 
-  let placedIce = 0;
-  if (bp.iceBase64) {
+  let placedDivider = 0;
+  const dividerId = world.blueprintDividerMaterialId;
+  if (bp.iceBase64 && dividerId !== null) {
     const rawIce = decodeUint8Base64(bp.iceBase64);
     const len = Math.min(sim.width * sim.height, rawIce.length);
     for (let i = 0; i < len; i++) {
-      if (rawIce[i] !== 0 && sim.walls[i] === 0) {
-        sim.setCell(i, MaterialId.ICE);
-        placedIce++;
+      if (rawIce[i] !== 0 && sim.walls[i] !== WallType.STONE) {
+        sim.setCell(i, dividerId as MaterialId);
+        placedDivider++;
       }
     }
   }
 
   const exactCost = computeBlueprintCost(
     sim.getWallCount(),
-    placedIce,
+    placedDivider,
     sim.drains,
-    sim.spouts
+    sim.spouts,
+    world,
+    sim.getWallValue()
   );
 
   return {

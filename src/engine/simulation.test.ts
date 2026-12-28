@@ -11,9 +11,11 @@ import {
   DEFAULT_DRAIN_FILTER,
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
+  MAGIC_WALL_COST,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   WALL_COST,
+  WallType,
 } from './hardware';
 import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
 import { REACTIONS } from './reactions';
@@ -25,7 +27,14 @@ import {
   WORKSPACE_TIERS,
   getUnlockedMaterialsForPhase,
 } from './upgrades';
-import { inferLegacyPhase, loadGame } from '../state/persistence';
+import { W2MaterialId, WORLD_2_DEF } from './world2';
+import { WORLD_2_PORTAL_COST } from './worlds';
+import {
+  inferLegacyPhase,
+  loadGame,
+  loadMultiWorldGame,
+  saveMultiWorldGame,
+} from '../state/persistence';
 
 describe('dust economy rules (README compliance)', () => {
   it('makes dust free to place while all buyable base materials sell for their exact buy price', () => {
@@ -938,6 +947,234 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
       expect(bp.totalCost).toBe(
         2 * WALL_COST + MATERIALS[MaterialId.ICE].buyCost! + SPOUT_BASE_COST
       );
+    } finally {
+      if (prevDesc) {
+        Object.defineProperty(globalThis, 'localStorage', prevDesc);
+      } else {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    }
+  });
+});
+
+describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
+  it('upholds all GEMINI.md economy invariants for World 2 materials and reactions', () => {
+    expect(WORLD_2_PORTAL_COST).toBe(250_000_000_000);
+    const starter = WORLD_2_DEF.materials[WORLD_2_DEF.starterMaterialId];
+    expect(starter.buyCost).toBe(0);
+    expect(starter.sellValue).toBeGreaterThan(0);
+
+    for (const id of WORLD_2_DEF.baseMaterialIds) {
+      if (id === WORLD_2_DEF.starterMaterialId) continue;
+      const mat = WORLD_2_DEF.materials[id];
+      expect(mat.buyCost).not.toBeNull();
+      expect(mat.sellValue).toBe(mat.buyCost);
+      expect(mat.costSum).toBe(mat.buyCost);
+    }
+
+    for (const rule of WORLD_2_DEF.reactions) {
+      const a = WORLD_2_DEF.materials[rule.a];
+      const b = WORLD_2_DEF.materials[rule.b];
+      const product = WORLD_2_DEF.materials[rule.product];
+
+      if (rule.kind === 'drop-charge' || rule.kind === 'aura') {
+        expect(product.multiplier).toBe(1);
+        expect(product.costSum).toBe(a.costSum);
+        expect(product.sellValue).toBe(product.costSum);
+        expect(product.sellValue).toBeGreaterThanOrEqual(a.sellValue);
+        continue;
+      }
+
+      const expectedCostSum = a.costSum + b.costSum;
+      expect(product.costSum).toBe(expectedCostSum);
+
+      if (product.category === 'intermediate') {
+        expect(product.multiplier).toBe(1);
+        expect(product.sellValue).toBe(expectedCostSum);
+      } else if (product.category === 'keystone') {
+        expect(product.multiplier).toBeGreaterThan(1);
+        expect(product.sellValue).toBe(expectedCostSum * product.multiplier);
+        expect(rule.tip).toContain(`${product.multiplier}×`);
+      }
+
+      expect(product.sellValue).toBeGreaterThanOrEqual(a.sellValue + b.sellValue);
+    }
+  });
+
+  it('drop-charges Moonstone into Comet after falling 14+ cells and Void Ash into Singularity after 18+ cells', () => {
+    const sim = new DustSimulation(20, 36, WORLD_2_DEF);
+    sim.setCell(sim.index(10, 2), W2MaterialId.MOONSTONE as MaterialId);
+    sim.setCell(sim.index(14, 2), W2MaterialId.VOID_ASH as MaterialId);
+
+    // After 10 ticks, Moonstone has fallen < 14 cells -> not yet charged
+    for (let i = 0; i < 10; i++) {
+      sim.step(0);
+    }
+    expect(sim.getCount(W2MaterialId.COMET as MaterialId)).toBe(0);
+    expect(sim.getCount(W2MaterialId.SINGULARITY as MaterialId)).toBe(0);
+
+    // After 12 more ticks (22 total), both have dropped past their thresholds
+    let cometDiscovered = false;
+    let singularityDiscovered = false;
+    for (let i = 0; i < 14; i++) {
+      const res = sim.step(0);
+      if (res.triggeredRecipes.includes('w2-comet')) cometDiscovered = true;
+      if (res.triggeredRecipes.includes('w2-singularity')) singularityDiscovered = true;
+    }
+    expect(sim.getCount(W2MaterialId.COMET as MaterialId)).toBe(1);
+    expect(sim.getCount(W2MaterialId.SINGULARITY as MaterialId)).toBe(1);
+    expect(cometDiscovered).toBe(true);
+    expect(singularityDiscovered).toBe(true);
+  });
+
+  it('drives Zephyr rightward and Astral Wind leftward via bidirectional leyline drift', () => {
+    const sim = new DustSimulation(36, 20, WORLD_2_DEF);
+    sim.setCell(sim.index(4, 10), W2MaterialId.ZEPHYR as MaterialId);
+    sim.setCell(sim.index(31, 10), W2MaterialId.ASTRAL_WIND as MaterialId);
+
+    for (let i = 0; i < 20; i++) {
+      sim.step(0);
+    }
+
+    let zephyrX = -1;
+    let astralX = -1;
+    for (let y = 0; y < sim.height; y++) {
+      for (let x = 0; x < sim.width; x++) {
+        const m = sim.cells[sim.index(x, y)];
+        if (m === W2MaterialId.ZEPHYR) zephyrX = x;
+        if (m === W2MaterialId.ASTRAL_WIND) astralX = x;
+      }
+    }
+    expect(zephyrX).toBeGreaterThan(10);
+    expect(astralX).toBeLessThan(25);
+  });
+
+  it('transmutes nearby Elixir into Aetherium via Ley Rune catalytic aura without consuming the Rune', () => {
+    const sim = new DustSimulation(16, 16, WORLD_2_DEF);
+    // Solid Ley Rune at (8, 14) with a floor of Elixir adjacent around it
+    sim.setCell(sim.index(8, 14), W2MaterialId.LEY_RUNE as MaterialId);
+    for (let x = 6; x <= 10; x++) {
+      if (x !== 8) {
+        sim.setCell(sim.index(x, 15), W2MaterialId.ELIXIR as MaterialId);
+      }
+    }
+
+    let auraTriggered = false;
+    for (let i = 0; i < 80; i++) {
+      const res = sim.step(0);
+      if (res.triggeredRecipes.includes('w2-aetherium')) auraTriggered = true;
+    }
+
+    expect(auraTriggered).toBe(true);
+    expect(sim.getCount(W2MaterialId.LEY_RUNE as MaterialId)).toBe(1);
+    expect(sim.getCount(W2MaterialId.AETHERIUM as MaterialId)).toBeGreaterThan(0);
+  });
+
+  it('supports 3-color Magic Walls with manual toggles, repeating timers, lossless stasis, and exact blueprint/refund accounting', () => {
+    const sim = new DustSimulation(20, 20, WORLD_2_DEF);
+
+    // Paint a Red Magic Wall shelf at y=10 (3 cells) costing 3 * MAGIC_WALL_COST
+    const painted = sim.paintWallLine(8, 10, 10, 10, 0, MAGIC_WALL_COST * 10, WallType.MAGIC_RED);
+    expect(painted.placed).toBe(3);
+    expect(painted.spent).toBe(3 * MAGIC_WALL_COST);
+    expect(sim.getWallValue()).toBe(3 * MAGIC_WALL_COST);
+
+    // Default gate is CLOSED: Mana Dust placed above sits on the Magic Wall
+    sim.setCell(sim.index(9, 9), W2MaterialId.MANA as MaterialId);
+    for (let i = 0; i < 6; i++) sim.step(0);
+    expect(sim.cells[sim.index(9, 9)]).toBe(W2MaterialId.MANA);
+
+    // Open Red gate -> Mana Dust falls straight through!
+    sim.toggleMagicGate(0);
+    expect(sim.isMagicGateClosed(0)).toBe(false);
+    for (let i = 0; i < 12; i++) sim.step(0);
+    expect(sim.cells[sim.index(9, 19)]).toBe(W2MaterialId.MANA);
+
+    // Lossless stasis: particle inside a closed Magic Wall is frozen (never deleted!)
+    sim.setCell(sim.index(9, 10), W2MaterialId.MOONSTONE as MaterialId);
+    sim.setMagicGateConfig(0, { mode: 'closed' });
+    for (let i = 0; i < 5; i++) sim.step(0);
+    expect(sim.cells[sim.index(9, 10)]).toBe(W2MaterialId.MOONSTONE);
+    expect(sim.getCount(W2MaterialId.MOONSTONE as MaterialId)).toBe(1);
+
+    // Timer mode alternates closed/open cleanly
+    sim.setMagicGateConfig(1, { mode: 'timer', closedTicks: 4, openTicks: 2, phaseOffset: 0 });
+    sim.tickCount = 0;
+    expect(sim.isMagicGateClosed(1)).toBe(true);
+    sim.tickCount = 4;
+    expect(sim.isMagicGateClosed(1)).toBe(false);
+    sim.tickCount = 6;
+    expect(sim.isMagicGateClosed(1)).toBe(true);
+
+    // Blueprint capture/apply conserves exact net worth for Magic Walls + gate configs
+    const bp = captureBlueprint(sim, 0, 0, 'Gate Shutter');
+    expect(bp.magicWallCount).toBe(3);
+    expect(bp.totalCost).toBe(3 * MAGIC_WALL_COST);
+
+    const target = new DustSimulation(20, 20, WORLD_2_DEF);
+    const applied = applyBlueprint(target, bp);
+    expect(applied.blueprintCost).toBe(3 * MAGIC_WALL_COST);
+    expect(target.getWallValue()).toBe(3 * MAGIC_WALL_COST);
+    expect(target.magicGates[1].mode).toBe('timer');
+    expect(target.magicGates[1].closedTicks).toBe(4);
+    expect(target.clearHardware()).toBe(3 * MAGIC_WALL_COST);
+  });
+
+  it('migrates legacy v1 saves cleanly into isolated multi-world v2 storage', () => {
+    const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() {
+          return store.size;
+        },
+      } as Storage,
+    });
+
+    try {
+      store.set(
+        'dust_game_save_v1',
+        JSON.stringify({
+          version: 1,
+          money: 300_000_000_000,
+          phase: 4,
+          workspaceLevel: 2,
+          maxWorkspaceLevel: 2,
+          brushLevel: 2,
+        })
+      );
+
+      const migrated = loadMultiWorldGame();
+      expect(migrated).not.toBeNull();
+      expect(migrated!.version).toBe(2);
+      expect(migrated!.activeWorld).toBe('world1');
+      expect(migrated!.unlockedWorlds).toEqual(['world1']);
+      expect(migrated!.worlds.world1.money).toBe(300_000_000_000);
+      expect(migrated!.worlds.world1.phase).toBe(4);
+      // World 2 starts completely isolated at 0
+      expect(migrated!.worlds.world2.money).toBe(0);
+      expect(migrated!.worlds.world2.phase).toBe(0);
+
+      // Saving v2 with World 2 unlocked preserves both worlds independently
+      migrated!.unlockedWorlds = ['world1', 'world2'];
+      migrated!.activeWorld = 'world2';
+      migrated!.worlds.world2.money = 42_000;
+      migrated!.worlds.world2.phase = 2;
+      saveMultiWorldGame(migrated!);
+
+      const reloaded = loadMultiWorldGame();
+      expect(reloaded!.activeWorld).toBe('world2');
+      expect(reloaded!.unlockedWorlds).toEqual(['world1', 'world2']);
+      expect(reloaded!.worlds.world1.money).toBe(300_000_000_000);
+      expect(reloaded!.worlds.world2.money).toBe(42_000);
+      expect(reloaded!.worlds.world2.phase).toBe(2);
     } finally {
       if (prevDesc) {
         Object.defineProperty(globalThis, 'localStorage', prevDesc);

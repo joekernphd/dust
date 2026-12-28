@@ -21,12 +21,110 @@ export const DEFAULT_DRAIN_FILTER: HardwareFilter = {
 };
 
 export const WALL_COST = 100_000;
+export const MAGIC_WALL_COST = 100;
 export const DRAIN_BASE_COST = 100_000_000;
 export const SPOUT_BASE_COST = 1_000_000_000;
 
 export const WALL_UNLOCK_PHASE = 4;
+export const MAGIC_WALL_UNLOCK_PHASE = 2;
 export const DRAIN_UNLOCK_PHASE = 3;
 export const SPOUT_UNLOCK_PHASE = 4;
+
+/** Encoded wall cell values stored inside flat `walls: Uint8Array` */
+export const WallType = {
+  NONE: 0,
+  STONE: 1,
+  MAGIC_RED: 2,
+  MAGIC_BLUE: 3,
+  MAGIC_GOLD: 4,
+} as const;
+
+export type WallType = (typeof WallType)[keyof typeof WallType];
+export type MagicWallChannel = 0 | 1 | 2; // 0 = Red, 1 = Blue, 2 = Gold
+export type MagicGateMode = 'closed' | 'open' | 'timer';
+
+export interface MagicGateConfig {
+  mode: MagicGateMode;
+  closedTicks: number;
+  openTicks: number;
+  phaseOffset: number;
+}
+
+export const MAGIC_WALL_META: Array<{
+  channel: MagicWallChannel;
+  wallType: WallType;
+  name: string;
+  shortName: string;
+  hex: string;
+  rgb: [number, number, number];
+  hotkey: string;
+}> = [
+  {
+    channel: 0,
+    wallType: WallType.MAGIC_RED,
+    name: 'Crimson Gate',
+    shortName: 'Red',
+    hex: '#f43f5e',
+    rgb: [244, 63, 94],
+    hotkey: 'Z',
+  },
+  {
+    channel: 1,
+    wallType: WallType.MAGIC_BLUE,
+    name: 'Cobalt Gate',
+    shortName: 'Blue',
+    hex: '#3b82f6',
+    rgb: [59, 130, 246],
+    hotkey: 'X',
+  },
+  {
+    channel: 2,
+    wallType: WallType.MAGIC_GOLD,
+    name: 'Amber Gate',
+    shortName: 'Gold',
+    hex: '#f59e0b',
+    rgb: [245, 158, 11],
+    hotkey: 'C',
+  },
+];
+
+export function createDefaultMagicGates(): [
+  MagicGateConfig,
+  MagicGateConfig,
+  MagicGateConfig,
+] {
+  return [
+    { mode: 'closed', closedTicks: 90, openTicks: 30, phaseOffset: 0 },
+    { mode: 'closed', closedTicks: 90, openTicks: 30, phaseOffset: 60 },
+    { mode: 'closed', closedTicks: 120, openTicks: 40, phaseOffset: 0 },
+  ];
+}
+
+export function getWallCellCost(wallType: number): number {
+  if (wallType === WallType.STONE) return WALL_COST;
+  if (
+    wallType === WallType.MAGIC_RED ||
+    wallType === WallType.MAGIC_BLUE ||
+    wallType === WallType.MAGIC_GOLD
+  ) {
+    return MAGIC_WALL_COST;
+  }
+  return 0;
+}
+
+export function isMagicGateClosedAtTick(
+  cfg: MagicGateConfig,
+  tickCount: number
+): boolean {
+  if (cfg.mode === 'closed') return true;
+  if (cfg.mode === 'open') return false;
+  const closed = Math.max(1, Math.floor(cfg.closedTicks));
+  const open = Math.max(1, Math.floor(cfg.openTicks));
+  const period = closed + open;
+  const offset = ((Math.floor(cfg.phaseOffset) % period) + period) % period;
+  const pos = (tickCount + offset) % period;
+  return pos < closed;
+}
 
 export interface DrainSizeTier {
   level: number;
