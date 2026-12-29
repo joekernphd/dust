@@ -1792,4 +1792,37 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     }
     expect(sinkSim.cells[sinkSim.index(6, 4)]).not.toBe(MaterialId.SALT);
   });
+
+  it('prevents liquids from climbing falling powder towers via same-tick upward displacement chains', () => {
+    for (const gap of [1, 3]) {
+      const sim = new DustSimulation(61, 81, WORLD_1_DEF);
+      for (let y = 75; y < 81; y++) {
+        for (let x = 0; x < 61; x++) {
+          sim.setCell(sim.index(x, y), MaterialId.WATER);
+        }
+      }
+      const leftEnd = 30 - Math.ceil(gap / 2);
+      const rightEnd = leftEnd + gap + 1;
+      sim.paintWallLine(leftEnd - 10, 19, leftEnd, 29, 0, 1e9, WallType.STONE);
+      sim.paintWallLine(rightEnd + 10, 19, rightEnd, 29, 0, 1e9, WallType.STONE);
+
+      let highestLiquidY = 81;
+      for (let t = 0; t < 180; t++) {
+        sim.paintDisc(30, 18, 3, MaterialId.SALT, 1e9);
+        sim.step(0);
+        for (let y = 0; y < highestLiquidY; y++) {
+          for (let x = 0; x < 61; x++) {
+            const m = sim.cells[sim.index(x, y)];
+            if (m === MaterialId.BRINE || m === MaterialId.WATER) {
+              highestLiquidY = y;
+            }
+          }
+        }
+      }
+
+      // Liquid (Water/Brine) must stay near the pool surface (well below the throat at y=29)
+      expect(highestLiquidY).toBeGreaterThanOrEqual(55);
+      expect(sim.getCount(MaterialId.BRINE)).toBeGreaterThan(50);
+    }
+  });
 });

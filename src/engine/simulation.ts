@@ -136,6 +136,7 @@ export class DustSimulation {
   private wallRedoStack: Uint8Array[] = [];
   private static readonly MAX_WALL_HISTORY = 30;
   private updated: Uint8Array;
+  private displaced: Uint8Array;
   private counts: Uint32Array;
   private formedFlags: Uint8Array;
   private triggeredFlags: Uint8Array;
@@ -165,6 +166,7 @@ export class DustSimulation {
     this.flash = new Uint8Array(len);
     this.dropDist = new Uint8Array(len);
     this.updated = new Uint8Array(len);
+    this.displaced = new Uint8Array(len);
     this.counts = new Uint32Array(worldDef.materialCount);
     this.counts[0] = len;
     this.formedFlags = new Uint8Array(worldDef.materialCount);
@@ -1478,6 +1480,7 @@ export class DustSimulation {
     const stamp = (this.tickCount % 255) + 1;
     if (stamp === 1) {
       this.updated.fill(0);
+      this.displaced.fill(0);
     }
 
     const w = this.width;
@@ -1756,19 +1759,25 @@ export class DustSimulation {
     return false;
   }
 
-  private canDisplace(targetIdx: number, moverDensity: number): boolean {
+  private canDisplace(targetIdx: number, moverDensity: number, stamp: number): boolean {
     if (this.isBlockedWall(targetIdx)) return false;
     const targetMat = this.cells[targetIdx];
     if (targetMat === 0) return true;
+    if (this.displaced[targetIdx] === stamp) return false;
     const targetDef = this.world.materials[targetMat];
     if (!targetDef || targetDef.behavior === 'solid') return false;
     return moverDensity > targetDef.density;
   }
 
-  private canDisplaceFluidOrEmpty(targetIdx: number, moverDensity: number): boolean {
+  private canDisplaceFluidOrEmpty(
+    targetIdx: number,
+    moverDensity: number,
+    stamp: number
+  ): boolean {
     if (this.isBlockedWall(targetIdx)) return false;
     const targetMat = this.cells[targetIdx];
     if (targetMat === 0) return true;
+    if (this.displaced[targetIdx] === stamp) return false;
     const targetDef = this.world.materials[targetMat];
     if (!targetDef || targetDef.behavior === 'solid' || targetDef.behavior === 'powder') {
       return false;
@@ -1776,10 +1785,11 @@ export class DustSimulation {
     return moverDensity > targetDef.density;
   }
 
-  private canDisplacePowder(targetIdx: number, moverDensity: number): boolean {
+  private canDisplacePowder(targetIdx: number, moverDensity: number, stamp: number): boolean {
     if (this.isBlockedWall(targetIdx)) return false;
     const targetMat = this.cells[targetIdx];
     if (targetMat === 0) return false;
+    if (this.displaced[targetIdx] === stamp) return false;
     const targetDef = this.world.materials[targetMat];
     if (!targetDef || targetDef.behavior !== 'powder') return false;
     return moverDensity > targetDef.density;
@@ -1803,7 +1813,7 @@ export class DustSimulation {
 
     const belowIdx = idx + w;
     // 1) Fall straight down into empty air, gas, or lighter liquid
-    if (this.canDisplaceFluidOrEmpty(belowIdx, density)) {
+    if (this.canDisplaceFluidOrEmpty(belowIdx, density, stamp)) {
       const belowEmpty = this.cells[belowIdx] === 0;
       this.swapCells(idx, belowIdx);
       this.updated[belowIdx] = stamp;
@@ -1820,6 +1830,7 @@ export class DustSimulation {
           this.recordFormed(into, def.dropCharge.recipeId);
         }
       } else {
+        this.displaced[idx] = stamp;
         this.dropDist[belowIdx] = 0;
         this.dropDist[idx] = 0;
       }
@@ -1833,8 +1844,10 @@ export class DustSimulation {
       x1 >= 0 && x1 < w && !(this.isSolidCell(belowIdx) && this.isSolidCell(idx + dir));
     if (canDiag1) {
       const diag1 = belowIdx + dir;
-      if (this.canDisplaceFluidOrEmpty(diag1, density)) {
+      if (this.canDisplaceFluidOrEmpty(diag1, density, stamp)) {
+        const diagNonEmpty = this.cells[diag1] !== 0;
         this.swapCells(idx, diag1);
+        if (diagNonEmpty) this.displaced[idx] = stamp;
         this.dropDist[diag1] = 0;
         this.dropDist[idx] = 0;
         this.updated[diag1] = stamp;
@@ -1848,8 +1861,10 @@ export class DustSimulation {
       x2 >= 0 && x2 < w && !(this.isSolidCell(belowIdx) && this.isSolidCell(idx - dir));
     if (canDiag2) {
       const diag2 = belowIdx - dir;
-      if (this.canDisplaceFluidOrEmpty(diag2, density)) {
+      if (this.canDisplaceFluidOrEmpty(diag2, density, stamp)) {
+        const diagNonEmpty = this.cells[diag2] !== 0;
         this.swapCells(idx, diag2);
+        if (diagNonEmpty) this.displaced[idx] = stamp;
         this.dropDist[diag2] = 0;
         this.dropDist[idx] = 0;
         this.updated[diag2] = stamp;
@@ -1860,13 +1875,15 @@ export class DustSimulation {
 
     // 3) Lateral granular push (zero vertical displacement): if lighter powder below has
     // open/fluid space beside it at the same level, push it sideways and sink in.
-    if (this.canDisplacePowder(belowIdx, density)) {
+    if (this.canDisplacePowder(belowIdx, density, stamp)) {
       const belowDef = this.world.materials[this.cells[belowIdx]];
       const belowDensity = belowDef ? belowDef.density : 0;
-      if (x1 >= 0 && x1 < w && this.canDisplaceFluidOrEmpty(belowIdx + dir, belowDensity)) {
+      if (x1 >= 0 && x1 < w && this.canDisplaceFluidOrEmpty(belowIdx + dir, belowDensity, stamp)) {
         const sideBelow = belowIdx + dir;
+        const sideNonEmpty = this.cells[sideBelow] !== 0;
         this.swapCells(belowIdx, sideBelow);
         this.swapCells(idx, belowIdx);
+        if (sideNonEmpty) this.displaced[idx] = stamp;
         this.dropDist[sideBelow] = 0;
         this.dropDist[belowIdx] = 0;
         this.dropDist[idx] = 0;
@@ -1875,10 +1892,12 @@ export class DustSimulation {
         this.updated[idx] = stamp;
         return;
       }
-      if (x2 >= 0 && x2 < w && this.canDisplaceFluidOrEmpty(belowIdx - dir, belowDensity)) {
+      if (x2 >= 0 && x2 < w && this.canDisplaceFluidOrEmpty(belowIdx - dir, belowDensity, stamp)) {
         const sideBelow = belowIdx - dir;
+        const sideNonEmpty = this.cells[sideBelow] !== 0;
         this.swapCells(belowIdx, sideBelow);
         this.swapCells(idx, belowIdx);
+        if (sideNonEmpty) this.displaced[idx] = stamp;
         this.dropDist[sideBelow] = 0;
         this.dropDist[belowIdx] = 0;
         this.dropDist[idx] = 0;
@@ -1893,26 +1912,29 @@ export class DustSimulation {
     // powder into density layers, preferring diagonal zig-zag swaps over straight-vertical
     // swaps so plunging streams decelerate on impact instead of rocketing light powder upward.
     if (this.dropDist[idx] === 0) {
-      if (canDiag1 && this.canDisplacePowder(belowIdx + dir, density) && Math.random() < 0.16) {
+      if (canDiag1 && this.canDisplacePowder(belowIdx + dir, density, stamp) && Math.random() < 0.16) {
         const diag1 = belowIdx + dir;
         this.swapCells(idx, diag1);
+        this.displaced[idx] = stamp;
         this.dropDist[diag1] = 0;
         this.dropDist[idx] = 0;
         this.updated[diag1] = stamp;
         this.updated[idx] = stamp;
         return;
       }
-      if (canDiag2 && this.canDisplacePowder(belowIdx - dir, density) && Math.random() < 0.16) {
+      if (canDiag2 && this.canDisplacePowder(belowIdx - dir, density, stamp) && Math.random() < 0.16) {
         const diag2 = belowIdx - dir;
         this.swapCells(idx, diag2);
+        this.displaced[idx] = stamp;
         this.dropDist[diag2] = 0;
         this.dropDist[idx] = 0;
         this.updated[diag2] = stamp;
         this.updated[idx] = stamp;
         return;
       }
-      if (this.canDisplacePowder(belowIdx, density) && Math.random() < 0.06) {
+      if (this.canDisplacePowder(belowIdx, density, stamp) && Math.random() < 0.06) {
         this.swapCells(idx, belowIdx);
+        this.displaced[idx] = stamp;
         this.dropDist[belowIdx] = 0;
         this.dropDist[idx] = 0;
         this.updated[belowIdx] = stamp;
@@ -1939,8 +1961,10 @@ export class DustSimulation {
 
     if (y < h - 1) {
       const belowIdx = idx + w;
-      if (this.canDisplace(belowIdx, density)) {
+      if (this.canDisplace(belowIdx, density, stamp)) {
+        const belowNonEmpty = this.cells[belowIdx] !== 0;
         this.swapCells(idx, belowIdx);
+        if (belowNonEmpty) this.displaced[idx] = stamp;
         this.updated[belowIdx] = stamp;
         this.updated[idx] = stamp;
         return;
@@ -1956,8 +1980,10 @@ export class DustSimulation {
             continue;
           }
           const diagIdx = belowIdx + d;
-          if (this.canDisplace(diagIdx, density)) {
+          if (this.canDisplace(diagIdx, density, stamp)) {
+            const diagNonEmpty = this.cells[diagIdx] !== 0;
             this.swapCells(idx, diagIdx);
+            if (diagNonEmpty) this.displaced[idx] = stamp;
             this.updated[diagIdx] = stamp;
             this.updated[idx] = stamp;
             return;
@@ -2210,6 +2236,7 @@ export class DustSimulation {
       this.flash.fill(0);
       this.dropDist.fill(0);
       this.updated.fill(0);
+      this.displaced.fill(0);
       this.counts.fill(0);
       this.counts[0] = this.capacity;
       if (particlesSold > 0) {
@@ -2274,6 +2301,7 @@ export class DustSimulation {
     this.flash = new Uint8Array(newLen);
     this.dropDist = new Uint8Array(newLen);
     this.updated = new Uint8Array(newLen);
+    this.displaced = new Uint8Array(newLen);
     this.counts = new Uint32Array(this.world.materialCount);
     this.counts[0] = newLen;
 
@@ -2340,6 +2368,7 @@ export class DustSimulation {
     this.flash = new Uint8Array(len);
     this.dropDist = new Uint8Array(len);
     this.updated = new Uint8Array(len);
+    this.displaced = new Uint8Array(len);
     this.counts = new Uint32Array(this.world.materialCount);
     this.counts[0] = len;
 
