@@ -1676,5 +1676,25 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       }
     }
     expect(gasLeaked).toBe(0);
+
+    // Solid materials (e.g., Ice & Obsidian keystone crust) also block 1px diagonal leaks
+    const solidSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    solidSim.paintLine(4, 10, 10, 4, 0, MaterialId.ICE, 10_000);
+    solidSim.paintLine(4, 4, 4, 10, 0, MaterialId.OBSIDIAN, 100_000);
+    solidSim.paintLine(4, 4, 10, 4, 0, MaterialId.OBSIDIAN, 100_000);
+    solidSim.setCell(solidSim.index(5, 8), MaterialId.WATER);
+    solidSim.setCell(solidSim.index(6, 7), MaterialId.WATER);
+    solidSim.setCell(solidSim.index(7, 6), MaterialId.WATER);
+    solidSim.setCell(solidSim.index(5, 7), MaterialId.DUST);
+    for (let i = 0; i < 60; i++) solidSim.step(0);
+    let solidLeaked = 0;
+    for (let y = 0; y < solidSim.height; y++) {
+      for (let x = 0; x < solidSim.width; x++) {
+        if (x + y > 14 && solidSim.cells[solidSim.index(x, y)] !== 0) {
+          solidLeaked++;
+        }
+      }
+    }
+    expect(solidLeaked).toBe(0);
   });
 });
