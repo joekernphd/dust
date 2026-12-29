@@ -258,9 +258,13 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const lastGridPosRef = useRef<{ x: number; y: number } | null>(null);
   const draggingHwRef = useRef<SelectedHardware>(null);
   const wallHistoryPushedRef = useRef(false);
-  const lineDraftRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(
-    null
-  );
+  const lineDraftRef = useRef<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    startSnapped: boolean;
+  } | null>(null);
   const [lineDraft, setLineDraft] = useState<{
     x0: number;
     y0: number;
@@ -273,19 +277,23 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     snapX: number | null;
     snapY: number | null;
   }>({ snapX: null, snapY: null });
+  const [lineSnapPoints, setLineSnapPoints] = useState<Array<{ x: number; y: number }>>(
+    []
+  );
 
   const resetView = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
 
-  // Cancel any in-progress line draft or drag when switching tools mid-gesture
+  // Cancel any in-progress line draft or drag when switching tools or world mid-gesture
   useEffect(() => {
     lineDraftRef.current = null;
     setLineDraft(null);
     draggingHwRef.current = null;
     setSnapGuide({ snapX: null, snapY: null });
-  }, [selectedTool]);
+    setLineSnapPoints([]);
+  }, [selectedTool, world.id]);
 
   // Attach non-passive wheel listener for smooth zoom toward cursor
   useEffect(() => {
@@ -557,6 +565,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       wallHistoryPushedRef.current = false;
       lineDraftRef.current = null;
       setLineDraft(null);
+      setSnapGuide({ snapX: null, snapY: null });
+      setLineSnapPoints([]);
       return;
     }
 
@@ -619,9 +629,19 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
     // Straight-line mode (Line button active OR Shift+drag on desktop)
     if (isContinuousStrokeTool(tool) && (lineModeRef.current || e.shiftKey)) {
-      const draft = { x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y };
+      const startSnap = sim.snapLineStart(pos.x, pos.y);
+      const draft = {
+        x0: startSnap.x,
+        y0: startSnap.y,
+        x1: startSnap.x,
+        y1: startSnap.y,
+        startSnapped: startSnap.snapped,
+      };
       lineDraftRef.current = draft;
-      setLineDraft(draft);
+      setLineDraft({ x0: draft.x0, y0: draft.y0, x1: draft.x1, y1: draft.y1 });
+      setHoverPos({ x: startSnap.x, y: startSnap.y });
+      setLineSnapPoints(startSnap.snapped ? [{ x: startSnap.x, y: startSnap.y }] : []);
+      setSnapGuide({ snapX: null, snapY: null });
       return;
     }
 
@@ -684,17 +704,52 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     if (!pos) {
       setHoverPos(null);
       setSnapGuide({ snapX: null, snapY: null });
+      setLineSnapPoints([]);
       emitHoverInspect(null);
       return;
     }
 
     emitHoverInspect(pos);
 
+    // Update straight-line draft endpoint with gentle H/V & endpoint snapping
+    if (
+      pointerDownRef.current &&
+      pointerIdRef.current === e.pointerId &&
+      lineDraftRef.current
+    ) {
+      const curDraft = lineDraftRef.current;
+      const endSnap = simRef.current.snapLineEnd(curDraft.x0, curDraft.y0, pos.x, pos.y);
+      const nextDraft = { ...curDraft, x1: endSnap.x, y1: endSnap.y };
+      lineDraftRef.current = nextDraft;
+      setLineDraft({
+        x0: nextDraft.x0,
+        y0: nextDraft.y0,
+        x1: nextDraft.x1,
+        y1: nextDraft.y1,
+      });
+      setHoverPos({ x: endSnap.x, y: endSnap.y });
+      setSnapGuide({
+        snapX: endSnap.axis === 'vertical' ? nextDraft.x0 : null,
+        snapY: endSnap.axis === 'horizontal' ? nextDraft.y0 : null,
+      });
+      const anchors: Array<{ x: number; y: number }> = [];
+      if (nextDraft.startSnapped) {
+        anchors.push({ x: nextDraft.x0, y: nextDraft.y0 });
+      }
+      if (endSnap.snappedToEndpoint) {
+        anchors.push({ x: endSnap.x, y: endSnap.y });
+      }
+      setLineSnapPoints(anchors);
+      lastGridPosRef.current = { x: endSnap.x, y: endSnap.y };
+      return;
+    }
+
     // Show gentle snap preview when placing Drain or Spout
     if (toolRef.current === 'hw-drain' || toolRef.current === 'hw-spout') {
       const snapped = simRef.current.snapHardwarePosition(pos.x, pos.y);
       setHoverPos({ x: snapped.x, y: snapped.y });
       setSnapGuide({ snapX: snapped.snapX, snapY: snapped.snapY });
+      if (lineSnapPoints.length > 0) setLineSnapPoints([]);
     } else if (toolRef.current === 'hw-select' && draggingHwRef.current) {
       const target = draggingHwRef.current;
       const snapped = simRef.current.snapHardwarePosition(
@@ -705,23 +760,29 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       );
       setHoverPos({ x: snapped.x, y: snapped.y });
       setSnapGuide({ snapX: snapped.snapX, snapY: snapped.snapY });
+      if (lineSnapPoints.length > 0) setLineSnapPoints([]);
+    } else if (
+      !pointerDownRef.current &&
+      isContinuousStrokeTool(toolRef.current) &&
+      (lineModeRef.current || e.shiftKey)
+    ) {
+      const startSnap = simRef.current.snapLineStart(pos.x, pos.y);
+      setHoverPos({ x: startSnap.x, y: startSnap.y });
+      setLineSnapPoints(startSnap.snapped ? [{ x: startSnap.x, y: startSnap.y }] : []);
+      if (snapGuide.snapX !== null || snapGuide.snapY !== null) {
+        setSnapGuide({ snapX: null, snapY: null });
+      }
     } else {
       setHoverPos(pos);
       if (snapGuide.snapX !== null || snapGuide.snapY !== null) {
         setSnapGuide({ snapX: null, snapY: null });
       }
+      if (lineSnapPoints.length > 0) {
+        setLineSnapPoints([]);
+      }
     }
 
     if (!pointerDownRef.current || pointerIdRef.current !== e.pointerId) {
-      return;
-    }
-
-    // Update straight-line draft endpoint
-    if (lineDraftRef.current) {
-      const nextDraft = { ...lineDraftRef.current, x1: pos.x, y1: pos.y };
-      lineDraftRef.current = nextDraft;
-      setLineDraft(nextDraft);
-      lastGridPosRef.current = pos;
       return;
     }
 
@@ -768,6 +829,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         setLineDraft(null);
         if (commitLine) {
           applyStroke(x0, y0, x1, y1);
+          if (toolRef.current !== 'eraser' && (x0 !== x1 || y0 !== y1)) {
+            simRef.current.recordLineEndpoints(x0, y0, x1, y1);
+          }
           onSimTickRef.current([], []);
         }
       }
@@ -777,6 +841,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       draggingHwRef.current = null;
       wallHistoryPushedRef.current = false;
       setSnapGuide({ snapX: null, snapY: null });
+      setLineSnapPoints([]);
     }
   };
 
@@ -791,6 +856,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const handlePointerLeave = () => {
     setHoverPos(null);
     setSnapGuide({ snapX: null, snapY: null });
+    setLineSnapPoints([]);
     emitHoverInspect(null);
   };
 
@@ -887,6 +953,17 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                 }}
               />
             )}
+
+            {lineSnapPoints.map((pt, idx) => (
+              <div
+                key={`line-snap-${idx}-${pt.x}-${pt.y}`}
+                className="line-snap-anchor"
+                style={{
+                  left: `${((pt.x + 0.5) / workspaceSize) * 100}%`,
+                  top: `${((pt.y + 0.5) / workspaceSize) * 100}%`,
+                }}
+              />
+            ))}
 
             {drains.map((d) => {
               const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];

@@ -15,6 +15,7 @@ import {
   MagicGateMode,
   SPOUT_THROUGHPUT_TIERS,
   SpoutNode,
+  WALL_COST,
   WallType,
   createDefaultMagicGates,
 } from '../engine/hardware';
@@ -409,11 +410,38 @@ export function sanitizeWorldState(
 
       const bpSize = world.workspaceTiers[bpWsLevel].size;
       const bpLen = bpSize * bpSize;
-      const wallsBase64 = typeof rawBp.wallsBase64 === 'string' ? rawBp.wallsBase64 : '';
+      let wallsBase64 = typeof rawBp.wallsBase64 === 'string' ? rawBp.wallsBase64 : '';
       const iceBase64 = typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '';
 
       const rawWalls = wallsBase64 ? decodeUint8Base64(wallsBase64) : null;
-      const wallStats = inspectWallMask(rawWalls, bpLen, world.supportsMagicWalls);
+      if (rawWalls && !world.supportsStoneWalls) {
+        let stripped = false;
+        const wLen = Math.min(bpLen, rawWalls.length);
+        for (let i = 0; i < wLen; i++) {
+          const rw = rawWalls[i];
+          if (
+            rw !== 0 &&
+            !(
+              world.supportsMagicWalls &&
+              (rw === WallType.MAGIC_RED ||
+                rw === WallType.MAGIC_BLUE ||
+                rw === WallType.MAGIC_GOLD)
+            )
+          ) {
+            rawWalls[i] = 0;
+            stripped = true;
+          }
+        }
+        if (stripped) {
+          wallsBase64 = encodeUint8Base64(rawWalls);
+        }
+      }
+      const wallStats = inspectWallMask(
+        rawWalls,
+        bpLen,
+        world.supportsMagicWalls,
+        world.supportsStoneWalls
+      );
 
       const rawIce = iceBase64 ? decodeUint8Base64(iceBase64) : null;
       let iceCount = 0;
@@ -461,8 +489,35 @@ export function sanitizeWorldState(
     }
   );
 
+  let sanitizedWallsBase64 =
+    typeof parsed.wallsBase64 === 'string' ? parsed.wallsBase64 : '';
+  let refundedLegacyStoneWalls = 0;
+  if (sanitizedWallsBase64 && !world.supportsStoneWalls) {
+    const decodedWalls = decodeUint8Base64(sanitizedWallsBase64);
+    let stripped = false;
+    for (let i = 0; i < decodedWalls.length; i++) {
+      const rw = decodedWalls[i];
+      if (
+        rw !== 0 &&
+        !(
+          world.supportsMagicWalls &&
+          (rw === WallType.MAGIC_RED ||
+            rw === WallType.MAGIC_BLUE ||
+            rw === WallType.MAGIC_GOLD)
+        )
+      ) {
+        decodedWalls[i] = 0;
+        refundedLegacyStoneWalls += WALL_COST;
+        stripped = true;
+      }
+    }
+    if (stripped) {
+      sanitizedWallsBase64 = encodeUint8Base64(decodedWalls);
+    }
+  }
+
   return {
-    money: Math.max(0, Number(parsed.money) || 0),
+    money: Math.max(0, Number(parsed.money) || 0) + refundedLegacyStoneWalls,
     lifetimeEarned: Math.max(0, Number(parsed.lifetimeEarned) || 0),
     totalSoldParticles: Math.max(0, Number(parsed.totalSoldParticles) || 0),
     phase,
@@ -496,7 +551,7 @@ export function sanitizeWorldState(
     gridWidth: Number(parsed.gridWidth) || expectedSize,
     gridHeight: Number(parsed.gridHeight) || expectedSize,
     gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',
-    wallsBase64: typeof parsed.wallsBase64 === 'string' ? parsed.wallsBase64 : '',
+    wallsBase64: sanitizedWallsBase64,
     drains,
     spouts,
     magicGates: sanitizeMagicGates(parsed.magicGates),

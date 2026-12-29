@@ -539,6 +539,18 @@ button {
   border-top: 1px dashed rgba(250, 204, 21, 0.65);
 }
 
+.line-snap-anchor {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid var(--gold);
+  background: rgba(250, 204, 21, 0.28);
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.75);
+  pointer-events: none;
+}
+
 .sim-canvas {
   display: block;
   width: 100%;

@@ -993,7 +993,8 @@ export const App: React.FC = () => {
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const hardwareTabUnlocked = drainUnlocked || magicWallsUnlocked;
-  const anyWallUnlocked = phase >= WALL_UNLOCK_PHASE || magicWallsUnlocked;
+  const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
+  const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
 
   const effectiveSellHardwareFilter = useMemo<HardwareEraseFilter>(
     () => ({
@@ -1543,7 +1544,9 @@ export const App: React.FC = () => {
     eraserFilter.keystone && 'Keystone',
     drainUnlocked && hardwareEraseFilter.drain && 'Drain',
     phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout && 'Spout',
-    anyWallUnlocked && hardwareEraseFilter.wall && 'Wall',
+    anyWallUnlocked &&
+      hardwareEraseFilter.wall &&
+      (world.supportsStoneWalls ? 'Wall' : 'Magic Wall'),
   ].filter(Boolean) as string[];
 
   const pinnedReactionList = world.reactions.filter(
@@ -1781,7 +1784,7 @@ export const App: React.FC = () => {
             type="button"
             className={`icon-btn ${sellFilterOpen ? 'active-accent' : ''}`}
             onClick={() => setSellFilterOpen((o) => !o)}
-            title="Filter which material categories Sell removes"
+            title="Filter what Sell removes"
             aria-label="Toggle sell filter"
             aria-expanded={sellFilterOpen}
           >
@@ -1846,7 +1849,13 @@ export const App: React.FC = () => {
                       if (key === 'spout' && phase < SPOUT_UNLOCK_PHASE) return null;
                       if (key === 'wall' && !anyWallUnlocked) return null;
                       const label =
-                        key === 'drain' ? 'Drain' : key === 'spout' ? 'Spout' : 'Wall';
+                        key === 'drain'
+                          ? 'Drain'
+                          : key === 'spout'
+                            ? 'Spout'
+                            : world.supportsStoneWalls
+                              ? 'Wall'
+                              : 'Magic Wall';
                       const active = sellHardwareFilter[key];
                       return (
                         <button

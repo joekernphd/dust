@@ -54,6 +54,7 @@ export const WORLD_1_DEF: WorldDef = {
   workspaceTiers: WORKSPACE_TIERS,
   brushTiers: BRUSH_TIERS,
   hardwareUnlockPhase: HARDWARE_UNLOCK_PHASE,
+  supportsStoneWalls: true,
   supportsMagicWalls: false,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,
   tierLabels: {

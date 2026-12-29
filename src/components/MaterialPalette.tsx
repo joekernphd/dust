@@ -101,8 +101,8 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
-  const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
-  const anyWallUnlocked = wallUnlocked || magicWallsUnlocked;
+  const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
+  const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
 
   return (
     <div className="palette-bar">
@@ -311,7 +311,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             </button>
           )}
 
-          {wallUnlocked && (
+          {stoneWallUnlocked && (
             <button
               type="button"
               className={`hw-quick-btn ${selectedTool === 'hw-wall' ? 'selected' : ''}`}
@@ -384,6 +384,10 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                     (cat.key === 'wall' && !anyWallUnlocked);
                   if (locked) return null;
                   const active = hardwareEraseFilter[cat.key];
+                  const label =
+                    cat.key === 'wall' && !world.supportsStoneWalls
+                      ? 'Magic Wall'
+                      : cat.label;
                   return (
                     <button
                       key={cat.key}
@@ -392,7 +396,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                       className={`filter-pill filter-hw ${active ? 'active' : ''}`}
                       onClick={() => onToggleHardwareEraseCategory(cat.key)}
                     >
-                      {cat.label}
+                      {label}
                     </button>
                   );
                 })}

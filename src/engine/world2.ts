@@ -221,11 +221,11 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     sellValue: 12_030,
     density: 54,
     dispersion: 3,
-    color: [52, 211, 255],
+    color: [64, 238, 108],
     colorJitter: 20,
     shimmer: true,
-    hex: '#34d3ff',
-    description: 'Rune-attuned liquid light. Combines with Singularity into Arcana.',
+    hex: '#40ee6c',
+    description: 'Rune-attuned emerald essence. Combines with Singularity into Arcana.',
   },
   [W2MaterialId.ASTRAL_WIND]: {
     id: W2MaterialId.ASTRAL_WIND,
@@ -528,7 +528,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     name: 'Phase 0 — Mana Spark',
     cost: 0,
     unlocksMaterials: [W2MaterialId.MANA],
-    perks: ['Free Mana Dust powder', '36×36 Spire Tray & 1px Pinpoint brush'],
+    perks: ['Free Mana Dust powder', '36×36 Starter Tray & 1px Pinpoint brush'],
   },
   {
     phase: 1,
@@ -575,7 +575,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     perks: [
       'Unlocks Void Ash (✦250,000/cell — Drop-Charges into Singularity!)',
       'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (168×168 & 224×224)',
-      'Unlocks Permanent Walls (✦100k/cell) & Material Spouts (✦1B)',
+      'Unlocks Material Spouts (✦1B)',
     ],
   },
 ];
@@ -602,6 +602,7 @@ export const WORLD_2_DEF: WorldDef = {
   workspaceTiers: WORKSPACE_TIERS,
   brushTiers: BRUSH_TIERS,
   hardwareUnlockPhase: HARDWARE_UNLOCK_PHASE,
+  supportsStoneWalls: false,
   supportsMagicWalls: true,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,
   tierLabels: {

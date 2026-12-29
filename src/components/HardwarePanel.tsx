@@ -142,9 +142,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   const magicWallsUnlocked =
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
-  const wallUnlocked = phase >= WALL_UNLOCK_PHASE;
+  const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
-  const anyWallUnlocked = wallUnlocked || magicWallsUnlocked;
+  const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
 
   const selectedDrain =
     selectedHardware?.kind === 'drain'
@@ -420,13 +420,13 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         )}
       </section>
 
-      {/* Hardware Section: Drain | Spout | Wall */}
+      {/* Hardware Section */}
       <section className="panel-section">
         <div className="section-heading">
           <span>Hardware</span>
         </div>
 
-        <div className="hw-tools-grid cols-3">
+        <div className={`hw-tools-grid ${world.supportsStoneWalls ? 'cols-3' : 'cols-2'}`}>
           <button
             type="button"
             disabled={!drainUnlocked}
@@ -465,24 +465,26 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled={!wallUnlocked}
-            className={`hw-tool-btn ${selectedTool === 'hw-wall' ? 'selected' : ''} ${
-              !wallUnlocked ? 'locked' : ''
-            }`}
-            onClick={() => wallUnlocked && onSelectTool('hw-wall')}
-          >
-            {wallUnlocked ? (
-              <Square size={16} className="hw-icon muted" />
-            ) : (
-              <Lock size={15} className="hw-icon muted" />
-            )}
-            <span className="hw-tool-name">Wall</span>
-            <span className="hw-tool-cost">
-              {wallUnlocked ? `${formatMoney(WALL_COST, cur)}/cell` : 'Phase 4'}
-            </span>
-          </button>
+          {world.supportsStoneWalls && (
+            <button
+              type="button"
+              disabled={!stoneWallUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-wall' ? 'selected' : ''} ${
+                !stoneWallUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => stoneWallUnlocked && onSelectTool('hw-wall')}
+            >
+              {stoneWallUnlocked ? (
+                <Square size={16} className="hw-icon muted" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Wall</span>
+              <span className="hw-tool-cost">
+                {stoneWallUnlocked ? `${formatMoney(WALL_COST, cur)}/cell` : 'Phase 4'}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Placement defaults for Drain / Spout */}
@@ -889,8 +891,12 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             <strong>
               {drainUnlocked
                 ? spoutUnlocked
-                  ? 'Drain, Spout, or Wall'
-                  : 'Drain'
+                  ? world.supportsStoneWalls
+                    ? 'Drain, Spout, or Wall'
+                    : 'Drain, Spout, or Magic Wall'
+                  : magicWallsUnlocked
+                    ? 'Drain or Magic Wall'
+                    : 'Drain'
                 : 'a Magic Wall'}
             </strong>{' '}
             above and tap the canvas.

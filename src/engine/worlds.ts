@@ -74,6 +74,7 @@ export interface WorldDef {
   workspaceTiers: WorkspaceTier[];
   brushTiers: BrushTier[];
   hardwareUnlockPhase: number;
+  supportsStoneWalls: boolean;
   supportsMagicWalls: boolean;
   magicWallUnlockPhase: number;
   tierLabels: Record<number, string>;

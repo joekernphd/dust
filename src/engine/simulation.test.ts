@@ -27,6 +27,7 @@ import {
   WORKSPACE_TIERS,
   getUnlockedMaterialsForPhase,
 } from './upgrades';
+import { WORLD_1_DEF } from './world1';
 import { W2MaterialId, WORLD_2_DEF } from './world2';
 import { WORLD_2_PORTAL_COST } from './worlds';
 import {
@@ -1051,9 +1052,9 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
 
   it('transmutes nearby Elixir into Aetherium via Ley Rune catalytic aura without consuming the Rune', () => {
     const sim = new DustSimulation(16, 16, WORLD_2_DEF);
-    // Solid Ley Rune at (8, 14) with a walled basin of Elixir directly beneath it (inside r=3)
-    sim.paintWallLine(5, 13, 5, 15, 0, WALL_COST * 10);
-    sim.paintWallLine(11, 13, 11, 15, 0, WALL_COST * 10);
+    // Solid Ley Rune at (8, 14) with a Magic Wall basin of Elixir directly beneath it (inside r=3)
+    sim.paintWallLine(5, 13, 5, 15, 0, MAGIC_WALL_COST * 10, WallType.MAGIC_RED);
+    sim.paintWallLine(11, 13, 11, 15, 0, MAGIC_WALL_COST * 10, WallType.MAGIC_RED);
     sim.setCell(sim.index(8, 14), W2MaterialId.LEY_RUNE as MaterialId);
     for (let x = 6; x <= 10; x++) {
       sim.setCell(sim.index(x, 15), W2MaterialId.ELIXIR as MaterialId);
@@ -1185,5 +1186,174 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
         delete (globalThis as { localStorage?: Storage }).localStorage;
       }
     }
+  });
+
+  it('disables regular Stone Walls in World 2, distinguishes Aether vs Aetherium, and keeps shared upgrade labels world-neutral', () => {
+    expect(WORLD_1_DEF.supportsStoneWalls).toBe(true);
+    expect(WORLD_2_DEF.supportsStoneWalls).toBe(false);
+    expect(WORLD_2_DEF.supportsMagicWalls).toBe(true);
+
+    // World 2 rejects Stone Walls while allowing Magic Walls
+    const sim = new DustSimulation(20, 20, WORLD_2_DEF);
+    const stoneRes = sim.paintWallDisc(10, 10, 0, WALL_COST * 5, WallType.STONE);
+    expect(stoneRes.placed).toBe(0);
+    expect(stoneRes.spent).toBe(0);
+    expect(sim.getWallCount()).toBe(0);
+
+    const magicRes = sim.paintWallDisc(10, 10, 0, MAGIC_WALL_COST * 5, WallType.MAGIC_BLUE);
+    expect(magicRes.placed).toBe(1);
+    expect(magicRes.spent).toBe(MAGIC_WALL_COST);
+    expect(sim.getWallCount()).toBe(1);
+
+    // World 1 rejects Magic Walls
+    const w1Sim = new DustSimulation(20, 20, WORLD_1_DEF);
+    const w1Magic = w1Sim.paintWallDisc(10, 10, 0, MAGIC_WALL_COST * 5, WallType.MAGIC_RED);
+    expect(w1Magic.placed).toBe(0);
+    expect(w1Sim.getWallCount()).toBe(0);
+
+    // Aether and Aetherium must be visually distinct (far apart in RGB space)
+    const aetherColor = WORLD_2_DEF.materials[W2MaterialId.AETHER].color;
+    const aetheriumColor = WORLD_2_DEF.materials[W2MaterialId.AETHERIUM].color;
+    const colorDist = Math.hypot(
+      aetherColor[0] - aetheriumColor[0],
+      aetherColor[1] - aetheriumColor[1],
+      aetherColor[2] - aetheriumColor[2]
+    );
+    expect(colorDist).toBeGreaterThan(120);
+
+    // Shared Workspace & Brush labels avoid World 1-specific terminology
+    const forbidden = /\b(Dust|Steam|Geode|Geodes|Diamond|Lab|Industrial|Nozzle|Flood Gate)\b/i;
+    for (const tier of WORKSPACE_TIERS) {
+      expect(tier.name).not.toMatch(forbidden);
+      expect(tier.tagline).not.toMatch(forbidden);
+    }
+    for (const tier of BRUSH_TIERS) {
+      expect(tier.name).not.toMatch(forbidden);
+      expect(tier.tagline).not.toMatch(forbidden);
+    }
+  });
+
+  it('refunds legacy Stone Walls cleanly if present in an older World 2 save', () => {
+    const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() {
+          return store.size;
+        },
+      } as Storage,
+    });
+
+    try {
+      const ws0Len = WORKSPACE_TIERS[0].size * WORKSPACE_TIERS[0].size;
+      const wallMask = new Uint8Array(ws0Len);
+      wallMask[0] = WallType.STONE;
+      wallMask[1] = WallType.STONE;
+      wallMask[2] = WallType.MAGIC_RED;
+
+      store.set(
+        'dust_game_save_v2',
+        JSON.stringify({
+          version: 2,
+          activeWorld: 'world2',
+          unlockedWorlds: ['world1', 'world2'],
+          wideMode: true,
+          worlds: {
+            world1: { money: 0, phase: 4, workspaceLevel: 0 },
+            world2: {
+              money: 500,
+              phase: 4,
+              workspaceLevel: 0,
+              wallsBase64: encodeUint8Base64(wallMask),
+            },
+          },
+        })
+      );
+
+      const loaded = loadMultiWorldGame();
+      expect(loaded).not.toBeNull();
+      expect(loaded!.worlds.world2.money).toBe(500 + 2 * WALL_COST);
+      const decoded = decodeUint8Base64(loaded!.worlds.world2.wallsBase64);
+      expect(decoded[0]).toBe(WallType.NONE);
+      expect(decoded[1]).toBe(WallType.NONE);
+      expect(decoded[2]).toBe(WallType.MAGIC_RED);
+    } finally {
+      if (prevDesc) {
+        Object.defineProperty(globalThis, 'localStorage', prevDesc);
+      } else {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    }
+  });
+
+  it('gently snaps lines to horizontal/vertical axes and existing line endpoints', () => {
+    const sim = new DustSimulation(84, 84, WORLD_2_DEF);
+
+    // Nearly horizontal line snaps cleanly to y0
+    const horiz = sim.snapLineEnd(10, 30, 40, 32);
+    expect(horiz.x).toBe(40);
+    expect(horiz.y).toBe(30);
+    expect(horiz.axis).toBe('horizontal');
+
+    // Nearly vertical line snaps cleanly to x0
+    const vert = sim.snapLineEnd(25, 10, 23, 45);
+    expect(vert.x).toBe(25);
+    expect(vert.y).toBe(45);
+    expect(vert.axis).toBe('vertical');
+
+    // Deliberate diagonal (45 deg) does NOT snap to H or V
+    const diag = sim.snapLineEnd(10, 10, 30, 30);
+    expect(diag.x).toBe(30);
+    expect(diag.y).toBe(30);
+    expect(diag.axis).toBeNull();
+
+    // Deliberate gentle ramp (~20 deg) does NOT snap
+    const ramp = sim.snapLineEnd(10, 20, 40, 31);
+    expect(ramp.x).toBe(40);
+    expect(ramp.y).toBe(31);
+    expect(ramp.axis).toBeNull();
+
+    // Draw a Magic Wall line and record its endpoints
+    sim.pushWallHistory();
+    sim.paintWallLine(10, 40, 35, 40, 0, MAGIC_WALL_COST * 100, WallType.MAGIC_RED);
+    sim.recordLineEndpoints(10, 40, 35, 40);
+
+    // Starting a new line near either endpoint gently snaps to exact start/end
+    const nearStart = sim.snapLineStart(11, 41);
+    expect(nearStart.snapped).toBe(true);
+    expect(nearStart.x).toBe(10);
+    expect(nearStart.y).toBe(40);
+
+    const nearEnd = sim.snapLineStart(36, 39);
+    expect(nearEnd.snapped).toBe(true);
+    expect(nearEnd.x).toBe(35);
+    expect(nearEnd.y).toBe(40);
+
+    // Distant start does NOT snap
+    const farAway = sim.snapLineStart(50, 50);
+    expect(farAway.snapped).toBe(false);
+    expect(farAway.x).toBe(50);
+    expect(farAway.y).toBe(50);
+
+    // Undoing the wall removes the snap anchor; redoing restores it
+    sim.undoWalls(MAGIC_WALL_COST * 100);
+    expect(sim.snapLineStart(36, 39).snapped).toBe(false);
+    sim.redoWalls(MAGIC_WALL_COST * 100);
+    expect(sim.snapLineStart(36, 39)).toEqual({ x: 35, y: 40, snapped: true });
+
+    // Geometric wall endpoint detection works after loadHardware (e.g. blueprint/save load)
+    const loadedSim = new DustSimulation(84, 84, WORLD_2_DEF);
+    loadedSim.loadHardware(sim.walls, [], []);
+    const detectedSnap = loadedSim.snapLineStart(36, 41);
+    expect(detectedSnap.snapped).toBe(true);
+    expect(detectedSnap.x).toBe(35);
+    expect(detectedSnap.y).toBe(40);
   });
 });

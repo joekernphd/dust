@@ -110,6 +110,13 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
     summary.capacity > 0 ? (summary.totalParticles / summary.capacity) * 100 : 0;
 
   const dividerId = world.blueprintDividerMaterialId;
+  const dividerName =
+    dividerId !== null ? world.materials[dividerId]?.name ?? null : null;
+  const wallTerm = world.supportsStoneWalls
+    ? world.supportsMagicWalls
+      ? 'Walls & Magic Walls'
+      : 'Walls'
+    : 'Magic Walls';
   const dividerCount =
     dividerId !== null ? (summary.counts[dividerId as MaterialId] ?? 0) : 0;
   const hasSavableLayout =
@@ -200,16 +207,17 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
         </div>
       </section>
 
-      {/* Reactor Blueprints */}
+      {/* Layout Blueprints */}
       <section className="panel-section">
         <div className="section-heading">
           <Bookmark size={14} />
-          <span>Reactor Blueprints</span>
+          <span>Layout Blueprints</span>
         </div>
         <p className="section-hint">
-          Saves placed Walls{world.supportsMagicWalls ? ' (Stone & Magic Gates)' : ''},
-          Drains, Spouts{dividerId !== null ? ' & Ice dividers' : ''}. Loading sells
-          current materials and refunds existing hardware before building the saved layout.
+          Saves placed {wallTerm}, Drains
+          {dividerName ? `, Spouts & ${dividerName} dividers` : ' & Spouts'}. Loading
+          sells current materials and refunds existing hardware before building the saved
+          layout.
         </p>
 
         <div className="bp-list">
@@ -230,8 +238,12 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                     onClick={() => onSaveBlueprint(slotIndex)}
                     title={
                       hasSavableLayout
-                        ? 'Save current Walls, Drains, Spouts & Ice dividers'
-                        : 'Place Walls, Drains, Spouts, or Ice first'
+                        ? `Save current ${wallTerm}, Drains${
+                            dividerName ? `, Spouts & ${dividerName} dividers` : ' & Spouts'
+                          }`
+                        : `Place ${wallTerm}, Drains, Spouts${
+                            dividerName ? `, or ${dividerName}` : ''
+                          } first`
                     }
                   >
                     <Save size={13} /> Save Current Layout

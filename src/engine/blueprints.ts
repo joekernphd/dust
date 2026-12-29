@@ -100,7 +100,8 @@ export function computeHardwareRefundValue(sim: DustSimulation): number {
 export function inspectWallMask(
   rawWalls: Uint8Array | null,
   maxLen: number,
-  supportsMagicWalls: boolean
+  supportsMagicWalls: boolean,
+  supportsStoneWalls = true
 ): {
   wallCount: number;
   stoneWallCount: number;
@@ -123,14 +124,15 @@ export function inspectWallMask(
       (rawW === WallType.MAGIC_RED ||
         rawW === WallType.MAGIC_BLUE ||
         rawW === WallType.MAGIC_GOLD);
-    const wt = isMagic ? rawW : WallType.STONE;
-    wallCount++;
     if (isMagic) {
+      wallCount++;
       magicWallCount++;
-    } else {
+      wallValue += getWallCellCost(rawW);
+    } else if (supportsStoneWalls) {
+      wallCount++;
       stoneWallCount++;
+      wallValue += getWallCellCost(WallType.STONE);
     }
-    wallValue += getWallCellCost(wt);
   }
   return { wallCount, stoneWallCount, magicWallCount, wallValue };
 }
@@ -185,7 +187,12 @@ export function captureBlueprint(
     }
   }
 
-  const wallStats = inspectWallMask(sim.walls, len, world.supportsMagicWalls);
+  const wallStats = inspectWallMask(
+    sim.walls,
+    len,
+    world.supportsMagicWalls,
+    world.supportsStoneWalls
+  );
 
   const drains: DrainNode[] = sim.drains.map((d) => ({
     ...d,
@@ -269,6 +276,9 @@ export function canLoadBlueprint(
   }
   if (bp.drains.length > 0 && phase < DRAIN_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${DRAIN_UNLOCK_PHASE} (Drains)` };
+  }
+  if (stoneCount > 0 && !world.supportsStoneWalls) {
+    return { ok: false, reason: 'Regular walls are not available in this world' };
   }
   if (stoneCount > 0 && phase < WALL_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${WALL_UNLOCK_PHASE} (Walls)` };

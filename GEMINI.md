@@ -34,6 +34,6 @@ When designing new worlds, materials, reactions, progression tiers, hardware, or
 
 ## Verification
 - After changing engine logic, materials, upgrades, or UI, run tests and a production build before finishing (and `npx.cmd cap sync android` when updating the native Android assets):
-  - `npm.cmd test`
-  - `npm.cmd run build`
+  - `npm test`
+  - `npm run build`
 - Update `src/engine/simulation.test.ts` whenever adding or modifying economy rules, physics behaviors, or reactions.

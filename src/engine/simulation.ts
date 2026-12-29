@@ -77,6 +77,19 @@ export interface SnapResult {
   snapY: number | null;
 }
 
+export interface LinePointSnapResult {
+  x: number;
+  y: number;
+  snapped: boolean;
+}
+
+export interface LineEndSnapResult {
+  x: number;
+  y: number;
+  axis: 'horizontal' | 'vertical' | null;
+  snappedToEndpoint: boolean;
+}
+
 export interface HardwareEraseResult {
   removedWalls: number;
   removedDrains: number;
@@ -113,6 +126,11 @@ export class DustSimulation {
   private wallSolid = new Uint8Array(5);
   private wallCount = 0;
   private wallValue = 0;
+  private wallVersion = 0;
+  private cachedWallEndpointVersion = -1;
+  private cachedWallEndpoints: Array<{ x: number; y: number }> = [];
+  private lineEndpoints: Array<{ x: number; y: number }> = [];
+  private static readonly MAX_LINE_ENDPOINTS = 128;
   private wallUndoStack: Uint8Array[] = [];
   private wallRedoStack: Uint8Array[] = [];
   private static readonly MAX_WALL_HISTORY = 30;
@@ -197,6 +215,7 @@ export class DustSimulation {
       this.wallValue += getWallCellCost(nextType);
     }
     this.walls[idx] = nextType;
+    this.wallVersion++;
   }
 
   private recordFormed(product: MaterialId, recipeId: string): void {
@@ -436,6 +455,191 @@ export class DustSimulation {
     };
   }
 
+  private pushLineEndpoint(x: number, y: number): void {
+    if (!this.inBounds(x, y)) return;
+    for (let i = 0; i < this.lineEndpoints.length; i++) {
+      const ep = this.lineEndpoints[i];
+      if (ep.x === x && ep.y === y) {
+        // Refresh recency
+        this.lineEndpoints.splice(i, 1);
+        this.lineEndpoints.push(ep);
+        return;
+      }
+    }
+    this.lineEndpoints.push({ x, y });
+    if (this.lineEndpoints.length > DustSimulation.MAX_LINE_ENDPOINTS) {
+      this.lineEndpoints.shift();
+    }
+  }
+
+  /**
+   * Records start and end points of a drawn line so subsequent lines can gently
+   * snap to them. Points are validated live against occupied cells/walls.
+   */
+  recordLineEndpoints(x0: number, y0: number, x1: number, y1: number): void {
+    if (x0 === x1 && y0 === y1) return;
+    this.pushLineEndpoint(x0, y0);
+    this.pushLineEndpoint(x1, y1);
+  }
+
+  private refreshWallEndpointCache(): void {
+    if (this.cachedWallEndpointVersion === this.wallVersion) return;
+    this.cachedWallEndpointVersion = this.wallVersion;
+    const endpoints: Array<{ x: number; y: number }> = [];
+    if (this.wallCount === 0) {
+      this.cachedWallEndpoints = endpoints;
+      return;
+    }
+
+    const w = this.width;
+    const h = this.height;
+    const walls = this.walls;
+
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        if (walls[row + x] === WallType.NONE) continue;
+
+        const hasUp = y > 0 && walls[row - w + x] !== WallType.NONE;
+        const hasDown = y < h - 1 && walls[row + w + x] !== WallType.NONE;
+        const hasLeft = x > 0 && walls[row + x - 1] !== WallType.NONE;
+        const hasRight = x < w - 1 && walls[row + x + 1] !== WallType.NONE;
+
+        const hasUL = y > 0 && x > 0 && walls[row - w + x - 1] !== WallType.NONE;
+        const hasUR = y > 0 && x < w - 1 && walls[row - w + x + 1] !== WallType.NONE;
+        const hasDL = y < h - 1 && x > 0 && walls[row + w + x - 1] !== WallType.NONE;
+        const hasDR = y < h - 1 && x < w - 1 && walls[row + w + x + 1] !== WallType.NONE;
+
+        const orthoCount =
+          (hasUp ? 1 : 0) + (hasDown ? 1 : 0) + (hasLeft ? 1 : 0) + (hasRight ? 1 : 0);
+        const diagCount =
+          (hasUL ? 1 : 0) + (hasUR ? 1 : 0) + (hasDL ? 1 : 0) + (hasDR ? 1 : 0);
+        const totalNeighbors = orthoCount + diagCount;
+
+        // Degree-1 tip of a wall line, or a clean 90-degree L-corner
+        const isTip = totalNeighbors === 1;
+        const isCorner =
+          orthoCount === 2 &&
+          diagCount === 0 &&
+          !(hasLeft && hasRight) &&
+          !(hasUp && hasDown);
+
+        if (isTip || isCorner) {
+          endpoints.push({ x, y });
+        }
+      }
+    }
+
+    this.cachedWallEndpoints = endpoints;
+  }
+
+  private getLineEndpointSnapThreshold(): number {
+    return Math.max(1, Math.min(4, Math.round(this.width * 0.02)));
+  }
+
+  /**
+   * Gently snaps a new line's start (or end) point to the nearest start/end point
+   * of an existing line if within a small radius.
+   */
+  snapLineStart(
+    x: number,
+    y: number,
+    excludeX?: number,
+    excludeY?: number
+  ): LinePointSnapResult {
+    const threshold = this.getLineEndpointSnapThreshold();
+    let bestX = x;
+    let bestY = y;
+    let bestDistSq = Infinity;
+    let snapped = false;
+
+    const consider = (px: number, py: number) => {
+      if (excludeX !== undefined && excludeY !== undefined && px === excludeX && py === excludeY) {
+        return;
+      }
+      const adx = Math.abs(px - x);
+      const ady = Math.abs(py - y);
+      if (adx > threshold || ady > threshold) return;
+      const distSq = adx * adx + ady * ady;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestX = px;
+        bestY = py;
+        snapped = true;
+      }
+    };
+
+    // 1) Recorded endpoints from lines drawn this session (validated live)
+    for (let i = 0; i < this.lineEndpoints.length; i++) {
+      const ep = this.lineEndpoints[i];
+      if (!this.inBounds(ep.x, ep.y)) continue;
+      const idx = ep.y * this.width + ep.x;
+      if (this.walls[idx] === WallType.NONE && this.cells[idx] === 0) continue;
+      consider(ep.x, ep.y);
+    }
+
+    // 2) Geometric wall endpoints/corners (works even after loading a save/blueprint)
+    this.refreshWallEndpointCache();
+    for (let i = 0; i < this.cachedWallEndpoints.length; i++) {
+      const ep = this.cachedWallEndpoints[i];
+      consider(ep.x, ep.y);
+    }
+
+    return { x: bestX, y: bestY, snapped };
+  }
+
+  /**
+   * Gently snaps a line's end point to existing line endpoints (if very close)
+   * or locks nearly-horizontal / nearly-vertical lines cleanly onto the axis.
+   */
+  snapLineEnd(
+    x0: number,
+    y0: number,
+    rawX1: number,
+    rawY1: number
+  ): LineEndSnapResult {
+    const adx = Math.abs(rawX1 - x0);
+    const ady = Math.abs(rawY1 - y0);
+
+    if (adx === 0 && ady === 0) {
+      return { x: rawX1, y: rawY1, axis: null, snappedToEndpoint: false };
+    }
+
+    // Snap end to another existing line endpoint when dragging close to it
+    if (adx + ady >= 2) {
+      const epSnap = this.snapLineStart(rawX1, rawY1, x0, y0);
+      if (epSnap.snapped) {
+        const axis =
+          epSnap.y === y0 && epSnap.x !== x0
+            ? 'horizontal'
+            : epSnap.x === x0 && epSnap.y !== y0
+              ? 'vertical'
+              : null;
+        return { x: epSnap.x, y: epSnap.y, axis, snappedToEndpoint: true };
+      }
+    }
+
+    if (ady === 0) {
+      return { x: rawX1, y: y0, axis: 'horizontal', snappedToEndpoint: false };
+    }
+    if (adx === 0) {
+      return { x: x0, y: rawY1, axis: 'vertical', snappedToEndpoint: false };
+    }
+
+    // Gentle axis snap (~10 deg max angle, capped at 2-5 cells depending on workspace size)
+    const maxDev = Math.max(2, Math.min(5, Math.round(this.width * 0.025)));
+    const tanThreshold = 0.176;
+
+    if (adx > ady && ady <= maxDev && ady <= adx * tanThreshold) {
+      return { x: rawX1, y: y0, axis: 'horizontal', snappedToEndpoint: false };
+    }
+    if (ady > adx && adx <= maxDev && adx <= ady * tanThreshold) {
+      return { x: x0, y: rawY1, axis: 'vertical', snappedToEndpoint: false };
+    }
+
+    return { x: rawX1, y: rawY1, axis: null, snappedToEndpoint: false };
+  }
+
   inBounds(x: number, y: number): boolean {
     return x >= 0 && x < this.width && y >= 0 && y < this.height;
   }
@@ -587,6 +791,17 @@ export class DustSimulation {
     wallType: WallType = WallType.STONE
   ): WallPaintResult {
     if (wallType === WallType.NONE) {
+      return { placed: 0, spent: 0, refunded: 0 };
+    }
+    if (wallType === WallType.STONE && !this.world.supportsStoneWalls) {
+      return { placed: 0, spent: 0, refunded: 0 };
+    }
+    if (
+      (wallType === WallType.MAGIC_RED ||
+        wallType === WallType.MAGIC_BLUE ||
+        wallType === WallType.MAGIC_GOLD) &&
+      !this.world.supportsMagicWalls
+    ) {
       return { placed: 0, spent: 0, refunded: 0 };
     }
     const unitCost = getWallCellCost(wallType);
@@ -1148,6 +1363,7 @@ export class DustSimulation {
       this.walls.fill(0);
       this.wallCount = 0;
       this.wallValue = 0;
+      this.wallVersion++;
     }
 
     if (filter.drain && this.drains.length > 0) {
@@ -1198,6 +1414,7 @@ export class DustSimulation {
     this.walls.fill(0);
     this.wallCount = 0;
     this.wallValue = 0;
+    this.wallVersion++;
     this.wallUndoStack = [];
     this.wallRedoStack = [];
     this.drains = [];
@@ -1906,6 +2123,7 @@ export class DustSimulation {
     this.walls = new Uint8Array(newLen);
     this.wallCount = 0;
     this.wallValue = 0;
+    this.wallVersion++;
     this.wallUndoStack = [];
     this.wallRedoStack = [];
     this.colorVar = new Uint8Array(newLen);
@@ -1947,6 +2165,16 @@ export class DustSimulation {
       s.x = Math.max(0, Math.min(newWidth - 1, s.x + xOffset));
       s.y = Math.max(0, Math.min(newHeight - 1, s.y + yOffset));
     }
+
+    const shiftedEndpoints: Array<{ x: number; y: number }> = [];
+    for (const ep of this.lineEndpoints) {
+      const nx = ep.x + xOffset;
+      const ny = ep.y + yOffset;
+      if (nx >= 0 && nx < newWidth && ny >= 0 && ny < newHeight) {
+        shiftedEndpoints.push({ x: nx, y: ny });
+      }
+    }
+    this.lineEndpoints = shiftedEndpoints;
   }
 
   loadCells(width: number, height: number, rawCells: Uint8Array): void {
@@ -1957,6 +2185,8 @@ export class DustSimulation {
     this.walls = new Uint8Array(len);
     this.wallCount = 0;
     this.wallValue = 0;
+    this.wallVersion++;
+    this.lineEndpoints = [];
     this.wallUndoStack = [];
     this.wallRedoStack = [];
     this.drains = [];
@@ -1988,6 +2218,8 @@ export class DustSimulation {
     this.walls = new Uint8Array(len);
     this.wallCount = 0;
     this.wallValue = 0;
+    this.wallVersion++;
+    this.lineEndpoints = [];
 
     if (magicGates) {
       this.setAllMagicGates(magicGates);
@@ -1998,16 +2230,18 @@ export class DustSimulation {
       for (let i = 0; i < copyLen; i++) {
         const rawW = rawWalls[i];
         if (rawW === 0) continue;
-        const wt: WallType =
+        const isMagic =
           this.world.supportsMagicWalls &&
           (rawW === WallType.MAGIC_RED ||
             rawW === WallType.MAGIC_BLUE ||
-            rawW === WallType.MAGIC_GOLD)
-            ? rawW
-            : WallType.STONE;
-        this.setWallCell(i, wt);
-        if (wt === WallType.STONE && this.cells[i] !== 0) {
-          this.setCell(i, 0 as MaterialId);
+            rawW === WallType.MAGIC_GOLD);
+        if (isMagic) {
+          this.setWallCell(i, rawW);
+        } else if (this.world.supportsStoneWalls) {
+          this.setWallCell(i, WallType.STONE);
+          if (this.cells[i] !== 0) {
+            this.setCell(i, 0 as MaterialId);
+          }
         }
       }
     }

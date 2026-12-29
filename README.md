@@ -98,19 +98,19 @@ Requires **Node.js (LTS)**.
 
 ```powershell
 # Install dependencies
-npm.cmd install
+npm install
 
 # Start dev server (binds LAN host for Android testing)
-npm.cmd run dev
+npm run dev
 
 # Run unit tests
-npm.cmd test
+npm test
 
 # Type-check and build for production
-npm.cmd run build
+npm run build
 ```
 
-> On Windows PowerShell, `npm.cmd` avoids script execution policy restrictions on `npm.ps1`.
+> On Windows PowerShell, `npm` avoids script execution policy restrictions on `npm.ps1`.
 
 ### Playing on iPhone & Android (GitHub Pages Offline PWA)
 
@@ -131,7 +131,7 @@ Requires **Android Studio** (or the Android SDK + JDK). No server needs to run o
 
 ```powershell
 # 1. Build web assets and sync into the native Android project
-npm.cmd run build
+npm run build
 npx.cmd cap sync android
 
 # 2. Compile the debug APK (using Android Studio's bundled JDK)
@@ -152,7 +152,7 @@ The APK is written to:
   ```
 
 #### Option B: Local Dev PWA (Over Wi-Fi)
-1. Start the dev server with `npm.cmd run dev`.
+1. Start the dev server with `npm run dev`.
 2. Open the **Network** URL printed by Vite in Chrome on an Android device on the same Wi-Fi.
 3. Use Chrome's **Add to Home Screen** menu option to install it as a standalone full-screen PWA.
 
