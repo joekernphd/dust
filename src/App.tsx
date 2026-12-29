@@ -93,28 +93,24 @@ function buildSimFromWorldSave(
   saved: SavedWorldState
 ): DustSimulation {
   const tier = worldDef.workspaceTiers[saved.workspaceLevel] ?? worldDef.workspaceTiers[0];
-  const sim = new DustSimulation(tier.size, tier.size, worldDef);
-  if (
-    saved.gridBase64 &&
-    saved.gridWidth === tier.size &&
-    saved.gridHeight === tier.size
-  ) {
+  const savedW = saved.gridWidth > 0 ? saved.gridWidth : tier.size;
+  const savedH = saved.gridHeight > 0 ? saved.gridHeight : tier.size;
+  const sim = new DustSimulation(savedW, savedH, worldDef);
+  if (saved.gridBase64) {
     try {
-      sim.loadCells(saved.gridWidth, saved.gridHeight, decodeGrid(saved.gridBase64));
+      sim.loadCells(savedW, savedH, decodeGrid(saved.gridBase64));
     } catch {
       // Fallback to clean grid if corrupt
     }
   }
   try {
-    const rawWalls =
-      saved.wallsBase64 &&
-      saved.gridWidth === tier.size &&
-      saved.gridHeight === tier.size
-        ? decodeGrid(saved.wallsBase64)
-        : null;
+    const rawWalls = saved.wallsBase64 ? decodeGrid(saved.wallsBase64) : null;
     sim.loadHardware(rawWalls, saved.drains, saved.spouts, saved.magicGates);
   } catch {
     // Fallback to no hardware if corrupt
+  }
+  if (sim.width !== tier.size || sim.height !== tier.size) {
+    sim.resize(tier.size, tier.size);
   }
   return sim;
 }

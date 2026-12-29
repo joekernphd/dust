@@ -2307,10 +2307,15 @@ export class DustSimulation {
     const materials = this.world.materials;
     const bgEven = this.world.canvasBg.even;
     const bgOdd = this.world.canvasBg.odd;
+    const dotR = bgOdd[0] + Math.round((bgEven[0] - bgOdd[0]) * 0.3);
+    const dotG = bgOdd[1] + Math.round((bgEven[1] - bgOdd[1]) * 0.3);
+    const dotB = bgOdd[2] + Math.round((bgEven[2] - bgOdd[2]) * 0.3);
 
     for (let y = 0; y < h; y++) {
       const rowOffset = y * w;
-      const tileY = (y >> 3) & 1;
+      const yMod = y % 10;
+      const onGridY = yMod === 0;
+      const midGridY = yMod === 5;
       for (let x = 0; x < w; x++) {
         const idx = rowOffset + x;
         const wt = walls[idx];
@@ -2342,11 +2347,27 @@ export class DustSimulation {
         const mat = cells[idx];
 
         if (mat === 0) {
-          const check = ((x >> 3) & 1) ^ tileY;
-          const bg = check ? bgEven : bgOdd;
-          let r = bg[0];
-          let g = bg[1];
-          let b = bg[2];
+          // 10-cell pitch grid (9x9 interior + 1-cell shared border at multiples of 10),
+          // with a barely visible center dot at (+5, +5).
+          const xMod = x % 10;
+          const isGridLine = onGridY || xMod === 0;
+          const isCenterDot = !isGridLine && midGridY && xMod === 5;
+          let r: number;
+          let g: number;
+          let b: number;
+          if (isGridLine) {
+            r = bgEven[0];
+            g = bgEven[1];
+            b = bgEven[2];
+          } else if (isCenterDot) {
+            r = dotR;
+            g = dotG;
+            b = dotB;
+          } else {
+            r = bgOdd[0];
+            g = bgOdd[1];
+            b = bgOdd[2];
+          }
 
           // Open Magic Wall: faint translucent dashed tint so gate layout stays visible
           if (wt >= WallType.MAGIC_RED && wt <= WallType.MAGIC_GOLD) {

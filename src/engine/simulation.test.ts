@@ -684,7 +684,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
 
     // Exact conservation of net worth (zero dollars created or destroyed)
     expect(netWorthAfter).toBe(netWorthBefore);
-    expect(target.width).toBe(56);
+    expect(target.width).toBe(WORKSPACE_TIERS[1].size);
     expect(target.getWallCount()).toBe(1);
     expect(target.getCount(MaterialId.ICE)).toBe(1);
     expect(target.getCount(MaterialId.DIAMOND)).toBe(0);
@@ -1465,6 +1465,56 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       }
       expect(emptyWorlds[id]).toBeDefined();
       expect(emptyWorlds[id].unlockedMaterials).toEqual([def.starterMaterialId]);
+    }
+  });
+
+  it('aligns background grid box lines (9x9 interior), side midpoints, subtle center dots, and workspace sizes', () => {
+    const sim = new DustSimulation(21, 21, WORLD_1_DEF);
+    const data = new Uint8ClampedArray(21 * 21 * 4);
+    const imageData = { data, width: 21, height: 21 } as unknown as ImageData;
+    sim.renderToImageData(imageData);
+
+    const pixelRgb = (x: number, y: number): [number, number, number] => {
+      const o = (y * 21 + x) * 4;
+      return [data[o], data[o + 1], data[o + 2]];
+    };
+
+    const even = WORLD_1_DEF.canvasBg.even;
+    const odd = WORLD_1_DEF.canvasBg.odd;
+
+    // Corners sit on exact multiples of 10 (1-cell shared border around 9x9 interiors)
+    expect(pixelRgb(0, 0)).toEqual(even);
+    expect(pixelRgb(10, 0)).toEqual(even);
+    expect(pixelRgb(0, 10)).toEqual(even);
+    expect(pixelRgb(10, 10)).toEqual(even);
+    expect(pixelRgb(20, 20)).toEqual(even);
+
+    // Side midpoints sit on exact +5 offsets along grid lines (4 interior cells per side)
+    expect(pixelRgb(5, 0)).toEqual(even);
+    expect(pixelRgb(0, 5)).toEqual(even);
+    expect(pixelRgb(5, 10)).toEqual(even);
+    expect(pixelRgb(10, 5)).toEqual(even);
+
+    // Center dot sits on exact (+5, +5) cell and is much dimmer than grid lines
+    const center = pixelRgb(5, 5);
+    expect(center).toEqual(pixelRgb(15, 15));
+    expect(center).not.toEqual(odd);
+    expect(center).not.toEqual(even);
+    expect(center[0] - odd[0]).toBeLessThan(even[0] - odd[0]);
+    expect(center[1] - odd[1]).toBeLessThan(even[1] - odd[1]);
+    expect(center[2] - odd[2]).toBeLessThan(even[2] - odd[2]);
+
+    // Interior non-center cells stay background odd
+    expect(pixelRgb(1, 1)).toEqual(odd);
+    expect(pixelRgb(4, 5)).toEqual(odd);
+    expect(pixelRgb(5, 4)).toEqual(odd);
+    expect(pixelRgb(9, 9)).toEqual(odd);
+
+    // Every workspace upgrade size ends cleanly on a grid border (10k + 1)
+    for (const tier of WORKSPACE_TIERS) {
+      expect((tier.size - 1) % 10).toBe(0);
+      const areaFormatted = (tier.size * tier.size).toLocaleString('en-US');
+      expect(tier.tagline).toContain(`${areaFormatted} cells`);
     }
   });
 });

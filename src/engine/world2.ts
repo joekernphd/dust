@@ -528,7 +528,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     name: 'Phase 0 — Mana Spark',
     cost: 0,
     unlocksMaterials: [W2MaterialId.MANA],
-    perks: ['Free Mana Dust powder', '36×36 Starter Tray & 1px Pinpoint brush'],
+    perks: ['Free Mana Dust powder', '41×41 Starter Tray & 1px Pinpoint brush'],
   },
   {
     phase: 1,
@@ -537,7 +537,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksMaterials: [W2MaterialId.AETHER],
     perks: [
       'Unlocks Aether (✦30/cell)',
-      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (56×56) in Shop',
+      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
     ],
   },
   {
@@ -549,7 +549,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     perks: [
       'Unlocks Moonstone (✦700/cell — Drop-Charges after 14+ cells!)',
       'Unlocks 3-Color Magic Walls (Red/Blue/Gold, ✦100/cell) with toggles & timers',
-      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (84×84) in Shop',
+      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
@@ -561,7 +561,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksMagicWalls: true,
     perks: [
       'Unlocks Flux (✦12,000/cell — Catalytic Ley Runes & Astral Wind)',
-      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (120×120) in Shop',
+      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
       'Unlocks Hardware tab, Hardware Erase filters & Filtered Drains (✦100M)',
     ],
   },
@@ -574,7 +574,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksMagicWalls: true,
     perks: [
       'Unlocks Void Ash (✦250,000/cell — Drop-Charges into Singularity!)',
-      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (168×168 & 224×224)',
+      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
       'Unlocks Material Spouts (✦1B)',
     ],
   },

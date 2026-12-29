@@ -102,8 +102,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
         value: count * mat.sellValue,
       };
     })
-    .filter((r) => r.count > 0)
-    .sort((a, b) => b.value - a.value);
+    .filter((r) => r.count > 0);
 
   const fillPct =
     summary.capacity > 0 ? (summary.totalParticles / summary.capacity) * 100 : 0;
@@ -139,74 +138,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
 
   return (
     <div className="panel-scroll">
-      <section className="panel-section">
-        <div className="section-heading">
-          <Layers size={15} />
-          <span>In Workspace ({fillPct.toFixed(1)}% full)</span>
-        </div>
-
-        <div className="fill-bar-track">
-          <div
-            className="fill-bar-fill"
-            style={{ width: `${Math.min(100, fillPct)}%` }}
-          />
-        </div>
-
-        {rows.length === 0 ? (
-          <div className="empty-state">
-            Workspace is empty. Pour some free <strong>{starterName}</strong> to get started!
-          </div>
-        ) : (
-          <div className="contents-list">
-            {rows.map(({ mat, count, value }) => (
-              <div key={mat.id} className="content-row">
-                <div className="content-left">
-                  <span
-                    className="swatch-dot"
-                    style={{ backgroundColor: mat.hex }}
-                  />
-                  <div>
-                    <div className="content-name">
-                      {mat.name}
-                      {mat.category === 'keystone' && (
-                        <span className="mini-mult">
-                          <Sparkles size={10} />×{mat.multiplier}
-                        </span>
-                      )}
-                      {mat.category === 'intermediate' && (
-                        <span className="mini-inter">Int</span>
-                      )}
-                    </div>
-                    <div className="content-sub">
-                      {formatCount(count)} × {formatMoney(mat.sellValue, cur)}
-                    </div>
-                  </div>
-                </div>
-                <div className="content-val">{formatMoney(value, cur)}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="panel-section stats-grid">
-        <div className="stat-box" onClick={() => handleStatClick('lifetime')}>
-          <span className="stat-label">Lifetime Earned</span>
-          <span className="stat-value">{formatMoney(lifetimeEarned, cur)}</span>
-        </div>
-        <div className="stat-box" onClick={() => handleStatClick('sold')}>
-          <span className="stat-label">Particles Sold</span>
-          <span className="stat-value">{formatCount(totalSoldParticles)}</span>
-        </div>
-        <div className="stat-box" onClick={() => handleStatClick('discovered')}>
-          <span className="stat-label">Discovered</span>
-          <span className="stat-value">
-            {discoveredCount} / {totalMaterials}
-          </span>
-        </div>
-      </section>
-
-      {/* Layout Blueprints */}
+      {/* Layout Blueprints — kept above dynamic contents so buttons never shift */}
       <section className="panel-section">
         <div className="section-heading">
           <Bookmark size={14} />
@@ -471,6 +403,73 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
             );
           })}
         </div>
+      </section>
+
+      <section className="panel-section stats-grid">
+        <div className="stat-box" onClick={() => handleStatClick('lifetime')}>
+          <span className="stat-label">Lifetime Earned</span>
+          <span className="stat-value">{formatMoney(lifetimeEarned, cur)}</span>
+        </div>
+        <div className="stat-box" onClick={() => handleStatClick('sold')}>
+          <span className="stat-label">Particles Sold</span>
+          <span className="stat-value">{formatCount(totalSoldParticles)}</span>
+        </div>
+        <div className="stat-box" onClick={() => handleStatClick('discovered')}>
+          <span className="stat-label">Discovered</span>
+          <span className="stat-value">
+            {discoveredCount} / {totalMaterials}
+          </span>
+        </div>
+      </section>
+
+      <section className="panel-section">
+        <div className="section-heading">
+          <Layers size={15} />
+          <span>In Workspace ({fillPct.toFixed(1)}% full)</span>
+        </div>
+
+        <div className="fill-bar-track">
+          <div
+            className="fill-bar-fill"
+            style={{ width: `${Math.min(100, fillPct)}%` }}
+          />
+        </div>
+
+        {rows.length === 0 ? (
+          <div className="empty-state">
+            Workspace is empty. Pour some free <strong>{starterName}</strong> to get started!
+          </div>
+        ) : (
+          <div className="contents-list">
+            {rows.map(({ mat, count, value }) => (
+              <div key={mat.id} className="content-row">
+                <div className="content-left">
+                  <span
+                    className="swatch-dot"
+                    style={{ backgroundColor: mat.hex }}
+                  />
+                  <div>
+                    <div className="content-name">
+                      {mat.name}
+                      {mat.category === 'keystone' && (
+                        <span className="mini-mult">
+                          <Sparkles size={10} />×{mat.multiplier}
+                        </span>
+                      )}
+                      {mat.category === 'intermediate' && (
+                        <span className="mini-inter">Int</span>
+                      )}
+                    </div>
+                    <div className="content-sub">
+                      {formatCount(count)} × {formatMoney(mat.sellValue, cur)}
+                    </div>
+                  </div>
+                </div>
+                <div className="content-val">{formatMoney(value, cur)}</div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="panel-section danger-zone">

@@ -15,7 +15,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     name: 'Phase 0 — Dust',
     cost: 0,
     unlocksMaterials: [MaterialId.DUST],
-    perks: ['Free Dust powder', '36×36 Starter Tray & 1px Pinpoint brush'],
+    perks: ['Free Dust powder', '41×41 Starter Tray & 1px Pinpoint brush'],
   },
   {
     phase: 1,
@@ -24,7 +24,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksMaterials: [MaterialId.WATER],
     perks: [
       'Unlocks Water ($30/cell)',
-      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (56×56) in Shop',
+      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
     ],
   },
   {
@@ -34,7 +34,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksMaterials: [MaterialId.MAGMA, MaterialId.ICE],
     perks: [
       'Unlocks Magma ($700/cell) & Ice dividers ($30/cell)',
-      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (84×84) in Shop',
+      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
@@ -45,7 +45,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksHardwareTab: true,
     perks: [
       'Unlocks Salt ($12,000/cell)',
-      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (120×120) in Shop',
+      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
       'Unlocks Hardware tab, Hardware Erase filters & Filtered Drains',
     ],
   },
@@ -57,7 +57,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksHardwareTab: true,
     perks: [
       'Unlocks Carbon ($250,000/cell)',
-      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (168×168 & 224×224)',
+      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
       'Unlocks Wall hardware ($100k/cell) & Material Spouts ($1B)',
     ],
   },
@@ -99,50 +99,50 @@ export const WORKSPACE_TIERS: WorkspaceTier[] = [
   {
     level: 0,
     name: 'Starter Tray',
-    size: 36,
+    size: 41,
     cost: 0,
     requiredPhase: 0,
-    tagline: 'Compact starter space (1,296 cells)',
+    tagline: 'Compact starter space (1,681 cells)',
   },
   {
     level: 1,
     name: 'Medium Basin',
-    size: 56,
+    size: 61,
     cost: 30_000,
     requiredPhase: 1,
-    tagline: 'Room for pools & layering (3,136 cells)',
+    tagline: 'Room for pools & layering (3,721 cells)',
   },
   {
     level: 2,
     name: 'Tall Chamber',
-    size: 84,
+    size: 81,
     cost: 1_250_000,
     requiredPhase: 2,
-    tagline: 'Extra height for vertical flows (7,056 cells)',
+    tagline: 'Extra height for vertical flows (6,561 cells)',
   },
   {
     level: 3,
     name: 'Wide Chamber',
-    size: 120,
+    size: 121,
     cost: 42_500_000,
     requiredPhase: 3,
-    tagline: 'Spacious multi-branch synthesis (14,400 cells)',
+    tagline: 'Spacious multi-branch synthesis (14,641 cells)',
   },
   {
     level: 4,
     name: 'Grand Chamber',
-    size: 168,
+    size: 171,
     cost: 1_400_000_000,
     requiredPhase: 4,
-    tagline: 'High-volume multi-stage setups (28,224 cells)',
+    tagline: 'High-volume multi-stage setups (29,241 cells)',
   },
   {
     level: 5,
     name: 'Synthesis Vault',
-    size: 224,
+    size: 221,
     cost: 42_500_000_000,
     requiredPhase: 4,
-    tagline: 'Maximum space for endgame runs (50,176 cells)',
+    tagline: 'Maximum space for endgame runs (48,841 cells)',
   },
 ];
 
