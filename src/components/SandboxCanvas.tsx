@@ -9,6 +9,7 @@ import {
 } from '../engine/hardware';
 import { MaterialId } from '../engine/materials';
 import { DustSimulation, EraserFilter } from '../engine/simulation';
+import { advanceFixedTimestep, createFixedTimestep } from '../engine/timestep';
 import { WorldDef } from '../engine/worlds';
 
 export type BrushTool =
@@ -435,58 +436,67 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     }
   }, [workspaceSize]);
 
-  // Main 60 FPS simulation + render loop
+  // Main fixed 60 TPS simulation + render loop
   useEffect(() => {
+    const HUD_SYNC_INTERVAL_MS = 100;
     let rafId = 0;
-    let frameCounter = 0;
+    const timestep = createFixedTimestep();
+    let hudElapsedMs = 0;
+    let lastRenderedSim: DustSimulation | null = null;
+    let lastRenderedVersion = -1;
+    let lastRenderedImageData: ImageData | null = null;
     let pendingFormed = new Set<MaterialId>();
     let pendingRecipes = new Set<string>();
     let pendingAutoSoldVal = 0;
     let pendingAutoSoldCount = 0;
     let pendingAutoSpentVal = 0;
 
-    const loop = () => {
+    const loop = (now: number) => {
       const sim = simRef.current;
       const canvas = canvasRef.current;
+      const { steps, dtMs } = advanceFixedTimestep(timestep, now);
 
-      // Continuous pour while pointer is held down (skip when drafting a straight line)
-      if (
-        pointerDownRef.current &&
-        !panDragRef.current &&
-        !pinchStartRef.current &&
-        !lineDraftRef.current &&
-        lastGridPosRef.current &&
-        isContinuousStrokeTool(toolRef.current)
-      ) {
-        const { x, y } = lastGridPosRef.current;
-        applyStroke(x, y, x, y);
-      }
-
-      if (!pausedRef.current) {
-        const res = sim.step(moneyRef.current);
-        if (res.autoSoldValue > 0 || res.autoSpentValue > 0) {
-          moneyRef.current = Math.max(
-            0,
-            moneyRef.current + res.autoSoldValue - res.autoSpentValue
-          );
-          pendingAutoSoldVal += res.autoSoldValue;
-          pendingAutoSoldCount += res.autoSoldParticles;
-          pendingAutoSpentVal += res.autoSpentValue;
+      for (let s = 0; s < steps; s++) {
+        // Continuous pour while pointer is held down (skip when drafting a straight line)
+        if (
+          pointerDownRef.current &&
+          !panDragRef.current &&
+          !pinchStartRef.current &&
+          !lineDraftRef.current &&
+          lastGridPosRef.current &&
+          isContinuousStrokeTool(toolRef.current)
+        ) {
+          const { x, y } = lastGridPosRef.current;
+          applyStroke(x, y, x, y);
         }
-        if (res.formedMaterials.length > 0) {
-          for (const m of res.formedMaterials) {
-            pendingFormed.add(m);
+
+        if (!pausedRef.current) {
+          const res = sim.step(moneyRef.current);
+          if (res.autoSoldValue > 0 || res.autoSpentValue > 0) {
+            moneyRef.current = Math.max(
+              0,
+              moneyRef.current + res.autoSoldValue - res.autoSpentValue
+            );
+            pendingAutoSoldVal += res.autoSoldValue;
+            pendingAutoSoldCount += res.autoSoldParticles;
+            pendingAutoSpentVal += res.autoSpentValue;
           }
-        }
-        if (res.triggeredRecipes.length > 0) {
-          for (const id of res.triggeredRecipes) {
-            pendingRecipes.add(id);
+          if (res.formedMaterials.length > 0) {
+            for (const m of res.formedMaterials) {
+              pendingFormed.add(m);
+            }
+          }
+          if (res.triggeredRecipes.length > 0) {
+            for (const id of res.triggeredRecipes) {
+              pendingRecipes.add(id);
+            }
           }
         }
       }
 
       if (canvas) {
-        if (canvas.width !== sim.width || canvas.height !== sim.height) {
+        const resized = canvas.width !== sim.width || canvas.height !== sim.height;
+        if (resized) {
           canvas.width = sim.width;
           canvas.height = sim.height;
           const ctx = canvas.getContext('2d', { alpha: false });
@@ -494,20 +504,35 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
             imageDataRef.current = ctx.createImageData(sim.width, sim.height);
           }
         }
-        const ctx = canvas.getContext('2d', { alpha: false });
-        if (ctx) {
-          if (!imageDataRef.current) {
-            imageDataRef.current = ctx.createImageData(sim.width, sim.height);
+        const needsRender =
+          resized ||
+          !imageDataRef.current ||
+          lastRenderedSim !== sim ||
+          lastRenderedVersion !== sim.renderVersion ||
+          lastRenderedImageData !== imageDataRef.current;
+        if (needsRender) {
+          const ctx = canvas.getContext('2d', { alpha: false });
+          if (ctx) {
+            if (!imageDataRef.current) {
+              imageDataRef.current = ctx.createImageData(sim.width, sim.height);
+            }
+            sim.renderToImageData(imageDataRef.current);
+            ctx.putImageData(imageDataRef.current, 0, 0);
+            lastRenderedSim = sim;
+            lastRenderedVersion = sim.renderVersion;
+            lastRenderedImageData = imageDataRef.current;
           }
-          sim.renderToImageData(imageDataRef.current);
-          ctx.putImageData(imageDataRef.current, 0, 0);
         }
       }
 
       // Sync React HUD summary ~10 times per second (or immediately when new material/recipe forms)
-      frameCounter++;
-      if (frameCounter >= 6 || pendingFormed.size > 0 || pendingRecipes.size > 0) {
-        frameCounter = 0;
+      hudElapsedMs += dtMs;
+      if (
+        hudElapsedMs >= HUD_SYNC_INTERVAL_MS ||
+        pendingFormed.size > 0 ||
+        pendingRecipes.size > 0
+      ) {
+        hudElapsedMs = 0;
         if (
           pendingAutoSoldVal > 0 ||
           pendingAutoSoldCount > 0 ||

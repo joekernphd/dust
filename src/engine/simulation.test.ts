@@ -21,6 +21,13 @@ import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
 import { REACTIONS } from './reactions';
 import { DustSimulation } from './simulation';
 import {
+  FIXED_STEP_MS,
+  MAX_STEPS_PER_FRAME,
+  TARGET_TPS,
+  advanceFixedTimestep,
+  createFixedTimestep,
+} from './timestep';
+import {
   BRUSH_TIERS,
   HARDWARE_UNLOCK_PHASE,
   PHASE_TIERS,
@@ -1355,5 +1362,84 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(detectedSnap.snapped).toBe(true);
     expect(detectedSnap.x).toBe(35);
     expect(detectedSnap.y).toBe(40);
+  });
+});
+
+describe('Fixed 60 TPS timestep accumulator', () => {
+  it('maintains 60 TPS across 30Hz, 60Hz, 90Hz, 120Hz, 144Hz, and 300Hz refresh rates', () => {
+    for (const hz of [30, 60, 90, 120, 144, 300]) {
+      const state = createFixedTimestep();
+      const frameMs = 1000 / hz;
+      let t = 0;
+      advanceFixedTimestep(state, t); // initial mount frame
+
+      let totalSteps = 0;
+      for (let f = 1; f <= hz; f++) {
+        t += frameMs;
+        totalSteps += advanceFixedTimestep(state, t).steps;
+      }
+
+      expect(totalSteps).toBe(TARGET_TPS);
+    }
+  });
+
+  it('bumps renderVersion on visual mutations so high-Hz idle frames can skip redraws safely', () => {
+    const sim = new DustSimulation(20, 20, WORLD_2_DEF);
+    const v0 = sim.renderVersion;
+
+    // Reading summary does not dirty renderVersion
+    sim.getSummary();
+    expect(sim.renderVersion).toBe(v0);
+
+    // Painting, stepping, toggling Magic Gates, selling, and resizing all bump renderVersion
+    sim.setCell(sim.index(5, 5), W2MaterialId.MANA as MaterialId);
+    const v1 = sim.renderVersion;
+    expect(v1).toBeGreaterThan(v0);
+
+    sim.step(0);
+    const v2 = sim.renderVersion;
+    expect(v2).toBeGreaterThan(v1);
+
+    sim.toggleMagicGate(0);
+    const v3 = sim.renderVersion;
+    expect(v3).toBeGreaterThan(v2);
+
+    sim.sellAll();
+    const v4 = sim.renderVersion;
+    expect(v4).toBeGreaterThan(v3);
+
+    // Selling when already empty does not bump renderVersion unnecessarily
+    sim.sellAll();
+    expect(sim.renderVersion).toBe(v4);
+
+    sim.resize(36, 36);
+    expect(sim.renderVersion).toBeGreaterThan(v4);
+  });
+
+  it('avoids 0/2 micro-stutter under slight 60Hz frame jitter', () => {
+    const state = createFixedTimestep();
+    let t = 0;
+    advanceFixedTimestep(state, t);
+
+    for (let f = 0; f < 60; f++) {
+      t += f % 2 === 0 ? 16.5 : 16.8;
+      expect(advanceFixedTimestep(state, t).steps).toBe(1);
+    }
+  });
+
+  it('clamps huge background-tab deltas and handles non-monotonic timestamps safely', () => {
+    const state = createFixedTimestep();
+    advanceFixedTimestep(state, 1000);
+
+    // 10-second background tab pause must not spiral beyond MAX_STEPS_PER_FRAME
+    const resumed = advanceFixedTimestep(state, 11_000);
+    expect(resumed.steps).toBe(MAX_STEPS_PER_FRAME);
+    expect(resumed.dtMs).toBeCloseTo(FIXED_STEP_MS * MAX_STEPS_PER_FRAME, 5);
+    expect(state.accumulatorMs).toBeLessThan(FIXED_STEP_MS);
+
+    // Non-monotonic (backwards) timestamp runs 0 steps without breaking state
+    const skewed = advanceFixedTimestep(state, 10_950);
+    expect(skewed.steps).toBe(0);
+    expect(skewed.dtMs).toBe(0);
   });
 });

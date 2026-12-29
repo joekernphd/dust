@@ -127,6 +127,7 @@ export class DustSimulation {
   private wallCount = 0;
   private wallValue = 0;
   private wallVersion = 0;
+  private _renderVersion = 0;
   private cachedWallEndpointVersion = -1;
   private cachedWallEndpoints: Array<{ x: number; y: number }> = [];
   private lineEndpoints: Array<{ x: number; y: number }> = [];
@@ -174,6 +175,7 @@ export class DustSimulation {
     }
     this.magicGates = createDefaultMagicGates();
     this.refreshWallSolid();
+    this._renderVersion++;
   }
 
   private refreshWallSolid(): void {
@@ -216,6 +218,7 @@ export class DustSimulation {
     }
     this.walls[idx] = nextType;
     this.wallVersion++;
+    this._renderVersion++;
   }
 
   private recordFormed(product: MaterialId, recipeId: string): void {
@@ -232,6 +235,11 @@ export class DustSimulation {
 
   get capacity(): number {
     return this.width * this.height;
+  }
+
+  /** Increments whenever rendered pixels (cells, walls, gates, or tick) may have changed */
+  get renderVersion(): number {
+    return this._renderVersion;
   }
 
   getCount(id: MaterialId): number {
@@ -262,6 +270,7 @@ export class DustSimulation {
       phaseOffset: Math.max(0, Math.floor(patch.phaseOffset ?? cur.phaseOffset)),
     };
     this.refreshWallSolid();
+    this._renderVersion++;
   }
 
   setAllMagicGates(
@@ -663,6 +672,7 @@ export class DustSimulation {
     } else {
       this.colorVar[idx] = (Math.random() * 256) | 0;
     }
+    this._renderVersion++;
   }
 
   private swapCells(a: number, b: number): void {
@@ -1364,6 +1374,7 @@ export class DustSimulation {
       this.wallCount = 0;
       this.wallValue = 0;
       this.wallVersion++;
+      this._renderVersion++;
     }
 
     if (filter.drain && this.drains.length > 0) {
@@ -1415,6 +1426,7 @@ export class DustSimulation {
     this.wallCount = 0;
     this.wallValue = 0;
     this.wallVersion++;
+    this._renderVersion++;
     this.wallUndoStack = [];
     this.wallRedoStack = [];
     this.drains = [];
@@ -1427,6 +1439,7 @@ export class DustSimulation {
    */
   step(availableFunds = Infinity): StepResult {
     this.tickCount++;
+    this._renderVersion++;
     this.refreshWallSolid();
     const stamp = (this.tickCount % 255) + 1;
     if (stamp === 1) {
@@ -2072,6 +2085,9 @@ export class DustSimulation {
       this.updated.fill(0);
       this.counts.fill(0);
       this.counts[0] = this.capacity;
+      if (particlesSold > 0) {
+        this._renderVersion++;
+      }
     } else {
       const soldByMat = new Uint32Array(matCount);
       for (let i = 0; i < this.cells.length; i++) {
@@ -2124,6 +2140,7 @@ export class DustSimulation {
     this.wallCount = 0;
     this.wallValue = 0;
     this.wallVersion++;
+    this._renderVersion++;
     this.wallUndoStack = [];
     this.wallRedoStack = [];
     this.colorVar = new Uint8Array(newLen);
@@ -2186,6 +2203,7 @@ export class DustSimulation {
     this.wallCount = 0;
     this.wallValue = 0;
     this.wallVersion++;
+    this._renderVersion++;
     this.lineEndpoints = [];
     this.wallUndoStack = [];
     this.wallRedoStack = [];
@@ -2219,6 +2237,7 @@ export class DustSimulation {
     this.wallCount = 0;
     this.wallValue = 0;
     this.wallVersion++;
+    this._renderVersion++;
     this.lineEndpoints = [];
 
     if (magicGates) {
