@@ -1,8 +1,34 @@
 ---
-description: Core architecture, economy invariants, and verification rules for the dust incremental particle physics game.
+description: Working principles, core architecture, economy invariants, and verification rules for the dust incremental particle physics game.
 ---
 
 # dust — Project Rules
+
+## Working Principles
+Behavioral guidelines to reduce common coding mistakes (bias toward caution over speed; use judgment on trivial edits):
+
+### 1. Think Before Coding
+Don't assume, don't hide confusion, and surface tradeoffs before implementing:
+- State assumptions explicitly; if a requirement is ambiguous or has multiple interpretations (e.g., gameplay mechanics, economy tuning, or UX behavior), present the options and ask rather than picking silently.
+- If a simpler approach exists, say so and push back when warranted.
+- If something is unclear, stop, name what is confusing, and ask.
+
+### 2. Simplicity First
+Write the minimum code that solves the problem — nothing speculative:
+- Do not add features, flags, or configurability beyond what was asked.
+- Do not introduce abstractions for single-use code or error handling for impossible scenarios.
+- If an implementation feels overcomplicated (e.g., 200 lines where 50 would do), simplify it.
+
+### 3. Surgical Changes
+Touch only what you must, and clean up only your own mess:
+- Every changed line should trace directly to the user's request.
+- Do not reformat, refactor, or "improve" unrelated adjacent code, comments, or styling; match the existing style of each file.
+- Remove imports, variables, or helpers made unused by *your* changes; mention pre-existing dead code instead of deleting it unprompted.
+
+### 4. Goal-Driven Execution
+Define verifiable success criteria and loop until verified:
+- Turn tasks into concrete checks (e.g., reproduce a bug with a failing test in `src/engine/simulation.test.ts` before fixing it; verify tests pass before and after refactors).
+- For multi-step changes, outline a brief step-by-step plan with a verification check per step before editing.
 
 ## Game Economy Invariants
 Never violate these rules when adding or tuning materials, reactions, or tools:
