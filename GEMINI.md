@@ -38,12 +38,16 @@ Never violate these rules when adding or tuning materials, reactions, or tools:
 - **Keystone materials** must satisfy `multiplier > 1` and `sellValue === costSum * multiplier`.
 - **All interactions must be non-negative:** `product.sellValue >= a.sellValue + b.sellValue`.
 - **Erasing** must refund the exact `sellValue` of removed cells.
-- **Hardware & Blueprints:** Removing, erasing, or downgrading hardware (Drains, Spouts, Walls), undoing/redoing walls, or loading a Reactor Blueprint must refund exact `investedCost` and conserve exact net worth (zero dollars created or destroyed).
+- **Hardware & Blueprints:** Removing, erasing, or downgrading hardware (Drains, Spouts, Walls), undoing/redoing walls, or loading a Layout Blueprint must refund exact `investedCost` and conserve exact net worth (zero dollars created or destroyed).
 
 ## Simulation & Architecture
 - Keep the simulation engine in `src/engine/` pure TypeScript with **zero React/DOM dependencies**.
 - Store per-cell grid state in flat `TypedArray` buffers (`Uint8Array` / `Uint32Array`) — never allocate objects per cell or per tick inside `step()` or `renderToImageData()`.
-- Mutate grid cells only through `setCell` / `swapCells` so incremental material `counts` stay exact.
+- Mutate grid cells only through `setCell` / `swapCells` so incremental material `counts` stay exact, and bump `_renderVersion` on every visible grid, wall, or gate mutation so `SandboxCanvas` skips redundant redraws on high-refresh-rate displays.
+- Run simulation steps and continuous brush pouring on the fixed **60 TPS** timestep accumulator (`src/engine/timestep.ts`).
+- Enforce diagonal wall corner-blocking (`isBlockedWall(belowIdx/aboveIdx) && isBlockedWall(idx ± d)`) on all diagonal powder, liquid, and gas moves so 1px diagonal walls never leak.
+- Keep worlds data-driven via `WorldDef` / `WORLD_ORDER` / `worldRegistry.ts` and use world-agnostic `CellMaterialId` (`number`) in shared engine, persistence, and UI code — do not hardcode `'world1'`/`'world2'` branches or `as MaterialId` casts outside world-definition files.
+- Keep workspace tier sizes aligned to the `10`-cell background grid pitch (`10k + 1`: `41, 61, 81, 121, 171, 221`) so `9×9` interior boxes + `1`-cell shared borders align cleanly.
 - Keep `src/state/persistence.ts` backwards-compatible: any new saved field must have a safe default when loading older saves, and loaded hardware/blueprint costs must be normalized from canonical tier tables and masks.
 - Update synchronous refs (`moneyRef`, `lifetimeEarnedRef`, `totalSoldParticlesRef`) directly before `setState` (never mutate refs inside React state updaters), and keep periodic autosave decoupled from per-tick React state updates (via `persistNowRef`) so active Drains never starve autosave.
 
@@ -51,6 +55,8 @@ Never violate these rules when adding or tuning materials, reactions, or tools:
 - Support both desktop (mouse/keyboard) and Android mobile (touch/PWA) in every UI change.
 - Keep `touch-action: none` and Pointer Events on the simulation canvas so touch painting never triggers page scroll or zoom.
 - Never call `scrollIntoView()` from side-panel components (it scrolls mobile users away from the play area); only scroll `.panel-scroll` internally on desktop side-by-side layouts (`min-width: 901px`).
+- Keep shared UI/upgrade labels (Workspace tiers, Brush tiers, Blueprints) world-neutral — never use terminology specific to one world in shared copy.
+- Keep progression spoiler-free: hide locked-phase recipes in `RecipeCodex`, list only new materials/upgrades/hardware in Phase perks (no mechanic hints), and keep unpurchased world portals hidden behind `???` (visible only after all prior upgrades are purchased, with no mechanic hints even after unlock).
 
 ## Design Reference (World 1 Learnings)
 When designing new worlds, materials, reactions, progression tiers, hardware, or puzzle mechanics, read these references first so new content builds on what made World 1 fun:

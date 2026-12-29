@@ -66,3 +66,5 @@ Before adding new materials, reactions, or physics rules, check every item again
 - [ ] **Manual solve viability:** Can a player solve it comfortably on both desktop and mobile touchscreen using Pause, dividers, and Erase filters?
 - [ ] **Continuous factory viability:** Can Walls + Spouts + Drains (Category or Specific-material) sustain it at steady state without permanent jams?
 - [ ] **Zero-allocation engine fit:** Can any new physics rule run cleanly on flat `TypedArray` buffers inside `step()` with zero per-cell/per-tick heap allocations?
+- [ ] **Spoiler-free progression & show-don't-tell cues:** Keep locked-phase recipes hidden, keep Phase perks and Portal cards free of mechanic spoilers, and prefer diegetic canvas cues (e.g., drop-charge glow, hover aura rings) over explanatory UI text.
+- [ ] **Incremental hardware pacing:** Introduce multi-channel or advanced world hardware incrementally across phases with scaled costs rather than dumping all variants at once.
