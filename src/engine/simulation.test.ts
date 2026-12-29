@@ -1697,4 +1697,99 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     }
     expect(solidLeaked).toBe(0);
   });
+
+  it('sifts heavy powders into density layers without stalling reactions while moderating upward stream launch', () => {
+    // 1) Continuous tall stream of heavy powder (Moonstone -> Comet) onto light powder (Mana Dust)
+    const sim = new DustSimulation(61, 91, WORLD_2_DEF);
+    const pileTopY = 58;
+    for (let y = pileTopY; y < sim.height; y++) {
+      for (let x = 0; x < sim.width; x++) {
+        sim.setCell(sim.index(x, y), W2MaterialId.MANA);
+      }
+    }
+
+    // Pour a continuous 7-wide stream from high above (y=8) for 120 ticks
+    let highestManaY = pileTopY;
+    for (let t = 0; t < 120; t++) {
+      sim.paintDisc(30, 8, 3, W2MaterialId.MOONSTONE, 1e9);
+      sim.step(0);
+      for (let y = 0; y < highestManaY; y++) {
+        for (let x = 0; x < sim.width; x++) {
+          if (sim.cells[sim.index(x, y)] === W2MaterialId.MANA) {
+            highestManaY = y;
+          }
+        }
+      }
+    }
+
+    // Light powder may rise gently within the growing pile, but must NOT shoot up
+    // the mid-air falling column into the upper stream (y < 26)
+    expect(highestManaY).toBeGreaterThanOrEqual(26);
+
+    // 2) Thick layer of heavy powder (Comet, d=86) sifts down through light powder (Mana Dust, d=60)
+    // and settles into density layers (Comet on bottom, Mana Dust on top)
+    const layerSim = new DustSimulation(21, 30, WORLD_2_DEF);
+    for (let y = 16; y < 30; y++) {
+      for (let x = 0; x < layerSim.width; x++) {
+        layerSim.setCell(layerSim.index(x, y), W2MaterialId.MANA);
+      }
+    }
+    for (let y = 8; y < 16; y++) {
+      for (let x = 0; x < layerSim.width; x++) {
+        layerSim.setCell(layerSim.index(x, y), W2MaterialId.COMET);
+      }
+    }
+    for (let t = 0; t < 240; t++) {
+      layerSim.step(0);
+    }
+    let cometYSum = 0;
+    let cometCount = 0;
+    let manaYSum = 0;
+    let manaCount = 0;
+    for (let y = 0; y < layerSim.height; y++) {
+      for (let x = 0; x < layerSim.width; x++) {
+        const m = layerSim.cells[layerSim.index(x, y)];
+        if (m === W2MaterialId.COMET) {
+          cometYSum += y;
+          cometCount++;
+        } else if (m === W2MaterialId.MANA) {
+          manaYSum += y;
+          manaCount++;
+        }
+      }
+    }
+    // Average Y of Comet must be significantly deeper (larger Y) than Mana Dust
+    expect(cometYSum / cometCount).toBeGreaterThan(manaYSum / manaCount + 6);
+
+    // 3) Magma on Dust keeps reacting cleanly: intermediate Slag (d=78) sifts through Dust (d=60)
+    // instead of forming a blocking crust at the boundary
+    const reactSim = new DustSimulation(21, 30, WORLD_1_DEF);
+    for (let y = 16; y < 30; y++) {
+      for (let x = 0; x < reactSim.width; x++) {
+        reactSim.setCell(reactSim.index(x, y), MaterialId.DUST);
+      }
+    }
+    for (let y = 8; y < 16; y++) {
+      for (let x = 0; x < reactSim.width; x++) {
+        reactSim.setCell(reactSim.index(x, y), MaterialId.MAGMA);
+      }
+    }
+    const initialMagma = reactSim.getCount(MaterialId.MAGMA);
+    for (let t = 0; t < 240; t++) {
+      reactSim.step(0);
+    }
+    // Most Magma should have reacted into Slag rather than stalling on a 2px crust
+    expect(reactSim.getCount(MaterialId.SLAG)).toBeGreaterThan(initialMagma * 0.6);
+
+    // 4) Heavy powder (Salt, d=74) still sinks cleanly through liquid (Water, d=30)
+    const sinkSim = new DustSimulation(12, 20, WORLD_1_DEF);
+    for (let y = 5; y < 20; y++) {
+      sinkSim.setCell(sinkSim.index(6, y), MaterialId.WATER);
+    }
+    sinkSim.setCell(sinkSim.index(6, 4), MaterialId.SALT);
+    for (let t = 0; t < 20; t++) {
+      sinkSim.step(0);
+    }
+    expect(sinkSim.cells[sinkSim.index(6, 4)]).not.toBe(MaterialId.SALT);
+  });
 });

@@ -1765,6 +1765,26 @@ export class DustSimulation {
     return moverDensity > targetDef.density;
   }
 
+  private canDisplaceFluidOrEmpty(targetIdx: number, moverDensity: number): boolean {
+    if (this.isBlockedWall(targetIdx)) return false;
+    const targetMat = this.cells[targetIdx];
+    if (targetMat === 0) return true;
+    const targetDef = this.world.materials[targetMat];
+    if (!targetDef || targetDef.behavior === 'solid' || targetDef.behavior === 'powder') {
+      return false;
+    }
+    return moverDensity > targetDef.density;
+  }
+
+  private canDisplacePowder(targetIdx: number, moverDensity: number): boolean {
+    if (this.isBlockedWall(targetIdx)) return false;
+    const targetMat = this.cells[targetIdx];
+    if (targetMat === 0) return false;
+    const targetDef = this.world.materials[targetMat];
+    if (!targetDef || targetDef.behavior !== 'powder') return false;
+    return moverDensity > targetDef.density;
+  }
+
   private stepPowder(
     x: number,
     y: number,
@@ -1782,7 +1802,8 @@ export class DustSimulation {
     }
 
     const belowIdx = idx + w;
-    if (this.canDisplace(belowIdx, density)) {
+    // 1) Fall straight down into empty air, gas, or lighter liquid
+    if (this.canDisplaceFluidOrEmpty(belowIdx, density)) {
       const belowEmpty = this.cells[belowIdx] === 0;
       this.swapCells(idx, belowIdx);
       this.updated[belowIdx] = stamp;
@@ -1805,11 +1826,14 @@ export class DustSimulation {
       return;
     }
 
+    // 2) Roll diagonally down into empty air, gas, or lighter liquid before burrowing into powder
     const dir = Math.random() < 0.5 ? -1 : 1;
     const x1 = x + dir;
-    if (x1 >= 0 && x1 < w && !(this.isSolidCell(belowIdx) && this.isSolidCell(idx + dir))) {
+    const canDiag1 =
+      x1 >= 0 && x1 < w && !(this.isSolidCell(belowIdx) && this.isSolidCell(idx + dir));
+    if (canDiag1) {
       const diag1 = belowIdx + dir;
-      if (this.canDisplace(diag1, density)) {
+      if (this.canDisplaceFluidOrEmpty(diag1, density)) {
         this.swapCells(idx, diag1);
         this.dropDist[diag1] = 0;
         this.dropDist[idx] = 0;
@@ -1820,13 +1844,78 @@ export class DustSimulation {
     }
 
     const x2 = x - dir;
-    if (x2 >= 0 && x2 < w && !(this.isSolidCell(belowIdx) && this.isSolidCell(idx - dir))) {
+    const canDiag2 =
+      x2 >= 0 && x2 < w && !(this.isSolidCell(belowIdx) && this.isSolidCell(idx - dir));
+    if (canDiag2) {
       const diag2 = belowIdx - dir;
-      if (this.canDisplace(diag2, density)) {
+      if (this.canDisplaceFluidOrEmpty(diag2, density)) {
         this.swapCells(idx, diag2);
         this.dropDist[diag2] = 0;
         this.dropDist[idx] = 0;
         this.updated[diag2] = stamp;
+        this.updated[idx] = stamp;
+        return;
+      }
+    }
+
+    // 3) Lateral granular push (zero vertical displacement): if lighter powder below has
+    // open/fluid space beside it at the same level, push it sideways and sink in.
+    if (this.canDisplacePowder(belowIdx, density)) {
+      const belowDef = this.world.materials[this.cells[belowIdx]];
+      const belowDensity = belowDef ? belowDef.density : 0;
+      if (x1 >= 0 && x1 < w && this.canDisplaceFluidOrEmpty(belowIdx + dir, belowDensity)) {
+        const sideBelow = belowIdx + dir;
+        this.swapCells(belowIdx, sideBelow);
+        this.swapCells(idx, belowIdx);
+        this.dropDist[sideBelow] = 0;
+        this.dropDist[belowIdx] = 0;
+        this.dropDist[idx] = 0;
+        this.updated[sideBelow] = stamp;
+        this.updated[belowIdx] = stamp;
+        this.updated[idx] = stamp;
+        return;
+      }
+      if (x2 >= 0 && x2 < w && this.canDisplaceFluidOrEmpty(belowIdx - dir, belowDensity)) {
+        const sideBelow = belowIdx - dir;
+        this.swapCells(belowIdx, sideBelow);
+        this.swapCells(idx, belowIdx);
+        this.dropDist[sideBelow] = 0;
+        this.dropDist[belowIdx] = 0;
+        this.dropDist[idx] = 0;
+        this.updated[sideBelow] = stamp;
+        this.updated[belowIdx] = stamp;
+        this.updated[idx] = stamp;
+        return;
+      }
+    }
+
+    // 4) Continuous granular sifting: settled heavy powder sifts down through lighter
+    // powder into density layers, preferring diagonal zig-zag swaps over straight-vertical
+    // swaps so plunging streams decelerate on impact instead of rocketing light powder upward.
+    if (this.dropDist[idx] === 0) {
+      if (canDiag1 && this.canDisplacePowder(belowIdx + dir, density) && Math.random() < 0.16) {
+        const diag1 = belowIdx + dir;
+        this.swapCells(idx, diag1);
+        this.dropDist[diag1] = 0;
+        this.dropDist[idx] = 0;
+        this.updated[diag1] = stamp;
+        this.updated[idx] = stamp;
+        return;
+      }
+      if (canDiag2 && this.canDisplacePowder(belowIdx - dir, density) && Math.random() < 0.16) {
+        const diag2 = belowIdx - dir;
+        this.swapCells(idx, diag2);
+        this.dropDist[diag2] = 0;
+        this.dropDist[idx] = 0;
+        this.updated[diag2] = stamp;
+        this.updated[idx] = stamp;
+        return;
+      }
+      if (this.canDisplacePowder(belowIdx, density) && Math.random() < 0.06) {
+        this.swapCells(idx, belowIdx);
+        this.dropDist[belowIdx] = 0;
+        this.dropDist[idx] = 0;
+        this.updated[belowIdx] = stamp;
         this.updated[idx] = stamp;
         return;
       }
