@@ -1825,4 +1825,55 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       expect(sim.getCount(MaterialId.BRINE)).toBeGreaterThan(50);
     }
   });
+
+  it('prevents reactions across sealed 1px diagonal barriers (walls and solids) while keeping orthogonal melting', () => {
+    // 1) Steam trapped under a shallow 1px diagonal Stone Wall must NOT react with Salt atop it
+    const sim = new DustSimulation(24, 24, WORLD_1_DEF);
+    // Shallow diagonal barrier spanning the full width (like the V funnel slope)
+    sim.paintWallLine(0, 6, 23, 17, 0, 1e9, WallType.STONE);
+    // Place Salt directly above the wall and Steam directly underneath it
+    for (let x = 2; x <= 20; x++) {
+      let wallY = -1;
+      for (let y = 0; y < 24; y++) {
+        if (sim.walls[sim.index(x, y)] === WallType.STONE) {
+          wallY = y;
+          break;
+        }
+      }
+      if (wallY > 1 && wallY < 22) {
+        sim.setCell(sim.index(x, wallY - 1), MaterialId.SALT);
+        sim.setCell(sim.index(x, wallY + 1), MaterialId.STEAM);
+      }
+    }
+    for (let t = 0; t < 60; t++) {
+      sim.step(0);
+    }
+    expect(sim.getCount(MaterialId.MIST)).toBe(0);
+
+    // 2) Dust above a 1px 45-degree solid (Obsidian) barrier must NOT react with Water below it
+    const solidSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    for (let i = 0; i < 16; i++) {
+      solidSim.setCell(solidSim.index(i, i), MaterialId.OBSIDIAN);
+    }
+    for (let i = 2; i < 14; i++) {
+      solidSim.setCell(solidSim.index(i, i - 1), MaterialId.DUST);
+      solidSim.setCell(solidSim.index(i - 1, i), MaterialId.WATER);
+    }
+    for (let t = 0; t < 40; t++) {
+      solidSim.step(0);
+    }
+    expect(solidSim.getCount(MaterialId.CLAY)).toBe(0);
+
+    // 3) Salt sitting orthogonally atop a diagonal Ice wall still melts Ice cleanly
+    const meltSim = new DustSimulation(12, 12, WORLD_1_DEF);
+    for (let i = 0; i < 12; i++) {
+      meltSim.setCell(meltSim.index(i, i), MaterialId.ICE);
+    }
+    meltSim.setCell(meltSim.index(5, 4), MaterialId.SALT);
+    const initialIce = meltSim.getCount(MaterialId.ICE);
+    for (let t = 0; t < 40; t++) {
+      meltSim.step(0);
+    }
+    expect(meltSim.getCount(MaterialId.ICE)).toBeLessThan(initialIce);
+  });
 });

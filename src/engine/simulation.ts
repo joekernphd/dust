@@ -1710,13 +1710,27 @@ export class DustSimulation {
     const matCount = this.world.materialCount;
     const reactions = this.world.reactions;
     const startOffset = (Math.random() * 8) | 0;
+    const w = this.width;
+    const h = this.height;
     for (let k = 0; k < 8; k++) {
       const dir = (startOffset + k) & 7;
-      const nx = x + DX[dir];
-      const ny = y + DY[dir];
-      if (nx < 0 || nx >= this.width || ny < 0 || ny >= this.height) continue;
+      const dx = DX[dir];
+      const dy = DY[dir];
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
 
-      const nIdx = ny * this.width + nx;
+      // Do not react across a sealed 1px diagonal solid barrier (walls, closed Magic Walls, Ice, solid crusts)
+      if (
+        dx !== 0 &&
+        dy !== 0 &&
+        this.isSolidCell(y * w + nx) &&
+        this.isSolidCell(ny * w + x)
+      ) {
+        continue;
+      }
+
+      const nIdx = ny * w + nx;
       if (this.isBlockedWall(nIdx)) continue;
       const nMat = this.cells[nIdx];
       if (nMat === 0 || nMat === mat) continue;
