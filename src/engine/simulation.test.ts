@@ -788,6 +788,8 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     const sim = new DustSimulation(20, 20);
     const placed = sim.placeDrain(10, 10, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST)!;
     const drainId = placed.node.id;
+    // Upgrade to r=4 so Steam's max 1-tick horizontal drift (dispersion 4) stays inside the drain
+    expect(sim.upgradeDrainSize(drainId, Infinity)).not.toBeNull();
 
     // Restrict drain to Steam only (even though Ion Mist is also an Intermediate)
     expect(sim.setDrainMaterialFilter(drainId, [MaterialId.STEAM])).toBe(true);
