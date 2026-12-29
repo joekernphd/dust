@@ -8,7 +8,12 @@ export const WORLDS: Record<WorldId, WorldDef> = {
 };
 
 export const WORLD_ORDER: WorldId[] = ['world1', 'world2'];
+export const DEFAULT_WORLD_ID: WorldId = WORLD_ORDER[0];
+
+export function isWorldId(id: unknown): id is WorldId {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(WORLDS, id);
+}
 
 export function getWorldDef(id: WorldId): WorldDef {
-  return WORLDS[id] ?? WORLD_1_DEF;
+  return WORLDS[id] ?? WORLDS[DEFAULT_WORLD_ID];
 }

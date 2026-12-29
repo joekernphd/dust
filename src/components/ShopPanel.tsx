@@ -9,7 +9,8 @@ import {
   Paintbrush,
   Sparkles,
 } from 'lucide-react';
-import { WORLD_2_PORTAL_COST, WorldDef, WorldId } from '../engine/worlds';
+import { WorldDef, WorldId } from '../engine/worlds';
+import { getWorldDef } from '../engine/worldRegistry';
 import { formatMoney } from '../utils/format';
 
 interface ShopPanelProps {
@@ -20,13 +21,13 @@ interface ShopPanelProps {
   maxWorkspaceLevel: number;
   brushLevel: number;
   brushRadius: number;
-  world2Unlocked: boolean;
+  unlockedWorlds: WorldId[];
   onAdvancePhase: () => void;
   onBuyWorkspaceUpgrade: () => void;
   onSwitchWorkspaceSize: (targetLevel: number) => void;
   onBuyBrushUpgrade: () => void;
   onSelectBrushRadius: (r: number) => void;
-  onUnlockWorld2: () => void;
+  onUnlockPortal: (targetWorldId: WorldId) => void;
   onSwitchWorld: (worldId: WorldId) => void;
 }
 
@@ -38,13 +39,13 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   maxWorkspaceLevel,
   brushLevel,
   brushRadius,
-  world2Unlocked,
+  unlockedWorlds,
   onAdvancePhase,
   onBuyWorkspaceUpgrade,
   onSwitchWorkspaceSize,
   onBuyBrushUpgrade,
   onSelectBrushRadius,
-  onUnlockWorld2,
+  onUnlockPortal,
   onSwitchWorld,
 }) => {
   const [confirmDownsizeLevel, setConfirmDownsizeLevel] = useState<number | null>(
@@ -75,8 +76,12 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const brushPhaseLocked =
     nextBrush !== null && nextBrush.requiredPhase > phase;
 
-  const showWorld2Portal =
-    world.id === 'world1' && (phase >= 3 || world2Unlocked);
+  const portal = world.portalTo ?? null;
+  const portalTargetUnlocked =
+    portal !== null && unlockedWorlds.includes(portal.targetWorldId);
+  const showPortal =
+    portal !== null && (phase >= portal.previewPhase || portalTargetUnlocked);
+  const portalTargetWorld = portal ? getWorldDef(portal.targetWorldId) : null;
 
   return (
     <div className="panel-scroll">
@@ -151,46 +156,43 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
         )}
       </section>
 
-      {showWorld2Portal && (
+      {showPortal && portal && portalTargetWorld && (
         <section className="panel-section">
           <div className="section-heading portal-heading">
             <Sparkles size={15} />
-            <span>World 2 Portal</span>
+            <span>{portal.badge} Portal</span>
           </div>
           <div className="upgrade-card portal-card">
             <div className="upgrade-header">
               <div>
                 <div className="upgrade-title">
-                  Arcane Spire
-                  <span className="tier-pill accent">World 2</span>
+                  {portal.title}
+                  <span className="tier-pill accent">{portal.badge}</span>
                 </div>
-                <div className="upgrade-desc">
-                  Fantasy &amp; Magic realm with Kinetic Drop-Charging, Bidirectional
-                  Leylines, Catalytic Rune Auras, and 3-Color Timed Magic Walls.
-                </div>
+                <div className="upgrade-desc">{portal.description}</div>
               </div>
-              {world2Unlocked && <span className="owned-badge">Open</span>}
+              {portalTargetUnlocked && <span className="owned-badge">Open</span>}
             </div>
-            {world2Unlocked ? (
+            {portalTargetUnlocked ? (
               <button
                 type="button"
                 className="buy-btn portal-btn"
-                onClick={() => onSwitchWorld('world2')}
+                onClick={() => onSwitchWorld(portal.targetWorldId)}
               >
-                <span>Enter World 2 — Arcane Spire</span>
+                <span>Enter {portalTargetWorld.name}</span>
                 <ArrowRight size={14} />
               </button>
             ) : (
               <button
                 type="button"
                 className="buy-btn portal-btn"
-                disabled={phase < 4 || money < WORLD_2_PORTAL_COST}
-                onClick={onUnlockWorld2}
+                disabled={phase < portal.requiredPhase || money < portal.cost}
+                onClick={() => onUnlockPortal(portal.targetWorldId)}
               >
                 <Sparkles size={13} />
-                {phase < 4
-                  ? `Requires Phase 4 — ${formatMoney(WORLD_2_PORTAL_COST, cur)}`
-                  : `Open World 2 Portal — ${formatMoney(WORLD_2_PORTAL_COST, cur)}`}
+                {phase < portal.requiredPhase
+                  ? `Requires Phase ${portal.requiredPhase} — ${formatMoney(portal.cost, cur)}`
+                  : `Open ${portal.badge} Portal — ${formatMoney(portal.cost, cur)}`}
               </button>
             )}
           </div>

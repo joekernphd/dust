@@ -16,9 +16,9 @@ import {
   getWallCellCost,
   isMagicGateClosedAtTick,
 } from './hardware';
-import { MaterialCategory, MaterialId } from './materials';
+import { MaterialCategory } from './materials';
 import { WORLD_1_DEF } from './world1';
-import { WorldDef, WorldMaterialDef } from './worlds';
+import { CellMaterialId, WorldDef, WorldMaterialDef } from './worlds';
 
 export type EraserFilter = Record<MaterialCategory, boolean>;
 
@@ -32,7 +32,7 @@ export interface WorkspaceSummary {
   totalParticles: number;
   capacity: number;
   totalValue: number;
-  counts: Record<MaterialId, number>;
+  counts: Record<number, number>;
   wallCount: number;
   wallValue: number;
   drainCount: number;
@@ -41,7 +41,7 @@ export interface WorkspaceSummary {
 
 export interface StepResult {
   reactionsCount: number;
-  formedMaterials: MaterialId[];
+  formedMaterials: CellMaterialId[];
   triggeredRecipes: string[];
   autoSoldValue: number;
   autoSoldParticles: number;
@@ -100,7 +100,7 @@ export interface HardwareEraseResult {
 export interface SellResult {
   totalValue: number;
   particlesSold: number;
-  breakdown: Array<{ materialId: MaterialId; count: number; value: number }>;
+  breakdown: Array<{ materialId: CellMaterialId; count: number; value: number }>;
 }
 
 // 4 orthogonal + 4 diagonal neighbor offsets
@@ -140,7 +140,7 @@ export class DustSimulation {
   private formedFlags: Uint8Array;
   private triggeredFlags: Uint8Array;
   private recipeIndexById: Map<string, number>;
-  private formedMaterialsBuf: MaterialId[] = [];
+  private formedMaterialsBuf: CellMaterialId[] = [];
   private triggeredRecipesBuf: string[] = [];
   private stepResult: StepResult = {
     reactionsCount: 0,
@@ -221,7 +221,7 @@ export class DustSimulation {
     this._renderVersion++;
   }
 
-  private recordFormed(product: MaterialId, recipeId: string): void {
+  private recordFormed(product: CellMaterialId, recipeId: string): void {
     if (this.formedFlags[product] === 0) {
       this.formedFlags[product] = 1;
       this.formedMaterialsBuf.push(product);
@@ -242,7 +242,7 @@ export class DustSimulation {
     return this._renderVersion;
   }
 
-  getCount(id: MaterialId): number {
+  getCount(id: CellMaterialId): number {
     return this.counts[id];
   }
 
@@ -331,9 +331,9 @@ export class DustSimulation {
         changed = true;
       } else if (curCost > tgtCost) {
         if (tgt === WallType.STONE && this.cells[i] !== 0) {
-          const existingMat = this.cells[i] as MaterialId;
+          const existingMat = this.cells[i];
           refunded += this.world.materials[existingMat].sellValue;
-          this.setCell(i, 0 as MaterialId);
+          this.setCell(i, 0);
           this.flash[i] = 0;
         }
         this.setWallCell(i, tgt);
@@ -361,7 +361,7 @@ export class DustSimulation {
       }
 
       if (displaceStone) {
-        this.setCell(i, 0 as MaterialId);
+        this.setCell(i, 0);
         this.flash[i] = 0;
         refunded += displaceRefund;
       }
@@ -657,8 +657,8 @@ export class DustSimulation {
     return y * this.width + x;
   }
 
-  setCell(idx: number, mat: MaterialId, variation?: number): void {
-    const prev = this.cells[idx] as MaterialId;
+  setCell(idx: number, mat: CellMaterialId, variation?: number): void {
+    const prev = this.cells[idx];
     if (prev !== mat) {
       this.counts[prev]--;
       this.counts[mat]++;
@@ -701,7 +701,7 @@ export class DustSimulation {
     cx: number,
     cy: number,
     radius: number,
-    mat: MaterialId,
+    mat: CellMaterialId,
     availableFunds: number
   ): PaintResult {
     const def = this.world.materials[mat];
@@ -754,7 +754,7 @@ export class DustSimulation {
     x1: number,
     y1: number,
     radius: number,
-    mat: MaterialId,
+    mat: CellMaterialId,
     availableFunds: number
   ): PaintResult {
     let totalPlaced = 0;
@@ -838,7 +838,7 @@ export class DustSimulation {
         if (prevWall === wallType) continue;
 
         const prevWallRefund = getWallCellCost(prevWall);
-        const existingMat = this.cells[idx] as MaterialId;
+        const existingMat = this.cells[idx];
         const displaceLoose = wallType === WallType.STONE && existingMat !== 0;
         const displaceRefund = displaceLoose
           ? this.world.materials[existingMat].sellValue
@@ -852,7 +852,7 @@ export class DustSimulation {
         }
 
         if (displaceLoose) {
-          this.setCell(idx, 0 as MaterialId);
+          this.setCell(idx, 0);
           this.flash[idx] = 0;
           refunded += displaceRefund;
         }
@@ -945,7 +945,7 @@ export class DustSimulation {
         if (dx * dx + dy * dy > rSq) continue;
 
         const idx = y * this.width + x;
-        const mat = this.cells[idx] as MaterialId;
+        const mat = this.cells[idx];
         if (mat === 0) continue;
 
         const def = this.world.materials[mat];
@@ -953,7 +953,7 @@ export class DustSimulation {
         if (filter && !filter[def.category]) continue;
 
         refunded += def.sellValue;
-        this.setCell(idx, 0 as MaterialId);
+        this.setCell(idx, 0);
         this.flash[idx] = 0;
         removed++;
       }
@@ -1216,7 +1216,7 @@ export class DustSimulation {
   placeSpout(
     x: number,
     y: number,
-    materialId: MaterialId,
+    materialId: CellMaterialId,
     availableFunds: number
   ): { node: SpoutNode; spent: number } | null {
     if (!this.inBounds(x, y)) return null;
@@ -1271,7 +1271,7 @@ export class DustSimulation {
 
   setDrainMaterialFilter(
     id: number,
-    materialFilter: MaterialId[] | undefined
+    materialFilter: CellMaterialId[] | undefined
   ): boolean {
     const drain = this.drains.find((d) => d.id === id);
     if (!drain) return false;
@@ -1305,7 +1305,7 @@ export class DustSimulation {
     return { node: spout, refunded: refund };
   }
 
-  setSpoutMaterial(id: number, materialId: MaterialId): boolean {
+  setSpoutMaterial(id: number, materialId: CellMaterialId): boolean {
     const spout = this.spouts.find((s) => s.id === id);
     if (!spout) return false;
     spout.materialId = materialId;
@@ -1481,7 +1481,7 @@ export class DustSimulation {
         // Particles trapped inside a closed Magic Wall remain in lossless stasis
         if (this.isBlockedWall(idx)) continue;
 
-        const mat = this.cells[idx] as MaterialId;
+        const mat = this.cells[idx];
         if (mat === 0) continue;
 
         const def = materials[mat];
@@ -1520,7 +1520,7 @@ export class DustSimulation {
         if (this.updated[idx] === stamp) continue;
         if (this.isBlockedWall(idx)) continue;
 
-        const mat = this.cells[idx] as MaterialId;
+        const mat = this.cells[idx];
         if (mat === 0) continue;
 
         const def = materials[mat];
@@ -1557,7 +1557,7 @@ export class DustSimulation {
           const dx = x - drain.x;
           if (dx * dx + dy * dy > rSq) continue;
           const idx = rowOffset + x;
-          const mat = this.cells[idx] as MaterialId;
+          const mat = this.cells[idx];
           if (mat === 0) continue;
 
           const def = materials[mat];
@@ -1577,7 +1577,7 @@ export class DustSimulation {
 
           autoSoldValue += def.sellValue;
           autoSoldParticles++;
-          this.setCell(idx, 0 as MaterialId);
+          this.setCell(idx, 0);
           this.flash[idx] = 180;
         }
       }
@@ -1652,10 +1652,10 @@ export class DustSimulation {
       if (this.cells[tIdx] !== aura.from) continue;
 
       if (Math.random() < aura.chance) {
-        this.setCell(tIdx, aura.to as MaterialId);
+        this.setCell(tIdx, aura.to);
         this.flash[tIdx] = 255;
         this.updated[tIdx] = stamp;
-        this.recordFormed(aura.to as MaterialId, aura.recipeId);
+        this.recordFormed(aura.to, aura.recipeId);
         return true;
       }
     }
@@ -1666,7 +1666,7 @@ export class DustSimulation {
     x: number,
     y: number,
     idx: number,
-    mat: MaterialId,
+    mat: CellMaterialId,
     stamp: number
   ): boolean {
     const lookup = this.world.reactionIndexLookup;
@@ -1681,7 +1681,7 @@ export class DustSimulation {
 
       const nIdx = ny * this.width + nx;
       if (this.isBlockedWall(nIdx)) continue;
-      const nMat = this.cells[nIdx] as MaterialId;
+      const nMat = this.cells[nIdx];
       if (nMat === 0 || nMat === mat) continue;
 
       const ruleIdx = lookup[mat * matCount + nMat];
@@ -1689,23 +1689,23 @@ export class DustSimulation {
       const rule = reactions[ruleIdx];
 
       if (Math.random() < rule.chance) {
-        let product: MaterialId;
+        let product: CellMaterialId;
         if (rule.transformOnly) {
           const { from, to } = rule.transformOnly;
           const targetIdx = mat === from ? idx : nIdx;
-          this.setCell(targetIdx, to as MaterialId);
+          this.setCell(targetIdx, to);
           this.flash[targetIdx] = 255;
           this.updated[idx] = stamp;
           this.updated[nIdx] = stamp;
-          product = to as MaterialId;
+          product = to;
         } else {
-          this.setCell(idx, rule.product as MaterialId);
-          this.setCell(nIdx, 0 as MaterialId);
+          this.setCell(idx, rule.product);
+          this.setCell(nIdx, 0);
           this.flash[idx] = 255;
           this.flash[nIdx] = 140;
           this.updated[idx] = stamp;
           this.updated[nIdx] = stamp;
-          product = rule.product as MaterialId;
+          product = rule.product;
         }
 
         if (this.formedFlags[product] === 0) {
@@ -1724,7 +1724,7 @@ export class DustSimulation {
 
   private canDisplace(targetIdx: number, moverDensity: number): boolean {
     if (this.isBlockedWall(targetIdx)) return false;
-    const targetMat = this.cells[targetIdx] as MaterialId;
+    const targetMat = this.cells[targetIdx];
     if (targetMat === 0) return true;
     const targetDef = this.world.materials[targetMat];
     if (!targetDef || targetDef.behavior === 'solid') return false;
@@ -1759,7 +1759,7 @@ export class DustSimulation {
         this.dropDist[belowIdx] = nextDrop;
         this.dropDist[idx] = 0;
         if (def.dropCharge && nextDrop >= def.dropCharge.minDrop) {
-          const into = def.dropCharge.into as MaterialId;
+          const into = def.dropCharge.into;
           this.setCell(belowIdx, into);
           this.flash[belowIdx] = 255;
           this.recordFormed(into, def.dropCharge.recipeId);
@@ -1849,7 +1849,7 @@ export class DustSimulation {
         if (nx < 0 || nx >= w) break;
         const sideIdx = y * w + nx;
         if (this.isBlockedWall(sideIdx)) break;
-        const sideMat = this.cells[sideIdx] as MaterialId;
+        const sideMat = this.cells[sideIdx];
         if (sideMat === 0) {
           bestIdx = sideIdx;
         } else if (
@@ -1905,7 +1905,7 @@ export class DustSimulation {
           }
         }
         if (!this.isBlockedWall(aboveIdx)) {
-          const aboveMat = this.cells[aboveIdx] as MaterialId;
+          const aboveMat = this.cells[aboveIdx];
           if (
             aboveMat === 0 ||
             (materials[aboveMat].behavior === 'gas' &&
@@ -1927,7 +1927,7 @@ export class DustSimulation {
         if (nx < 0 || nx >= w) break;
         const sideIdx = y * w + nx;
         if (this.isBlockedWall(sideIdx)) break;
-        const sideMat = this.cells[sideIdx] as MaterialId;
+        const sideMat = this.cells[sideIdx];
         if (sideMat === 0) {
           bestIdx = sideIdx;
         } else if (
@@ -1967,7 +1967,7 @@ export class DustSimulation {
     if (y > 0 && Math.random() < 0.85) {
       const aboveIdx = idx - w;
       if (!this.isBlockedWall(aboveIdx)) {
-        const aboveMat = this.cells[aboveIdx] as MaterialId;
+        const aboveMat = this.cells[aboveIdx];
         if (
           aboveMat === 0 ||
           (materials[aboveMat].behavior === 'gas' &&
@@ -2026,12 +2026,12 @@ export class DustSimulation {
   getSummary(): WorkspaceSummary {
     let totalParticles = 0;
     let totalValue = 0;
-    const counts = {} as Record<MaterialId, number>;
+    const counts = {} as Record<number, number>;
     const matCount = this.world.materialCount;
     const materials = this.world.materials;
 
     for (let id = 0; id < matCount; id++) {
-      const matId = id as MaterialId;
+      const matId = id;
       const count = this.counts[id];
       counts[matId] = count;
       if (id !== 0 && count > 0) {
@@ -2068,7 +2068,7 @@ export class DustSimulation {
 
     if (sellAllCategories) {
       for (let id = 1; id < matCount; id++) {
-        const matId = id as MaterialId;
+        const matId = id;
         const count = this.counts[id];
         if (count > 0) {
           const value = count * materials[id].sellValue;
@@ -2091,12 +2091,12 @@ export class DustSimulation {
     } else {
       const soldByMat = new Uint32Array(matCount);
       for (let i = 0; i < this.cells.length; i++) {
-        const matId = this.cells[i] as MaterialId;
+        const matId = this.cells[i];
         if (matId === 0) continue;
         const def = materials[matId];
         if (!def || !filter[def.category]) continue;
 
-        this.setCell(i, 0 as MaterialId);
+        this.setCell(i, 0);
         this.flash[i] = 0;
         soldByMat[matId]++;
         particlesSold++;
@@ -2106,7 +2106,7 @@ export class DustSimulation {
       for (let id = 1; id < matCount; id++) {
         const count = soldByMat[id];
         if (count > 0) {
-          const matId = id as MaterialId;
+          const matId = id;
           breakdown.push({
             materialId: matId,
             count,
@@ -2166,7 +2166,7 @@ export class DustSimulation {
           this.setWallCell(newIdx, wt);
         }
         if (wt !== WallType.STONE) {
-          const mat = oldCells[oldIdx] as MaterialId;
+          const mat = oldCells[oldIdx];
           if (mat !== 0) {
             this.setCell(newIdx, mat, oldVar[oldIdx]);
           }
@@ -2219,7 +2219,7 @@ export class DustSimulation {
     const copyLen = Math.min(len, rawCells.length);
     const matCount = this.world.materialCount;
     for (let i = 0; i < copyLen; i++) {
-      const mat = rawCells[i] as MaterialId;
+      const mat = rawCells[i];
       if (mat > 0 && mat < matCount) {
         this.setCell(i, mat);
       }
@@ -2259,7 +2259,7 @@ export class DustSimulation {
         } else if (this.world.supportsStoneWalls) {
           this.setWallCell(i, WallType.STONE);
           if (this.cells[i] !== 0) {
-            this.setCell(i, 0 as MaterialId);
+            this.setCell(i, 0);
           }
         }
       }
@@ -2305,7 +2305,8 @@ export class DustSimulation {
     const flash = this.flash;
     const phase = this.tickCount * 0.14;
     const materials = this.world.materials;
-    const isWorld2 = this.world.id === 'world2';
+    const bgEven = this.world.canvasBg.even;
+    const bgOdd = this.world.canvasBg.odd;
 
     for (let y = 0; y < h; y++) {
       const rowOffset = y * w;
@@ -2338,13 +2339,14 @@ export class DustSimulation {
           continue;
         }
 
-        const mat = cells[idx] as MaterialId;
+        const mat = cells[idx];
 
         if (mat === 0) {
           const check = ((x >> 3) & 1) ^ tileY;
-          let r = isWorld2 ? (check ? 20 : 15) : check ? 17 : 13;
-          let g = isWorld2 ? (check ? 18 : 13) : check ? 23 : 18;
-          let b = isWorld2 ? (check ? 38 : 30) : check ? 34 : 28;
+          const bg = check ? bgEven : bgOdd;
+          let r = bg[0];
+          let g = bg[1];
+          let b = bg[2];
 
           // Open Magic Wall: faint translucent dashed tint so gate layout stays visible
           if (wt >= WallType.MAGIC_RED && wt <= WallType.MAGIC_GOLD) {

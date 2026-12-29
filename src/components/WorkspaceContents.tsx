@@ -16,7 +16,6 @@ import {
   BlueprintLoadCheck,
   ReactorBlueprint,
 } from '../engine/blueprints';
-import { MaterialId } from '../engine/materials';
 import { WorkspaceSummary } from '../engine/simulation';
 import { WorldDef } from '../engine/worlds';
 import { formatCount, formatMoney } from '../utils/format';
@@ -96,7 +95,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
   const starterName = world.materials[world.starterMaterialId]?.name ?? 'Dust';
   const rows = world.allNonEmptyMaterials
     .map((mat) => {
-      const count = summary.counts[mat.id as MaterialId] ?? 0;
+      const count = summary.counts[mat.id] ?? 0;
       return {
         mat,
         count,
@@ -118,7 +117,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
       : 'Walls'
     : 'Magic Walls';
   const dividerCount =
-    dividerId !== null ? (summary.counts[dividerId as MaterialId] ?? 0) : 0;
+    dividerId !== null ? (summary.counts[dividerId] ?? 0) : 0;
   const hasSavableLayout =
     summary.wallCount > 0 ||
     summary.drainCount > 0 ||

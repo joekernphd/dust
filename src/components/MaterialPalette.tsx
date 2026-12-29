@@ -24,9 +24,9 @@ import {
   WALL_COST,
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
-import { MaterialCategory, MaterialId } from '../engine/materials';
+import { MaterialCategory } from '../engine/materials';
 import { EraserFilter } from '../engine/simulation';
-import { WorldDef } from '../engine/worlds';
+import { CellMaterialId, WorldDef } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 import { BrushTool } from './SandboxCanvas';
 
@@ -45,7 +45,7 @@ const HW_ERASER_CATEGORIES: Array<{ key: keyof HardwareEraseFilter; label: strin
 interface MaterialPaletteProps {
   world: WorldDef;
   phase: number;
-  unlockedMaterials: Set<MaterialId>;
+  unlockedMaterials: Set<CellMaterialId>;
   selectedTool: BrushTool;
   onSelectTool: (tool: BrushTool) => void;
   eraserFilter: EraserFilter;
@@ -95,7 +95,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
 }) => {
   const cur = world.currencySymbol;
   const unlockedBaseMaterials = world.baseMaterialIds.filter((id) =>
-    unlockedMaterials.has(id as MaterialId)
+    unlockedMaterials.has(id)
   );
   const magicWallsUnlocked =
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
@@ -121,7 +121,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               className={`mat-btn ${isSelected ? 'selected' : ''} ${
                 !canAfford ? 'cant-afford' : ''
               }`}
-              onClick={() => onSelectTool(id as MaterialId)}
+              onClick={() => onSelectTool(id)}
               title={`${mat.name}: ${
                 cost === 0 ? 'Free' : `${formatMoney(cost, cur)}/cell`
               } — ${mat.description}`}

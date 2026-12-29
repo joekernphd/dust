@@ -14,6 +14,7 @@ import {
   WORKSPACE_TIERS,
 } from './upgrades';
 import {
+  WORLD_2_PORTAL_COST,
   WorldDef,
   WorldMaterialDef,
   WorldReactionDef,
@@ -35,9 +36,27 @@ export const WORLD_1_DEF: WorldDef = {
   id: 'world1',
   name: 'World 1 — Alchemy Lab',
   shortName: 'World 1',
+  badgeLabel: 'W1',
   subtitle: 'Real-world physics & thermal synthesis',
+  themeClass: 'world-1',
+  accentColor: '#38bdf8',
   currencySymbol: '$',
   currencyName: 'Dollars',
+  currencyIcon: 'coins',
+  canvasBg: {
+    even: [17, 23, 34],
+    odd: [13, 18, 28],
+  },
+  portalTo: {
+    targetWorldId: 'world2',
+    cost: WORLD_2_PORTAL_COST,
+    requiredPhase: 4,
+    previewPhase: 3,
+    title: 'Arcane Spire',
+    badge: 'World 2',
+    description:
+      'Fantasy & Magic realm with Kinetic Drop-Charging, Bidirectional Leylines, Catalytic Rune Auras, and 3-Color Timed Magic Walls.',
+  },
   starterMaterialId: MaterialId.DUST,
   materialCount: MATERIAL_COUNT,
   materials: world1Materials,

@@ -14,7 +14,6 @@ import {
   WallType,
   getWallCellCost,
 } from './hardware';
-import { MaterialId } from './materials';
 import { DustSimulation } from './simulation';
 import { WORKSPACE_TIERS } from './upgrades';
 import { WorldDef, getWorldUnlockedMaterialsForPhase } from './worlds';
@@ -369,7 +368,7 @@ export function applyBlueprint(
     const len = Math.min(sim.width * sim.height, rawIce.length);
     for (let i = 0; i < len; i++) {
       if (rawIce[i] !== 0 && sim.walls[i] !== WallType.STONE) {
-        sim.setCell(i, dividerId as MaterialId);
+        sim.setCell(i, dividerId);
         placedDivider++;
       }
     }

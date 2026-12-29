@@ -36,8 +36,10 @@ import {
 } from './upgrades';
 import { WORLD_1_DEF } from './world1';
 import { W2MaterialId, WORLD_2_DEF } from './world2';
+import { DEFAULT_WORLD_ID, WORLDS, WORLD_ORDER, isWorldId } from './worldRegistry';
 import { WORLD_2_PORTAL_COST } from './worlds';
 import {
+  createAllEmptyWorldStates,
   inferLegacyPhase,
   loadGame,
   loadMultiWorldGame,
@@ -1011,15 +1013,15 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
 
   it('drop-charges Moonstone into Comet after falling 14+ cells and Void Ash into Singularity after 18+ cells', () => {
     const sim = new DustSimulation(20, 36, WORLD_2_DEF);
-    sim.setCell(sim.index(10, 2), W2MaterialId.MOONSTONE as MaterialId);
-    sim.setCell(sim.index(14, 2), W2MaterialId.VOID_ASH as MaterialId);
+    sim.setCell(sim.index(10, 2), W2MaterialId.MOONSTONE);
+    sim.setCell(sim.index(14, 2), W2MaterialId.VOID_ASH);
 
     // After 10 ticks, Moonstone has fallen < 14 cells -> not yet charged
     for (let i = 0; i < 10; i++) {
       sim.step(0);
     }
-    expect(sim.getCount(W2MaterialId.COMET as MaterialId)).toBe(0);
-    expect(sim.getCount(W2MaterialId.SINGULARITY as MaterialId)).toBe(0);
+    expect(sim.getCount(W2MaterialId.COMET)).toBe(0);
+    expect(sim.getCount(W2MaterialId.SINGULARITY)).toBe(0);
 
     // After 12 more ticks (22 total), both have dropped past their thresholds
     let cometDiscovered = false;
@@ -1029,16 +1031,16 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
       if (res.triggeredRecipes.includes('w2-comet')) cometDiscovered = true;
       if (res.triggeredRecipes.includes('w2-singularity')) singularityDiscovered = true;
     }
-    expect(sim.getCount(W2MaterialId.COMET as MaterialId)).toBe(1);
-    expect(sim.getCount(W2MaterialId.SINGULARITY as MaterialId)).toBe(1);
+    expect(sim.getCount(W2MaterialId.COMET)).toBe(1);
+    expect(sim.getCount(W2MaterialId.SINGULARITY)).toBe(1);
     expect(cometDiscovered).toBe(true);
     expect(singularityDiscovered).toBe(true);
   });
 
   it('drives Zephyr rightward and Astral Wind leftward via bidirectional leyline drift', () => {
     const sim = new DustSimulation(36, 20, WORLD_2_DEF);
-    sim.setCell(sim.index(4, 10), W2MaterialId.ZEPHYR as MaterialId);
-    sim.setCell(sim.index(31, 10), W2MaterialId.ASTRAL_WIND as MaterialId);
+    sim.setCell(sim.index(4, 10), W2MaterialId.ZEPHYR);
+    sim.setCell(sim.index(31, 10), W2MaterialId.ASTRAL_WIND);
 
     for (let i = 0; i < 20; i++) {
       sim.step(0);
@@ -1062,9 +1064,9 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     // Solid Ley Rune at (8, 14) with a Magic Wall basin of Elixir directly beneath it (inside r=3)
     sim.paintWallLine(5, 13, 5, 15, 0, MAGIC_WALL_COST * 10, WallType.MAGIC_RED);
     sim.paintWallLine(11, 13, 11, 15, 0, MAGIC_WALL_COST * 10, WallType.MAGIC_RED);
-    sim.setCell(sim.index(8, 14), W2MaterialId.LEY_RUNE as MaterialId);
+    sim.setCell(sim.index(8, 14), W2MaterialId.LEY_RUNE);
     for (let x = 6; x <= 10; x++) {
-      sim.setCell(sim.index(x, 15), W2MaterialId.ELIXIR as MaterialId);
+      sim.setCell(sim.index(x, 15), W2MaterialId.ELIXIR);
     }
 
     let auraTriggered = false;
@@ -1077,8 +1079,8 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     }
 
     expect(auraTriggered).toBe(true);
-    expect(sim.getCount(W2MaterialId.LEY_RUNE as MaterialId)).toBe(1);
-    expect(sim.getCount(W2MaterialId.AETHERIUM as MaterialId)).toBeGreaterThan(0);
+    expect(sim.getCount(W2MaterialId.LEY_RUNE)).toBe(1);
+    expect(sim.getCount(W2MaterialId.AETHERIUM)).toBeGreaterThan(0);
   });
 
   it('supports 3-color Magic Walls with manual toggles, repeating timers, lossless stasis, and exact blueprint/refund accounting', () => {
@@ -1091,7 +1093,7 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(sim.getWallValue()).toBe(3 * MAGIC_WALL_COST);
 
     // Default gate is CLOSED: Mana Dust placed above sits on the Magic Wall
-    sim.setCell(sim.index(9, 9), W2MaterialId.MANA as MaterialId);
+    sim.setCell(sim.index(9, 9), W2MaterialId.MANA);
     for (let i = 0; i < 6; i++) sim.step(0);
     expect(sim.cells[sim.index(9, 9)]).toBe(W2MaterialId.MANA);
 
@@ -1102,11 +1104,11 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(sim.cells[sim.index(9, 19)]).toBe(W2MaterialId.MANA);
 
     // Lossless stasis: particle inside a closed Magic Wall is frozen (never deleted!)
-    sim.setCell(sim.index(9, 10), W2MaterialId.MOONSTONE as MaterialId);
+    sim.setCell(sim.index(9, 10), W2MaterialId.MOONSTONE);
     sim.setMagicGateConfig(0, { mode: 'closed' });
     for (let i = 0; i < 5; i++) sim.step(0);
     expect(sim.cells[sim.index(9, 10)]).toBe(W2MaterialId.MOONSTONE);
-    expect(sim.getCount(W2MaterialId.MOONSTONE as MaterialId)).toBe(1);
+    expect(sim.getCount(W2MaterialId.MOONSTONE)).toBe(1);
 
     // Timer mode alternates closed/open cleanly
     sim.setMagicGateConfig(1, { mode: 'timer', closedTicks: 4, openTicks: 2, phaseOffset: 0 });
@@ -1392,7 +1394,7 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     expect(sim.renderVersion).toBe(v0);
 
     // Painting, stepping, toggling Magic Gates, selling, and resizing all bump renderVersion
-    sim.setCell(sim.index(5, 5), W2MaterialId.MANA as MaterialId);
+    sim.setCell(sim.index(5, 5), W2MaterialId.MANA);
     const v1 = sim.renderVersion;
     expect(v1).toBeGreaterThan(v0);
 
@@ -1441,5 +1443,28 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     const skewed = advanceFixedTimestep(state, 10_950);
     expect(skewed.steps).toBe(0);
     expect(skewed.dtMs).toBe(0);
+  });
+
+  it('keeps multi-world registry, metadata, portals, and empty save initialization fully data-driven', () => {
+    expect(WORLD_ORDER.length).toBeGreaterThanOrEqual(2);
+    expect(isWorldId(DEFAULT_WORLD_ID)).toBe(true);
+    expect(isWorldId('unknown-world')).toBe(false);
+
+    const emptyWorlds = createAllEmptyWorldStates();
+    for (const id of WORLD_ORDER) {
+      const def = WORLDS[id];
+      expect(def.id).toBe(id);
+      expect(def.badgeLabel.length).toBeGreaterThan(0);
+      expect(def.themeClass.length).toBeGreaterThan(0);
+      expect(def.accentColor).toMatch(/^#/);
+      expect(def.canvasBg.even).toHaveLength(3);
+      expect(def.canvasBg.odd).toHaveLength(3);
+      if (def.portalTo) {
+        expect(isWorldId(def.portalTo.targetWorldId)).toBe(true);
+        expect(def.portalTo.cost).toBeGreaterThan(0);
+      }
+      expect(emptyWorlds[id]).toBeDefined();
+      expect(emptyWorlds[id].unlockedMaterials).toEqual([def.starterMaterialId]);
+    }
   });
 });

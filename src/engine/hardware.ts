@@ -1,4 +1,5 @@
-import { MaterialCategory, MaterialId } from './materials';
+import { MaterialCategory } from './materials';
+import { CellMaterialId } from './worlds';
 
 export type HardwareFilter = Record<MaterialCategory, boolean>;
 
@@ -246,8 +247,8 @@ export interface DrainNode {
   y: number;
   sizeLevel: number;
   filter: HardwareFilter;
-  /** When set, collects ONLY these exact MaterialIds instead of using category `filter` */
-  materialFilter?: MaterialId[];
+  /** When set, collects ONLY these exact material IDs instead of using category `filter` */
+  materialFilter?: CellMaterialId[];
   investedCost: number;
 }
 
@@ -255,7 +256,7 @@ export interface SpoutNode {
   id: number;
   x: number;
   y: number;
-  materialId: MaterialId;
+  materialId: CellMaterialId;
   throughputLevel: number;
   cooldown: number;
   investedCost: number;

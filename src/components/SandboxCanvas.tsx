@@ -7,13 +7,12 @@ import {
   SpoutNode,
   WallType,
 } from '../engine/hardware';
-import { MaterialId } from '../engine/materials';
 import { DustSimulation, EraserFilter } from '../engine/simulation';
 import { advanceFixedTimestep, createFixedTimestep } from '../engine/timestep';
-import { WorldDef } from '../engine/worlds';
+import { CellMaterialId, WorldDef } from '../engine/worlds';
 
 export type BrushTool =
-  | MaterialId
+  | CellMaterialId
   | 'eraser'
   | 'hw-select'
   | 'hw-drain'
@@ -28,7 +27,7 @@ export type SelectedHardware = { kind: 'drain' | 'spout'; id: number } | null;
 export interface HoverInspectInfo {
   x: number;
   y: number;
-  materialId: MaterialId;
+  materialId: CellMaterialId;
   wallType: number;
   isWall: boolean;
   hardware: SelectedHardware;
@@ -60,7 +59,7 @@ interface SandboxCanvasProps {
   onSelectHardware: (target: SelectedHardware) => void;
   onHardwareChanged: () => void;
   onHoverInspect: (info: HoverInspectInfo | null) => void;
-  onSimTick: (formedMaterials: MaterialId[], triggeredRecipes: string[]) => void;
+  onSimTick: (formedMaterials: CellMaterialId[], triggeredRecipes: string[]) => void;
 }
 
 const MIN_ZOOM = 1;
@@ -356,7 +355,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     onHoverInspectRef.current({
       x: pos.x,
       y: pos.y,
-      materialId: sim.cells[idx] as MaterialId,
+      materialId: sim.cells[idx],
       wallType: wt,
       isWall: wt !== 0,
       hardware: hwHit,
@@ -445,7 +444,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     let lastRenderedSim: DustSimulation | null = null;
     let lastRenderedVersion = -1;
     let lastRenderedImageData: ImageData | null = null;
-    let pendingFormed = new Set<MaterialId>();
+    let pendingFormed = new Set<CellMaterialId>();
     let pendingRecipes = new Set<string>();
     let pendingAutoSoldVal = 0;
     let pendingAutoSoldCount = 0;
@@ -549,7 +548,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         }
         const formed = pendingFormed.size > 0 ? Array.from(pendingFormed) : [];
         const recipes = pendingRecipes.size > 0 ? Array.from(pendingRecipes) : [];
-        pendingFormed = new Set<MaterialId>();
+        pendingFormed = new Set<CellMaterialId>();
         pendingRecipes = new Set<string>();
         onSimTickRef.current(formed, recipes);
       }

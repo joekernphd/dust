@@ -3,8 +3,25 @@ import { ReactionDef } from './reactions';
 import { BrushTier, PhaseTier, WorkspaceTier } from './upgrades';
 
 export type WorldId = 'world1' | 'world2';
+/** World-agnostic flat grid cell material ID (0 = empty, 1..N = world materials) */
+export type CellMaterialId = number;
 
 export const WORLD_2_PORTAL_COST = 250_000_000_000;
+
+export interface WorldPortalDef {
+  targetWorldId: WorldId;
+  cost: number;
+  requiredPhase: number;
+  previewPhase: number;
+  title: string;
+  badge: string;
+  description: string;
+}
+
+export interface WorldCanvasBg {
+  even: [number, number, number];
+  odd: [number, number, number];
+}
 
 /**
  * Extended material definition supporting World 2+ cellular automata primitives
@@ -55,17 +72,23 @@ export interface WorldDef {
   id: WorldId;
   name: string;
   shortName: string;
+  badgeLabel: string;
   subtitle: string;
+  themeClass: string;
+  accentColor: string;
   currencySymbol: string;
   currencyName: string;
-  starterMaterialId: number;
+  currencyIcon: 'coins' | 'sparkles';
+  canvasBg: WorldCanvasBg;
+  portalTo?: WorldPortalDef;
+  starterMaterialId: CellMaterialId;
   materialCount: number;
   materials: Record<number, WorldMaterialDef>;
-  baseMaterialIds: number[];
+  baseMaterialIds: CellMaterialId[];
   /** Base materials excluded from Material Spouts (e.g. Ice in World 1) */
-  spoutExcludedMaterialIds: number[];
-  /** Solid divider material saved inside Reactor Blueprints, if any (Ice in World 1) */
-  blueprintDividerMaterialId: number | null;
+  spoutExcludedMaterialIds: CellMaterialId[];
+  /** Solid divider material saved inside Blueprints, if any (Ice in World 1) */
+  blueprintDividerMaterialId: CellMaterialId | null;
   allNonEmptyMaterials: WorldMaterialDef[];
   reactions: WorldReactionDef[];
   /** Fast O(1) symmetric lookup table of reaction index in `reactions` (-1 if none) */

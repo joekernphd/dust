@@ -40,8 +40,8 @@ import {
   WALL_COST,
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
-import { MaterialCategory, MaterialId } from '../engine/materials';
-import { WorldDef, getWorldValidSpoutMaterials } from '../engine/worlds';
+import { MaterialCategory } from '../engine/materials';
+import { CellMaterialId, WorldDef, getWorldValidSpoutMaterials } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 import { BrushTool, SelectedHardware } from './SandboxCanvas';
 
@@ -61,8 +61,8 @@ interface HardwarePanelProps {
   money: number;
   selectedTool: BrushTool;
   onSelectTool: (tool: BrushTool) => void;
-  unlockedMaterials: Set<MaterialId>;
-  discoveredMaterials: Set<MaterialId>;
+  unlockedMaterials: Set<CellMaterialId>;
+  discoveredMaterials: Set<CellMaterialId>;
   drains: DrainNode[];
   spouts: SpoutNode[];
   wallCount: number;
@@ -70,16 +70,16 @@ interface HardwarePanelProps {
   onSelectHardware: (target: SelectedHardware) => void;
   placementDrainFilter: HardwareFilter;
   onTogglePlacementDrainFilter: (category: MaterialCategory) => void;
-  placementSpoutMaterial: MaterialId;
-  onSelectPlacementSpoutMaterial: (matId: MaterialId) => void;
+  placementSpoutMaterial: CellMaterialId;
+  onSelectPlacementSpoutMaterial: (matId: CellMaterialId) => void;
   onUpgradeDrain: (id: number) => void;
   onDowngradeDrain: (id: number) => void;
   onToggleDrainFilter: (id: number, category: MaterialCategory) => void;
-  onSetDrainMaterialFilter: (id: number, mats: MaterialId[] | undefined) => void;
+  onSetDrainMaterialFilter: (id: number, mats: CellMaterialId[] | undefined) => void;
   onRemoveDrain: (id: number) => void;
   onUpgradeSpout: (id: number) => void;
   onDowngradeSpout: (id: number) => void;
-  onChangeSpoutMaterial: (id: number, matId: MaterialId) => void;
+  onChangeSpoutMaterial: (id: number, matId: CellMaterialId) => void;
   onToggleSpoutPaused: (id: number) => void;
   onNudgeHardware: (kind: 'drain' | 'spout', id: number, dx: number, dy: number) => void;
   onRemoveSpout: (id: number) => void;
@@ -183,10 +183,10 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
 
   const validSpoutMats = getWorldValidSpoutMaterials(world);
   const spoutMaterialOptions = world.baseMaterialIds.filter(
-    (id) => validSpoutMats.has(id) && unlockedMaterials.has(id as MaterialId)
+    (id) => validSpoutMats.has(id) && unlockedMaterials.has(id)
   );
   const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
-    discoveredMaterials.has(m.id as MaterialId)
+    discoveredMaterials.has(m.id)
   );
 
   return (
@@ -526,7 +526,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     key={matId}
                     type="button"
                     className={`spout-mat-pill ${active ? 'active' : ''}`}
-                    onClick={() => onSelectPlacementSpoutMaterial(matId as MaterialId)}
+                    onClick={() => onSelectPlacementSpoutMaterial(matId)}
                   >
                     <span
                       className="swatch-dot"
@@ -654,7 +654,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   <div className="specific-mat-wrap">
                     <div className="spout-mat-pills">
                       {discoveredMaterialList.map((mat) => {
-                        const matId = mat.id as MaterialId;
+                        const matId = mat.id;
                         const active = selectedSpecific.includes(matId);
                         return (
                           <button
@@ -822,7 +822,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                         type="button"
                         className={`spout-mat-pill ${active ? 'active' : ''}`}
                         onClick={() =>
-                          onChangeSpoutMaterial(selectedSpout.id, matId as MaterialId)
+                          onChangeSpoutMaterial(selectedSpout.id, matId)
                         }
                       >
                         <span

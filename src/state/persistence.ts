@@ -21,8 +21,9 @@ import {
 } from '../engine/hardware';
 import { MaterialId } from '../engine/materials';
 import { WORLD_1_DEF } from '../engine/world1';
-import { WORLD_2_DEF } from '../engine/world2';
+import { DEFAULT_WORLD_ID, WORLDS, WORLD_ORDER, isWorldId } from '../engine/worldRegistry';
 import {
+  CellMaterialId,
   WorldDef,
   WorldId,
   getWorldUnlockedMaterialsForPhase,
@@ -40,8 +41,8 @@ export interface SavedWorldState {
   workspaceLevel: number;
   maxWorkspaceLevel: number;
   brushLevel: number;
-  unlockedMaterials: MaterialId[];
-  discoveredMaterials: MaterialId[];
+  unlockedMaterials: CellMaterialId[];
+  discoveredMaterials: CellMaterialId[];
   discoveredRecipes: string[];
   pinnedRecipes: string[];
   sellFilter: { base: boolean; intermediate: boolean; keystone: boolean };
@@ -95,7 +96,7 @@ export function saveMultiWorldGame(state: SavedAppState): void {
 }
 
 export function inferLegacyPhase(
-  unlockedMaterials: MaterialId[],
+  unlockedMaterials: CellMaterialId[],
   workspaceLevel: number,
   brushLevel: number
 ): number {
@@ -156,7 +157,7 @@ function sanitizeMagicGates(
 
 export function createEmptyWorldState(world: WorldDef): SavedWorldState {
   const starterSize = world.workspaceTiers[0].size;
-  const starterMat = world.starterMaterialId as MaterialId;
+  const starterMat = world.starterMaterialId;
   return {
     money: 0,
     lifetimeEarned: 0,
@@ -182,6 +183,14 @@ export function createEmptyWorldState(world: WorldDef): SavedWorldState {
   };
 }
 
+export function createAllEmptyWorldStates(): Record<WorldId, SavedWorldState> {
+  const out = {} as Record<WorldId, SavedWorldState>;
+  for (const id of WORLD_ORDER) {
+    out[id] = createEmptyWorldState(WORLDS[id]);
+  }
+  return out;
+}
+
 export function sanitizeWorldState(
   parsed: Partial<SavedWorldState> | null | undefined,
   world: WorldDef
@@ -191,10 +200,10 @@ export function sanitizeWorldState(
   }
 
   const validSpoutMats = getWorldValidSpoutMaterials(world);
-  const starterMat = world.starterMaterialId as MaterialId;
-  const sanitizeSpoutMat = (matId: unknown): MaterialId =>
+  const starterMat = world.starterMaterialId;
+  const sanitizeSpoutMat = (matId: unknown): CellMaterialId =>
     typeof matId === 'number' && validSpoutMats.has(matId)
-      ? (matId as MaterialId)
+      ? matId
       : starterMat;
 
   const workspaceLevel = Math.max(
@@ -216,7 +225,7 @@ export function sanitizeWorldState(
   );
 
   const legacyUnlocked = Array.isArray(parsed.unlockedMaterials)
-    ? (Array.from(new Set([starterMat, ...parsed.unlockedMaterials])) as MaterialId[])
+    ? Array.from(new Set([starterMat, ...parsed.unlockedMaterials]))
     : [starterMat];
 
   const phase =
@@ -228,20 +237,20 @@ export function sanitizeWorldState(
 
   const unlockedMaterials = Array.from(
     getWorldUnlockedMaterialsForPhase(world, phase)
-  ) as MaterialId[];
+  );
   const expectedSize = world.workspaceTiers[workspaceLevel].size;
 
   const discoveredMaterials = Array.isArray(parsed.discoveredMaterials)
-    ? (Array.from(
+    ? Array.from(
         new Set([
           starterMat,
           ...unlockedMaterials,
           ...parsed.discoveredMaterials.filter(
-            (id): id is MaterialId =>
+            (id): id is CellMaterialId =>
               typeof id === 'number' && id > 0 && id < world.materialCount
           ),
         ])
-      ) as MaterialId[])
+      )
     : [...unlockedMaterials];
 
   const discoveredRecipes = Array.isArray(parsed.discoveredRecipes)
@@ -256,7 +265,7 @@ export function sanitizeWorldState(
             !r.transformOnly &&
             r.kind !== 'drop-charge' &&
             r.kind !== 'aura' &&
-            discoveredMaterials.includes(r.product as MaterialId)
+            discoveredMaterials.includes(r.product)
         )
         .map((r) => r.id);
 
@@ -286,14 +295,14 @@ export function sanitizeWorldState(
               keystone: Boolean(d.filter?.keystone),
             },
             materialFilter: Array.isArray(d.materialFilter)
-              ? (Array.from(
+              ? Array.from(
                   new Set(
                     d.materialFilter.filter(
-                      (id): id is MaterialId =>
+                      (id): id is CellMaterialId =>
                         typeof id === 'number' && id > 0 && id < world.materialCount
                     )
                   )
-                ) as MaterialId[])
+                )
               : undefined,
             investedCost: computeDrainInvestedCost(sizeLevel),
           };
@@ -365,14 +374,14 @@ export function sanitizeWorldState(
                   keystone: Boolean(d.filter?.keystone),
                 },
                 materialFilter: Array.isArray(d.materialFilter)
-                  ? (Array.from(
+                  ? Array.from(
                       new Set(
                         d.materialFilter.filter(
-                          (id): id is MaterialId =>
+                          (id): id is CellMaterialId =>
                             typeof id === 'number' && id > 0 && id < world.materialCount
                         )
                       )
-                    ) as MaterialId[])
+                    )
                   : undefined,
                 investedCost: computeDrainInvestedCost(sizeLevel),
               };
@@ -584,28 +593,29 @@ export function loadMultiWorldGame(): SavedAppState | null {
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Partial<SavedAppState>;
       if (parsed.version === 2 && parsed.worlds && typeof parsed.worlds === 'object') {
-        const unlockedSet = new Set<WorldId>(['world1']);
+        const unlockedSet = new Set<WorldId>([DEFAULT_WORLD_ID]);
         if (Array.isArray(parsed.unlockedWorlds)) {
           for (const id of parsed.unlockedWorlds) {
-            if (id === 'world1' || id === 'world2') {
+            if (isWorldId(id)) {
               unlockedSet.add(id);
             }
           }
         }
         const unlockedWorlds = Array.from(unlockedSet);
         const activeWorld: WorldId =
-          parsed.activeWorld === 'world2' && unlockedSet.has('world2')
-            ? 'world2'
-            : 'world1';
+          isWorldId(parsed.activeWorld) && unlockedSet.has(parsed.activeWorld)
+            ? parsed.activeWorld
+            : DEFAULT_WORLD_ID;
+        const worlds = {} as Record<WorldId, SavedWorldState>;
+        for (const id of WORLD_ORDER) {
+          worlds[id] = sanitizeWorldState(parsed.worlds[id], WORLDS[id]);
+        }
         return {
           version: 2,
           activeWorld,
           unlockedWorlds,
           wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
-          worlds: {
-            world1: sanitizeWorldState(parsed.worlds.world1, WORLD_1_DEF),
-            world2: sanitizeWorldState(parsed.worlds.world2, WORLD_2_DEF),
-          },
+          worlds,
         };
       }
     }
@@ -616,15 +626,14 @@ export function loadMultiWorldGame(): SavedAppState | null {
   const legacy = loadGame();
   if (!legacy) return null;
   const { version: _v, wideMode, ...world1State } = legacy;
+  const worlds = createAllEmptyWorldStates();
+  worlds[DEFAULT_WORLD_ID] = world1State;
   return {
     version: 2,
-    activeWorld: 'world1',
-    unlockedWorlds: ['world1'],
+    activeWorld: DEFAULT_WORLD_ID,
+    unlockedWorlds: [DEFAULT_WORLD_ID],
     wideMode,
-    worlds: {
-      world1: world1State,
-      world2: createEmptyWorldState(WORLD_2_DEF),
-    },
+    worlds,
   };
 }
 
