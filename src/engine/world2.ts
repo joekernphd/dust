@@ -528,7 +528,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     name: 'Phase 0 — Mana Spark',
     cost: 0,
     unlocksMaterials: [W2MaterialId.MANA],
-    perks: ['Free Mana Dust powder', '41×41 Starter Tray & 1px Pinpoint brush'],
+    perks: ['Free Mana Dust', '41×41 Starter Tray & 1px Pinpoint brush'],
   },
   {
     phase: 1,
@@ -542,27 +542,28 @@ export const W2_PHASES: WorldPhaseTier[] = [
   },
   {
     phase: 2,
-    name: 'Phase 2 — Kinetic & Magic Gates',
+    name: 'Phase 2 — Moonstone & Magic Walls',
     cost: 180_000,
     unlocksMaterials: [W2MaterialId.MOONSTONE],
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Moonstone (✦700/cell — Drop-Charges after 14+ cells!)',
-      'Unlocks 3-Color Magic Walls (Red/Blue/Gold, ✦100/cell) with toggles & timers',
+      'Unlocks Moonstone (✦700/cell)',
+      'Unlocks Crimson Magic Wall (✦100/cell)',
       'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
     phase: 3,
-    name: 'Phase 3 — Runes & Leylines',
+    name: 'Phase 3 — Flux & Drains',
     cost: 5_500_000,
     unlocksMaterials: [W2MaterialId.FLUX],
     unlocksHardwareTab: true,
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Flux (✦12,000/cell — Catalytic Ley Runes & Astral Wind)',
+      'Unlocks Flux (✦12,000/cell)',
+      'Unlocks Cobalt Magic Wall (✦2,500/cell)',
       'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
-      'Unlocks Hardware tab, Hardware Erase filters & Filtered Drains (✦100M)',
+      'Unlocks Hardware tab & Drains (✦100M)',
     ],
   },
   {
@@ -573,9 +574,10 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksHardwareTab: true,
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Void Ash (✦250,000/cell — Drop-Charges into Singularity!)',
+      'Unlocks Void Ash (✦250,000/cell)',
+      'Unlocks Amber Magic Wall (✦100K/cell)',
       'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Material Spouts (✦1B)',
+      'Unlocks Spouts (✦1B)',
     ],
   },
 ];

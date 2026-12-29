@@ -12,13 +12,16 @@ import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   MAGIC_WALL_COST,
+  MAGIC_WALL_META,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   WALL_COST,
   WallType,
+  getWallCellCost,
 } from './hardware';
 import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
 import { REACTIONS } from './reactions';
+import { formatEta } from '../utils/format';
 import { DustSimulation } from './simulation';
 import {
   FIXED_STEP_MS,
@@ -1209,9 +1212,9 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(stoneRes.spent).toBe(0);
     expect(sim.getWallCount()).toBe(0);
 
-    const magicRes = sim.paintWallDisc(10, 10, 0, MAGIC_WALL_COST * 5, WallType.MAGIC_BLUE);
+    const magicRes = sim.paintWallDisc(10, 10, 0, getWallCellCost(WallType.MAGIC_BLUE) * 5, WallType.MAGIC_BLUE);
     expect(magicRes.placed).toBe(1);
-    expect(magicRes.spent).toBe(MAGIC_WALL_COST);
+    expect(magicRes.spent).toBe(getWallCellCost(WallType.MAGIC_BLUE));
     expect(sim.getWallCount()).toBe(1);
 
     // World 1 rejects Magic Walls
@@ -1317,11 +1320,19 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(vert.y).toBe(45);
     expect(vert.axis).toBe('vertical');
 
-    // Deliberate diagonal (45 deg) does NOT snap to H or V
+    // Deliberate diagonal (45 deg) snaps to diagonal axis cleanly
     const diag = sim.snapLineEnd(10, 10, 30, 30);
     expect(diag.x).toBe(30);
     expect(diag.y).toBe(30);
-    expect(diag.axis).toBeNull();
+    expect(diag.axis).toBe('diagonal');
+
+    // Nearly diagonal line snaps gently to exact 45 deg (all quadrants)
+    const nearDiag = sim.snapLineEnd(10, 10, 31, 29);
+    expect(Math.abs(nearDiag.x - 10)).toBe(Math.abs(nearDiag.y - 10));
+    expect(nearDiag.axis).toBe('diagonal');
+    const nearDiagNeg = sim.snapLineEnd(40, 40, 20, 58);
+    expect(Math.abs(nearDiagNeg.x - 40)).toBe(Math.abs(nearDiagNeg.y - 40));
+    expect(nearDiagNeg.axis).toBe('diagonal');
 
     // Deliberate gentle ramp (~20 deg) does NOT snap
     const ramp = sim.snapLineEnd(10, 20, 40, 31);
@@ -1516,5 +1527,67 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       const areaFormatted = (tier.size * tier.size).toLocaleString('en-US');
       expect(tier.tagline).toContain(`${areaFormatted} cells`);
     }
+  });
+
+  it('formats live upgrade ETAs cleanly and hides invalid/non-positive rates', () => {
+    expect(formatEta(0, 100)).toBeNull();
+    expect(formatEta(-50, 100)).toBeNull();
+    expect(formatEta(100, 0)).toBeNull();
+    expect(formatEta(100, -10)).toBeNull();
+    expect(formatEta(50, 100)).toBe('<1s');
+    expect(formatEta(12_000, 1_000)).toBe('~12s');
+    expect(formatEta(100_000, 1_000)).toBe('~1m 40s');
+    expect(formatEta(120_000, 1_000)).toBe('~2m');
+    expect(formatEta(3_900_000, 1_000)).toBe('~1h 5m');
+    expect(formatEta(90_000_000, 1_000)).toBe('~1d 1h');
+  });
+
+  it('unlocks Magic Walls incrementally (Red P2, Blue P3, Gold P4) with scaled exact-refund costs', () => {
+    expect(MAGIC_WALL_META.map((m) => m.unlockPhase)).toEqual([2, 3, 4]);
+    expect(getWallCellCost(WallType.MAGIC_RED)).toBe(100);
+    expect(getWallCellCost(WallType.MAGIC_BLUE)).toBe(2_500);
+    expect(getWallCellCost(WallType.MAGIC_GOLD)).toBe(100_000);
+
+    const sim = new DustSimulation(21, 21, WORLD_2_DEF);
+    sim.paintWallDisc(1, 1, 0, 100, WallType.MAGIC_RED);
+    sim.paintWallDisc(2, 1, 0, 2_500, WallType.MAGIC_BLUE);
+    sim.paintWallDisc(3, 1, 0, 100_000, WallType.MAGIC_GOLD);
+    expect(sim.getWallValue()).toBe(100 + 2_500 + 100_000);
+
+    const bp = captureBlueprint(sim, 0, 0, 'Tri-Gate');
+    expect(bp.totalCost).toBe(100 + 2_500 + 100_000);
+
+    expect(
+      canLoadBlueprint(bp, { phase: 2, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(false);
+    expect(
+      canLoadBlueprint(bp, { phase: 3, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(false);
+    expect(
+      canLoadBlueprint(bp, { phase: 4, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(true);
+
+    expect(sim.clearHardware()).toBe(100 + 2_500 + 100_000);
+  });
+
+  it('brightens and tints falling drop-chargeable particles as dropDist builds', () => {
+    const sim = new DustSimulation(11, 11, WORLD_2_DEF);
+    const restIdx = sim.index(2, 2);
+    const fallIdx = sim.index(8, 2);
+    sim.setCell(restIdx, W2MaterialId.MOONSTONE, 128);
+    sim.setCell(fallIdx, W2MaterialId.MOONSTONE, 128);
+    sim.dropDist[fallIdx] = 10;
+
+    const data = new Uint8ClampedArray(11 * 11 * 4);
+    const imageData = { data, width: 11, height: 11 } as unknown as ImageData;
+    sim.renderToImageData(imageData);
+
+    const restO = restIdx * 4;
+    const fallO = fallIdx * 4;
+    const restSum = data[restO] + data[restO + 1] + data[restO + 2];
+    const fallSum = data[fallO] + data[fallO + 1] + data[fallO + 2];
+    expect(fallSum).toBeGreaterThan(restSum);
+    // Warm shift toward amber Comet: red climbs more relative to blue
+    expect(data[fallO] - data[fallO + 2]).toBeGreaterThan(data[restO] - data[restO + 2]);
   });
 });

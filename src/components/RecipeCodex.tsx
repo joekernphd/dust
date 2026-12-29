@@ -5,6 +5,7 @@ import { formatMoney } from '../utils/format';
 
 interface RecipeCodexProps {
   world: WorldDef;
+  phase: number;
   discoveredRecipes: Set<string>;
   pinnedRecipes: Set<string>;
   onTogglePinRecipe: (recipeId: string) => void;
@@ -190,28 +191,57 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
 
 export const RecipeCodex: React.FC<RecipeCodexProps> = ({
   world,
+  phase,
   discoveredRecipes,
   pinnedRecipes,
   onTogglePinRecipe,
 }) => {
-  const tiers = [1, 2, 3, 4] as const;
-  const discoveredReactions = world.reactions.filter((r) =>
+  const tiers = ([1, 2, 3, 4] as const).filter((tier) => tier <= phase);
+  const availableReactions = world.reactions.filter((r) => r.tier <= phase);
+  const discoveredReactions = availableReactions.filter((r) =>
     discoveredRecipes.has(r.id)
   );
   const pinnedList = discoveredReactions.filter((r) => pinnedRecipes.has(r.id));
+  const discoveryPct =
+    availableReactions.length > 0
+      ? (discoveredReactions.length / availableReactions.length) * 100
+      : 0;
 
   return (
     <div className="panel-scroll">
       <div className="codex-intro">
         <FlaskConical size={15} />
-        <div>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <strong>Intermediates</strong> sell for the exact sum of their inputs and free
           space. <strong>Keystones</strong> multiply that total for big profit.
-          <div style={{ marginTop: 4 }}>
-            Discovered: <strong>{discoveredReactions.length}</strong> /{' '}
-            {world.reactions.length}
-            {' · '}Tap <Pin size={11} style={{ verticalAlign: 'middle' }} /> to pin a
-            recipe above the palette.
+          <div style={{ marginTop: 6 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: 4,
+              }}
+            >
+              <span>
+                Discovered: <strong>{discoveredReactions.length}</strong> /{' '}
+                {availableReactions.length}
+              </span>
+              <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>
+                {Math.round(discoveryPct)}%
+              </span>
+            </div>
+            <div className="fill-bar-track">
+              <div
+                className="fill-bar-fill"
+                style={{ width: `${Math.min(100, discoveryPct)}%` }}
+              />
+            </div>
+          </div>
+          <div style={{ marginTop: 5 }}>
+            Tap <Pin size={11} style={{ verticalAlign: 'middle' }} /> to pin a recipe
+            above the palette.
           </div>
         </div>
       </div>

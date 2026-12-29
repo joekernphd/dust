@@ -11,11 +11,12 @@ import {
 } from 'lucide-react';
 import { WorldDef, WorldId } from '../engine/worlds';
 import { getWorldDef } from '../engine/worldRegistry';
-import { formatMoney } from '../utils/format';
+import { formatEta, formatMoney } from '../utils/format';
 
 interface ShopPanelProps {
   world: WorldDef;
   money: number;
+  netPerSec: number;
   phase: number;
   workspaceLevel: number;
   maxWorkspaceLevel: number;
@@ -34,6 +35,7 @@ interface ShopPanelProps {
 export const ShopPanel: React.FC<ShopPanelProps> = ({
   world,
   money,
+  netPerSec,
   phase,
   workspaceLevel,
   maxWorkspaceLevel,
@@ -79,12 +81,72 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
   const portal = world.portalTo ?? null;
   const portalTargetUnlocked =
     portal !== null && unlockedWorlds.includes(portal.targetWorldId);
+  const allUpgradesPurchased =
+    nextPhase === null && nextBrush === null && nextTier === null;
   const showPortal =
-    portal !== null && (phase >= portal.previewPhase || portalTargetUnlocked);
+    portal !== null && (portalTargetUnlocked || allUpgradesPurchased);
   const portalTargetWorld = portal ? getWorldDef(portal.targetWorldId) : null;
+
+  const progressStyle = (cost: number): React.CSSProperties => {
+    const pct = cost > 0 ? Math.max(0, Math.min(100, (money / cost) * 100)) : 100;
+    return { '--buy-progress': `${pct.toFixed(2)}%` } as React.CSSProperties;
+  };
+
+  const renderEta = (cost: number) => {
+    const eta = formatEta(cost - money, netPerSec);
+    return eta ? <span className="btn-eta">({eta})</span> : null;
+  };
 
   return (
     <div className="panel-scroll">
+      {showPortal && portal && portalTargetWorld && (
+        <section className="panel-section">
+          <div className="section-heading portal-heading">
+            {portalTargetUnlocked ? <Sparkles size={15} /> : <Lock size={15} />}
+            <span>{portalTargetUnlocked ? `${portal.badge} Portal` : '???'}</span>
+          </div>
+          <div className="upgrade-card portal-card">
+            <div className="upgrade-header">
+              <div>
+                <div className="upgrade-title">
+                  {portalTargetUnlocked ? (
+                    <>
+                      {portal.title}
+                      <span className="tier-pill accent">{portal.badge}</span>
+                    </>
+                  ) : (
+                    '???'
+                  )}
+                </div>
+              </div>
+              {portalTargetUnlocked && <span className="owned-badge">Open</span>}
+            </div>
+            {portalTargetUnlocked ? (
+              <button
+                type="button"
+                className="buy-btn portal-btn"
+                onClick={() => onSwitchWorld(portal.targetWorldId)}
+              >
+                <span>Enter {portalTargetWorld.name}</span>
+                <ArrowRight size={14} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="buy-btn portal-btn progress-btn"
+                style={progressStyle(portal.cost)}
+                disabled={money < portal.cost}
+                onClick={() => onUnlockPortal(portal.targetWorldId)}
+              >
+                <Lock size={13} />
+                <span>??? — {formatMoney(portal.cost, cur)}</span>
+                {renderEta(portal.cost)}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       <section className="panel-section">
         <div className="section-heading">
           <Layers size={15} />
@@ -141,12 +203,13 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
 
             <button
               type="button"
-              className="buy-btn"
+              className="buy-btn progress-btn"
+              style={progressStyle(nextPhase.cost)}
               disabled={money < nextPhase.cost}
               onClick={onAdvancePhase}
             >
               <Lock size={13} /> Unlock Phase {nextPhase.phase} —{' '}
-              {formatMoney(nextPhase.cost, cur)}
+              {formatMoney(nextPhase.cost, cur)} {renderEta(nextPhase.cost)}
             </button>
           </div>
         ) : (
@@ -155,49 +218,6 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           </div>
         )}
       </section>
-
-      {showPortal && portal && portalTargetWorld && (
-        <section className="panel-section">
-          <div className="section-heading portal-heading">
-            <Sparkles size={15} />
-            <span>{portal.badge} Portal</span>
-          </div>
-          <div className="upgrade-card portal-card">
-            <div className="upgrade-header">
-              <div>
-                <div className="upgrade-title">
-                  {portal.title}
-                  <span className="tier-pill accent">{portal.badge}</span>
-                </div>
-                <div className="upgrade-desc">{portal.description}</div>
-              </div>
-              {portalTargetUnlocked && <span className="owned-badge">Open</span>}
-            </div>
-            {portalTargetUnlocked ? (
-              <button
-                type="button"
-                className="buy-btn portal-btn"
-                onClick={() => onSwitchWorld(portal.targetWorldId)}
-              >
-                <span>Enter {portalTargetWorld.name}</span>
-                <ArrowRight size={14} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="buy-btn portal-btn"
-                disabled={phase < portal.requiredPhase || money < portal.cost}
-                onClick={() => onUnlockPortal(portal.targetWorldId)}
-              >
-                <Sparkles size={13} />
-                {phase < portal.requiredPhase
-                  ? `Requires Phase ${portal.requiredPhase} — ${formatMoney(portal.cost, cur)}`
-                  : `Open ${portal.badge} Portal — ${formatMoney(portal.cost, cur)}`}
-              </button>
-            )}
-          </div>
-        </section>
-      )}
 
       <section className="panel-section">
         <div className="section-heading">
@@ -251,17 +271,21 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             </div>
             <button
               type="button"
-              className="buy-btn"
+              className="buy-btn progress-btn"
+              style={progressStyle(nextBrush.cost)}
               disabled={brushPhaseLocked || money < nextBrush.cost}
               onClick={onBuyBrushUpgrade}
             >
               {brushPhaseLocked ? (
                 <>
                   <Lock size={13} /> Requires Phase {nextBrush.requiredPhase} —{' '}
-                  {formatMoney(nextBrush.cost, cur)}
+                  {formatMoney(nextBrush.cost, cur)} {renderEta(nextBrush.cost)}
                 </>
               ) : (
-                `Upgrade Brush — ${formatMoney(nextBrush.cost, cur)}`
+                <>
+                  Upgrade Brush — {formatMoney(nextBrush.cost, cur)}{' '}
+                  {renderEta(nextBrush.cost)}
+                </>
               )}
             </button>
           </div>
@@ -375,17 +399,21 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             </div>
             <button
               type="button"
-              className="buy-btn"
+              className="buy-btn progress-btn"
+              style={progressStyle(nextTier.cost)}
               disabled={workspacePhaseLocked || money < nextTier.cost}
               onClick={onBuyWorkspaceUpgrade}
             >
               {workspacePhaseLocked ? (
                 <>
                   <Lock size={13} /> Requires Phase {nextTier.requiredPhase} —{' '}
-                  {formatMoney(nextTier.cost, cur)}
+                  {formatMoney(nextTier.cost, cur)} {renderEta(nextTier.cost)}
                 </>
               ) : (
-                `Expand Workspace — ${formatMoney(nextTier.cost, cur)}`
+                <>
+                  Expand Workspace — {formatMoney(nextTier.cost, cur)}{' '}
+                  {renderEta(nextTier.cost)}
+                </>
               )}
             </button>
           </div>

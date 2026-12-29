@@ -28,10 +28,8 @@ import {
   DRAIN_UNLOCK_PHASE,
   DrainNode,
   HardwareFilter,
-  MAGIC_WALL_COST,
   MAGIC_WALL_META,
   MagicGateConfig,
-  MagicGateMode,
   MagicWallChannel,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
@@ -42,7 +40,7 @@ import {
 } from '../engine/hardware';
 import { MaterialCategory } from '../engine/materials';
 import { CellMaterialId, WorldDef, getWorldValidSpoutMaterials } from '../engine/worlds';
-import { formatMoney } from '../utils/format';
+import { formatEta, formatMoney } from '../utils/format';
 import { BrushTool, SelectedHardware } from './SandboxCanvas';
 
 const FILTER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
@@ -51,9 +49,22 @@ const FILTER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
   { key: 'keystone', label: 'Keystone' },
 ];
 
-const CLOSED_TICK_PRESETS = [30, 60, 90, 120, 240];
-const OPEN_TICK_PRESETS = [15, 30, 60, 90];
-const OFFSET_TICK_PRESETS = [0, 30, 60, 90];
+const MIN_TIMER_TICKS = 15; // 0.25s
+const MAX_TIMER_TICKS = 600; // 10.0s
+
+function stepTimerInterval(currentTicks: number, delta: -1 | 1): number {
+  if (delta < 0) {
+    if (currentTicks <= 30) return MIN_TIMER_TICKS;
+    return Math.max(30, Math.floor((currentTicks - 1) / 30) * 30);
+  }
+  if (currentTicks < 30) return 30;
+  return Math.min(MAX_TIMER_TICKS, Math.floor(currentTicks / 30) * 30 + 30);
+}
+
+function formatTimerInterval(ticks: number): string {
+  const sec = ticks / 60;
+  return ticks % 30 === 0 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2)}s`;
+}
 
 interface HardwarePanelProps {
   world: WorldDef;
@@ -188,6 +199,358 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
     discoveredMaterials.has(m.id)
   );
+  const progressStyle = (cost: number): React.CSSProperties => {
+    const pct = cost > 0 ? Math.max(0, Math.min(100, (money / cost) * 100)) : 100;
+    return { '--buy-progress': `${pct.toFixed(2)}%` } as React.CSSProperties;
+  };
+  const renderEta = (cost: number) => {
+    const eta = formatEta(cost - money, economyRates.netPerSec);
+    return eta ? <span className="btn-eta">({eta})</span> : null;
+  };
+
+  const inspectorSection = (
+    <>
+      {/* Selected Drain Inspector */}
+      {selectedDrain && (
+        <section ref={inspectorRef} className="panel-section">
+          <div className="section-heading">
+            <Filter size={14} />
+            <span>Selected Drain #{selectedDrain.id}</span>
+          </div>
+          {(() => {
+            const tier =
+              DRAIN_SIZE_TIERS[selectedDrain.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
+            const nextTier = DRAIN_SIZE_TIERS[selectedDrain.sizeLevel + 1] ?? null;
+            const isSpecificMode = selectedDrain.materialFilter !== undefined;
+            const selectedSpecific = selectedDrain.materialFilter ?? [];
+            return (
+              <div className="upgrade-card current-tier">
+                <div className="upgrade-header">
+                  <div>
+                    <div className="upgrade-title">
+                      Drain #{selectedDrain.id}{' '}
+                      <span className="tier-pill">{tier.label} (r={tier.radius})</span>
+                    </div>
+                    <div className="upgrade-desc">
+                      Pos ({selectedDrain.x}, {selectedDrain.y}) · Value{' '}
+                      {formatMoney(selectedDrain.investedCost, cur)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="nudge-row">
+                  <span className="hw-config-label">Nudge (1px)</span>
+                  <div className="nudge-controls">
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain left"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, -1, 0)}
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain up"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 0, -1)}
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain down"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 0, 1)}
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge drain right"
+                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 1, 0)}
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="drain-mode-header">
+                  <span className="hw-config-label">Collect Filter</span>
+                  <div className="drain-mode-toggle" role="group" aria-label="Drain filter mode">
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${!isSpecificMode ? 'active' : ''}`}
+                      onClick={() => onSetDrainMaterialFilter(selectedDrain.id, undefined)}
+                    >
+                      Categories
+                    </button>
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${isSpecificMode ? 'active' : ''}`}
+                      onClick={() => {
+                        if (!isSpecificMode) {
+                          onSetDrainMaterialFilter(selectedDrain.id, []);
+                        }
+                      }}
+                    >
+                      Specific
+                    </button>
+                  </div>
+                </div>
+
+                {!isSpecificMode ? (
+                  <div className="eraser-filter-pills">
+                    {FILTER_CATEGORIES.map((cat) => {
+                      const active = selectedDrain.filter[cat.key];
+                      return (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          aria-pressed={active}
+                          className={`filter-pill filter-${cat.key} ${
+                            active ? 'active' : ''
+                          }`}
+                          onClick={() => onToggleDrainFilter(selectedDrain.id, cat.key)}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="specific-mat-wrap">
+                    <div className="spout-mat-pills">
+                      {discoveredMaterialList.map((mat) => {
+                        const matId = mat.id;
+                        const active = selectedSpecific.includes(matId);
+                        return (
+                          <button
+                            key={mat.id}
+                            type="button"
+                            aria-pressed={active}
+                            className={`spout-mat-pill specific-pill ${
+                              active ? 'active' : ''
+                            }`}
+                            onClick={() => {
+                              const next = active
+                                ? selectedSpecific.filter((id) => id !== matId)
+                                : [...selectedSpecific, matId];
+                              onSetDrainMaterialFilter(selectedDrain.id, next);
+                            }}
+                          >
+                            <span
+                              className="swatch-dot"
+                              style={{ backgroundColor: mat.hex }}
+                            />
+                            <span>{mat.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedSpecific.length === 0 && (
+                      <div className="section-hint">
+                        Tap one or more materials above to collect only those exact types.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {nextTier ? (
+                  <button
+                    type="button"
+                    className="buy-btn progress-btn"
+                    style={progressStyle(nextTier.upgradeCost)}
+                    disabled={money < nextTier.upgradeCost}
+                    onClick={() => onUpgradeDrain(selectedDrain.id)}
+                  >
+                    <ArrowUpCircle size={14} /> Upgrade Size to {nextTier.label} (r=
+                    {nextTier.radius}) — {formatMoney(nextTier.upgradeCost, cur)}{' '}
+                    {renderEta(nextTier.upgradeCost)}
+                  </button>
+                ) : (
+                  <div className="maxed-note">
+                    <Check size={14} /> Max drain size ({tier.label}) reached!
+                  </div>
+                )}
+
+                {selectedDrain.sizeLevel > 0 && (
+                  <button
+                    type="button"
+                    className="bp-secondary-btn"
+                    onClick={() => onDowngradeDrain(selectedDrain.id)}
+                  >
+                    <ArrowDownCircle size={13} /> Downgrade to{' '}
+                    {DRAIN_SIZE_TIERS[selectedDrain.sizeLevel - 1].label} (+
+                    {formatMoney(tier.upgradeCost, cur)})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="hw-remove-btn"
+                  onClick={() => onRemoveDrain(selectedDrain.id)}
+                >
+                  <Trash2 size={13} /> Remove Drain (Refund{' '}
+                  {formatMoney(selectedDrain.investedCost, cur)})
+                </button>
+              </div>
+            );
+          })()}
+        </section>
+      )}
+
+      {/* Selected Spout Inspector */}
+      {selectedSpout && (
+        <section ref={inspectorRef} className="panel-section">
+          <div className="section-heading">
+            <Workflow size={14} />
+            <span>Selected Spout #{selectedSpout.id}</span>
+          </div>
+          {(() => {
+            const tier =
+              SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel] ??
+              SPOUT_THROUGHPUT_TIERS[0];
+            const nextTier =
+              SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel + 1] ?? null;
+            return (
+              <div className="upgrade-card current-tier">
+                <div className="upgrade-header">
+                  <div>
+                    <div className="upgrade-title">
+                      Spout #{selectedSpout.id}{' '}
+                      <span className="tier-pill">{tier.label}</span>
+                    </div>
+                    <div className="upgrade-desc">
+                      Pos ({selectedSpout.x}, {selectedSpout.y}) · Value{' '}
+                      {formatMoney(selectedSpout.investedCost, cur)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`spout-pause-btn ${selectedSpout.paused ? 'paused' : ''}`}
+                    onClick={() => onToggleSpoutPaused(selectedSpout.id)}
+                  >
+                    {selectedSpout.paused ? (
+                      <>
+                        <Play size={12} /> Resume
+                      </>
+                    ) : (
+                      <>
+                        <Pause size={12} /> Pause
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="nudge-row">
+                  <span className="hw-config-label">Nudge (1px)</span>
+                  <div className="nudge-controls">
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout left"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, -1, 0)}
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout up"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 0, -1)}
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout down"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 0, 1)}
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label="Nudge spout right"
+                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 1, 0)}
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="hw-config-label">Emitted Material</div>
+                <div className="spout-mat-pills">
+                  {spoutMaterialOptions.map((matId) => {
+                    const mat = world.materials[matId];
+                    const active = selectedSpout.materialId === matId;
+                    return (
+                      <button
+                        key={matId}
+                        type="button"
+                        className={`spout-mat-pill ${active ? 'active' : ''}`}
+                        onClick={() =>
+                          onChangeSpoutMaterial(selectedSpout.id, matId)
+                        }
+                      >
+                        <span
+                          className="swatch-dot"
+                          style={{ backgroundColor: mat.hex }}
+                        />
+                        <span>{mat.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {nextTier ? (
+                  <button
+                    type="button"
+                    className="buy-btn progress-btn"
+                    style={progressStyle(nextTier.upgradeCost)}
+                    disabled={money < nextTier.upgradeCost}
+                    onClick={() => onUpgradeSpout(selectedSpout.id)}
+                  >
+                    <ArrowUpCircle size={14} /> Upgrade Rate to {nextTier.label} —{' '}
+                    {formatMoney(nextTier.upgradeCost, cur)}{' '}
+                    {renderEta(nextTier.upgradeCost)}
+                  </button>
+                ) : (
+                  <div className="maxed-note">
+                    <Check size={14} /> Max spout throughput ({tier.label}) reached!
+                  </div>
+                )}
+
+                {selectedSpout.throughputLevel > 0 && (
+                  <button
+                    type="button"
+                    className="bp-secondary-btn"
+                    onClick={() => onDowngradeSpout(selectedSpout.id)}
+                  >
+                    <ArrowDownCircle size={13} /> Downgrade to{' '}
+                    {SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel - 1].label} (+
+                    {formatMoney(tier.upgradeCost, cur)})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="hw-remove-btn"
+                  onClick={() => onRemoveSpout(selectedSpout.id)}
+                >
+                  <Trash2 size={13} /> Remove Spout (Refund{' '}
+                  {formatMoney(selectedSpout.investedCost, cur)})
+                </button>
+              </div>
+            );
+          })()}
+        </section>
+      )}
+    </>
+  );
 
   return (
     <div className="panel-scroll" ref={panelScrollRef}>
@@ -229,20 +592,22 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         </section>
       )}
 
+      {inspectorSection}
+
       {/* World 2 Magic Gates: 3 independent color-coded toggle/timer channels */}
       {magicWallsUnlocked && (
         <section className="panel-section">
           <div className="section-heading">
             <Sparkles size={14} />
-            <span>Magic Walls ({formatMoney(MAGIC_WALL_COST, cur)}/cell)</span>
+            <span>Magic Walls</span>
           </div>
           <p className="section-hint">
-            Paint 3 separate gate channels. Toggle manually (Z / X / C) or put on a
-            repeating cycle timer. Particles trapped inside a closed gate freeze in stasis.
+            Paint independent gate channels. Toggle manually or put on a repeating cycle
+            timer. Particles trapped inside a closed gate freeze in stasis.
           </p>
 
           <div className="magic-gates-list">
-            {MAGIC_WALL_META.map((meta) => {
+            {MAGIC_WALL_META.filter((meta) => phase >= meta.unlockPhase).map((meta) => {
               const toolId = `hw-mwall-${meta.channel}` as BrushTool;
               const cfg = magicGates[meta.channel];
               const closed = magicGateClosed[meta.channel];
@@ -265,7 +630,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                         style={{ backgroundColor: meta.hex }}
                       />
                       <strong>{meta.name}</strong>
-                      <span className="unit-price">({meta.hotkey})</span>
+                      <span className="unit-price">
+                        {formatMoney(meta.cost, cur)}/cell ({meta.hotkey})
+                      </span>
                     </button>
 
                     <button
@@ -278,84 +645,82 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   </div>
 
                   <div className="drain-mode-toggle magic-mode-toggle" role="group">
-                    {(['closed', 'open', 'timer'] as MagicGateMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`drain-mode-btn ${cfg.mode === mode ? 'active' : ''}`}
-                        onClick={() => onUpdateMagicGate(meta.channel, { mode })}
-                      >
-                        {mode === 'timer' && <Timer size={10} />}
-                        {mode === 'closed'
-                          ? 'Closed'
-                          : mode === 'open'
-                            ? 'Open'
-                            : 'Timer'}
-                      </button>
-                    ))}
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${cfg.mode === 'closed' ? 'active' : ''}`}
+                      onClick={() => onUpdateMagicGate(meta.channel, { mode: 'closed' })}
+                    >
+                      Closed
+                    </button>
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${cfg.mode === 'open' ? 'active' : ''}`}
+                      onClick={() => onUpdateMagicGate(meta.channel, { mode: 'open' })}
+                    >
+                      Open
+                    </button>
                   </div>
 
-                  {cfg.mode === 'timer' && (
-                    <div className="magic-timer-grid">
-                      <div className="magic-timer-row">
-                        <span className="hw-config-label">Closed</span>
-                        <div className="brush-pills">
-                          {CLOSED_TICK_PRESETS.map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              className={`brush-pill ${
-                                cfg.closedTicks === t ? 'active' : ''
-                              }`}
-                              onClick={() =>
-                                onUpdateMagicGate(meta.channel, { closedTicks: t })
+                  <div className="magic-timer-control-row">
+                    <button
+                      type="button"
+                      aria-pressed={cfg.mode === 'timer'}
+                      className={`drain-mode-btn magic-timer-toggle ${
+                        cfg.mode === 'timer' ? 'active' : ''
+                      }`}
+                      onClick={() =>
+                        onUpdateMagicGate(
+                          meta.channel,
+                          cfg.mode === 'timer'
+                            ? { mode: closed ? 'closed' : 'open' }
+                            : {
+                                mode: 'timer',
+                                closedTicks: cfg.closedTicks,
+                                openTicks: cfg.closedTicks,
                               }
-                            >
-                              {(t / 60).toFixed(t % 60 === 0 ? 0 : 1)}s
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="magic-timer-row">
-                        <span className="hw-config-label">Open</span>
-                        <div className="brush-pills">
-                          {OPEN_TICK_PRESETS.map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              className={`brush-pill ${
-                                cfg.openTicks === t ? 'active' : ''
-                              }`}
-                              onClick={() =>
-                                onUpdateMagicGate(meta.channel, { openTicks: t })
-                              }
-                            >
-                              {(t / 60).toFixed(t % 60 === 0 ? 0 : 2).replace(/0$/, '')}s
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="magic-timer-row">
-                        <span className="hw-config-label">Offset</span>
-                        <div className="brush-pills">
-                          {OFFSET_TICK_PRESETS.map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              className={`brush-pill ${
-                                cfg.phaseOffset === t ? 'active' : ''
-                              }`}
-                              onClick={() =>
-                                onUpdateMagicGate(meta.channel, { phaseOffset: t })
-                              }
-                            >
-                              {(t / 60).toFixed(t % 60 === 0 ? 0 : 1)}s
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                        )
+                      }
+                    >
+                      <Timer size={11} />
+                      <span>Timer</span>
+                    </button>
+
+                    <div className="magic-interval-stepper">
+                      <button
+                        type="button"
+                        className="nudge-btn"
+                        aria-label={`Decrease ${meta.name} timer interval`}
+                        disabled={cfg.closedTicks <= MIN_TIMER_TICKS}
+                        onClick={() => {
+                          const next = stepTimerInterval(cfg.closedTicks, -1);
+                          onUpdateMagicGate(meta.channel, {
+                            closedTicks: next,
+                            openTicks: next,
+                          });
+                        }}
+                      >
+                        −
+                      </button>
+                      <span className="magic-interval-value">
+                        {formatTimerInterval(cfg.closedTicks)}
+                      </span>
+                      <button
+                        type="button"
+                        className="nudge-btn"
+                        aria-label={`Increase ${meta.name} timer interval`}
+                        disabled={cfg.closedTicks >= MAX_TIMER_TICKS}
+                        onClick={() => {
+                          const next = stepTimerInterval(cfg.closedTicks, 1);
+                          onUpdateMagicGate(meta.channel, {
+                            closedTicks: next,
+                            openTicks: next,
+                          });
+                        }}
+                      >
+                        +
+                      </button>
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}
@@ -540,342 +905,6 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
           </div>
         )}
       </section>
-
-      {/* Selected Drain Inspector */}
-      {selectedDrain && (
-        <section ref={inspectorRef} className="panel-section">
-          <div className="section-heading">
-            <Filter size={14} />
-            <span>Selected Drain #{selectedDrain.id}</span>
-          </div>
-          {(() => {
-            const tier =
-              DRAIN_SIZE_TIERS[selectedDrain.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
-            const nextTier = DRAIN_SIZE_TIERS[selectedDrain.sizeLevel + 1] ?? null;
-            const isSpecificMode = selectedDrain.materialFilter !== undefined;
-            const selectedSpecific = selectedDrain.materialFilter ?? [];
-            return (
-              <div className="upgrade-card current-tier">
-                <div className="upgrade-header">
-                  <div>
-                    <div className="upgrade-title">
-                      Drain #{selectedDrain.id}{' '}
-                      <span className="tier-pill">{tier.label} (r={tier.radius})</span>
-                    </div>
-                    <div className="upgrade-desc">
-                      Pos ({selectedDrain.x}, {selectedDrain.y}) · Value{' '}
-                      {formatMoney(selectedDrain.investedCost, cur)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="nudge-row">
-                  <span className="hw-config-label">Nudge (1px)</span>
-                  <div className="nudge-controls">
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge drain left"
-                      onClick={() => onNudgeHardware('drain', selectedDrain.id, -1, 0)}
-                    >
-                      <ArrowLeft size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge drain up"
-                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 0, -1)}
-                    >
-                      <ArrowUp size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge drain down"
-                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 0, 1)}
-                    >
-                      <ArrowDown size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge drain right"
-                      onClick={() => onNudgeHardware('drain', selectedDrain.id, 1, 0)}
-                    >
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="drain-mode-header">
-                  <span className="hw-config-label">Collect Filter</span>
-                  <div className="drain-mode-toggle" role="group" aria-label="Drain filter mode">
-                    <button
-                      type="button"
-                      className={`drain-mode-btn ${!isSpecificMode ? 'active' : ''}`}
-                      onClick={() => onSetDrainMaterialFilter(selectedDrain.id, undefined)}
-                    >
-                      Categories
-                    </button>
-                    <button
-                      type="button"
-                      className={`drain-mode-btn ${isSpecificMode ? 'active' : ''}`}
-                      onClick={() => {
-                        if (!isSpecificMode) {
-                          onSetDrainMaterialFilter(selectedDrain.id, []);
-                        }
-                      }}
-                    >
-                      Specific
-                    </button>
-                  </div>
-                </div>
-
-                {!isSpecificMode ? (
-                  <div className="eraser-filter-pills">
-                    {FILTER_CATEGORIES.map((cat) => {
-                      const active = selectedDrain.filter[cat.key];
-                      return (
-                        <button
-                          key={cat.key}
-                          type="button"
-                          aria-pressed={active}
-                          className={`filter-pill filter-${cat.key} ${
-                            active ? 'active' : ''
-                          }`}
-                          onClick={() => onToggleDrainFilter(selectedDrain.id, cat.key)}
-                        >
-                          {cat.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="specific-mat-wrap">
-                    <div className="spout-mat-pills">
-                      {discoveredMaterialList.map((mat) => {
-                        const matId = mat.id;
-                        const active = selectedSpecific.includes(matId);
-                        return (
-                          <button
-                            key={mat.id}
-                            type="button"
-                            aria-pressed={active}
-                            className={`spout-mat-pill specific-pill ${
-                              active ? 'active' : ''
-                            }`}
-                            onClick={() => {
-                              const next = active
-                                ? selectedSpecific.filter((id) => id !== matId)
-                                : [...selectedSpecific, matId];
-                              onSetDrainMaterialFilter(selectedDrain.id, next);
-                            }}
-                          >
-                            <span
-                              className="swatch-dot"
-                              style={{ backgroundColor: mat.hex }}
-                            />
-                            <span>{mat.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {selectedSpecific.length === 0 && (
-                      <div className="section-hint">
-                        Tap one or more materials above to collect only those exact types.
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {nextTier ? (
-                  <button
-                    type="button"
-                    className="buy-btn"
-                    disabled={money < nextTier.upgradeCost}
-                    onClick={() => onUpgradeDrain(selectedDrain.id)}
-                  >
-                    <ArrowUpCircle size={14} /> Upgrade Size to {nextTier.label} (r=
-                    {nextTier.radius}) — {formatMoney(nextTier.upgradeCost, cur)}
-                  </button>
-                ) : (
-                  <div className="maxed-note">
-                    <Check size={14} /> Max drain size ({tier.label}) reached!
-                  </div>
-                )}
-
-                {selectedDrain.sizeLevel > 0 && (
-                  <button
-                    type="button"
-                    className="bp-secondary-btn"
-                    onClick={() => onDowngradeDrain(selectedDrain.id)}
-                  >
-                    <ArrowDownCircle size={13} /> Downgrade to{' '}
-                    {DRAIN_SIZE_TIERS[selectedDrain.sizeLevel - 1].label} (+
-                    {formatMoney(tier.upgradeCost, cur)})
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="hw-remove-btn"
-                  onClick={() => onRemoveDrain(selectedDrain.id)}
-                >
-                  <Trash2 size={13} /> Remove Drain (Refund{' '}
-                  {formatMoney(selectedDrain.investedCost, cur)})
-                </button>
-              </div>
-            );
-          })()}
-        </section>
-      )}
-
-      {/* Selected Spout Inspector */}
-      {selectedSpout && (
-        <section ref={inspectorRef} className="panel-section">
-          <div className="section-heading">
-            <Workflow size={14} />
-            <span>Selected Spout #{selectedSpout.id}</span>
-          </div>
-          {(() => {
-            const tier =
-              SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel] ??
-              SPOUT_THROUGHPUT_TIERS[0];
-            const nextTier =
-              SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel + 1] ?? null;
-            return (
-              <div className="upgrade-card current-tier">
-                <div className="upgrade-header">
-                  <div>
-                    <div className="upgrade-title">
-                      Spout #{selectedSpout.id}{' '}
-                      <span className="tier-pill">{tier.label}</span>
-                    </div>
-                    <div className="upgrade-desc">
-                      Pos ({selectedSpout.x}, {selectedSpout.y}) · Value{' '}
-                      {formatMoney(selectedSpout.investedCost, cur)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className={`spout-pause-btn ${selectedSpout.paused ? 'paused' : ''}`}
-                    onClick={() => onToggleSpoutPaused(selectedSpout.id)}
-                  >
-                    {selectedSpout.paused ? (
-                      <>
-                        <Play size={12} /> Resume
-                      </>
-                    ) : (
-                      <>
-                        <Pause size={12} /> Pause
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="nudge-row">
-                  <span className="hw-config-label">Nudge (1px)</span>
-                  <div className="nudge-controls">
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge spout left"
-                      onClick={() => onNudgeHardware('spout', selectedSpout.id, -1, 0)}
-                    >
-                      <ArrowLeft size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge spout up"
-                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 0, -1)}
-                    >
-                      <ArrowUp size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge spout down"
-                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 0, 1)}
-                    >
-                      <ArrowDown size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nudge-btn"
-                      aria-label="Nudge spout right"
-                      onClick={() => onNudgeHardware('spout', selectedSpout.id, 1, 0)}
-                    >
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="hw-config-label">Emitted Material</div>
-                <div className="spout-mat-pills">
-                  {spoutMaterialOptions.map((matId) => {
-                    const mat = world.materials[matId];
-                    const active = selectedSpout.materialId === matId;
-                    return (
-                      <button
-                        key={matId}
-                        type="button"
-                        className={`spout-mat-pill ${active ? 'active' : ''}`}
-                        onClick={() =>
-                          onChangeSpoutMaterial(selectedSpout.id, matId)
-                        }
-                      >
-                        <span
-                          className="swatch-dot"
-                          style={{ backgroundColor: mat.hex }}
-                        />
-                        <span>{mat.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {nextTier ? (
-                  <button
-                    type="button"
-                    className="buy-btn"
-                    disabled={money < nextTier.upgradeCost}
-                    onClick={() => onUpgradeSpout(selectedSpout.id)}
-                  >
-                    <ArrowUpCircle size={14} /> Upgrade Rate to {nextTier.label} —{' '}
-                    {formatMoney(nextTier.upgradeCost, cur)}
-                  </button>
-                ) : (
-                  <div className="maxed-note">
-                    <Check size={14} /> Max spout throughput ({tier.label}) reached!
-                  </div>
-                )}
-
-                {selectedSpout.throughputLevel > 0 && (
-                  <button
-                    type="button"
-                    className="bp-secondary-btn"
-                    onClick={() => onDowngradeSpout(selectedSpout.id)}
-                  >
-                    <ArrowDownCircle size={13} /> Downgrade to{' '}
-                    {SPOUT_THROUGHPUT_TIERS[selectedSpout.throughputLevel - 1].label} (+
-                    {formatMoney(tier.upgradeCost, cur)})
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="hw-remove-btn"
-                  onClick={() => onRemoveSpout(selectedSpout.id)}
-                >
-                  <Trash2 size={13} /> Remove Spout (Refund{' '}
-                  {formatMoney(selectedSpout.investedCost, cur)})
-                </button>
-              </div>
-            );
-          })()}
-        </section>
-      )}
 
       {/* Placed Hardware Inventory */}
       <section className="panel-section">

@@ -6,7 +6,6 @@ import {
   Download,
   Layers,
   Pencil,
-  RotateCcw,
   Save,
   Sparkles,
   Trash2,
@@ -33,7 +32,6 @@ interface WorkspaceContentsProps {
   onLoadBlueprint: (slotIndex: number) => void;
   onRenameBlueprint: (slotIndex: number, name: string) => void;
   onDeleteBlueprint: (slotIndex: number) => void;
-  onResetGame: () => void;
   onDevCheat: () => void;
 }
 
@@ -50,7 +48,6 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
   onLoadBlueprint,
   onRenameBlueprint,
   onDeleteBlueprint,
-  onResetGame,
   onDevCheat,
 }) => {
   const cheatRef = useRef<{ expect: 'lifetime' | 'discovered'; pairs: number }>({
@@ -61,7 +58,6 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
     slot: number;
     type: 'load' | 'overwrite' | 'delete';
   } | null>(null);
-  const [resetTaps, setResetTaps] = useState<number>(0);
   const [editingSlot, setEditingSlot] = useState<number | null>(null);
   const [draftName, setDraftName] = useState<string>('');
 
@@ -469,43 +465,6 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
               </div>
             ))}
           </div>
-        )}
-      </section>
-
-      <section className="panel-section danger-zone">
-        <div className="section-heading danger-heading">
-          <AlertTriangle size={14} />
-          <span>Danger Zone</span>
-        </div>
-        <button
-          type="button"
-          className={`danger-btn ${resetTaps > 0 ? 'armed' : ''}`}
-          onClick={() => {
-            if (resetTaps < 2) {
-              setResetTaps((t) => t + 1);
-            } else {
-              setResetTaps(0);
-              onResetGame();
-            }
-          }}
-        >
-          <RotateCcw size={14} />
-          <span>
-            {resetTaps === 0
-              ? 'Reset All Progress'
-              : resetTaps === 1
-                ? 'Are you sure? (Tap 2 more times)'
-                : 'Final warning! (Tap 1 more time)'}
-          </span>
-        </button>
-        {resetTaps > 0 && (
-          <button
-            type="button"
-            className="downsize-cancel-btn"
-            onClick={() => setResetTaps(0)}
-          >
-            Cancel Reset
-          </button>
         )}
       </section>
     </div>

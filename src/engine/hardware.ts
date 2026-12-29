@@ -59,6 +59,8 @@ export const MAGIC_WALL_META: Array<{
   hex: string;
   rgb: [number, number, number];
   hotkey: string;
+  cost: number;
+  unlockPhase: number;
 }> = [
   {
     channel: 0,
@@ -68,6 +70,8 @@ export const MAGIC_WALL_META: Array<{
     hex: '#f43f5e',
     rgb: [244, 63, 94],
     hotkey: 'Z',
+    cost: 100,
+    unlockPhase: 2,
   },
   {
     channel: 1,
@@ -77,6 +81,8 @@ export const MAGIC_WALL_META: Array<{
     hex: '#3b82f6',
     rgb: [59, 130, 246],
     hotkey: 'X',
+    cost: 2_500,
+    unlockPhase: 3,
   },
   {
     channel: 2,
@@ -86,6 +92,8 @@ export const MAGIC_WALL_META: Array<{
     hex: '#f59e0b',
     rgb: [245, 158, 11],
     hotkey: 'C',
+    cost: 100_000,
+    unlockPhase: 4,
   },
 ];
 
@@ -95,20 +103,16 @@ export function createDefaultMagicGates(): [
   MagicGateConfig,
 ] {
   return [
-    { mode: 'closed', closedTicks: 90, openTicks: 30, phaseOffset: 0 },
-    { mode: 'closed', closedTicks: 90, openTicks: 30, phaseOffset: 60 },
-    { mode: 'closed', closedTicks: 120, openTicks: 40, phaseOffset: 0 },
+    { mode: 'closed', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
+    { mode: 'closed', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
+    { mode: 'closed', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
   ];
 }
 
 export function getWallCellCost(wallType: number): number {
   if (wallType === WallType.STONE) return WALL_COST;
-  if (
-    wallType === WallType.MAGIC_RED ||
-    wallType === WallType.MAGIC_BLUE ||
-    wallType === WallType.MAGIC_GOLD
-  ) {
-    return MAGIC_WALL_COST;
+  if (wallType >= WallType.MAGIC_RED && wallType <= WallType.MAGIC_GOLD) {
+    return MAGIC_WALL_META[wallType - WallType.MAGIC_RED].cost;
   }
   return 0;
 }

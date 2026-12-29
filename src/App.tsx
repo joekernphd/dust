@@ -9,6 +9,8 @@ import {
   Pause,
   Pin,
   Play,
+  RotateCcw,
+  Settings,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
@@ -30,7 +32,6 @@ import {
   DrainNode,
   HardwareEraseFilter,
   HardwareFilter,
-  MAGIC_WALL_COST,
   MAGIC_WALL_META,
   MagicGateConfig,
   MagicWallChannel,
@@ -126,6 +127,7 @@ function createInitialState() {
       activeWorld,
       unlockedWorlds: savedApp.unlockedWorlds,
       wideMode: savedApp.wideMode,
+      showGrid: savedApp.showGrid ?? true,
       worlds: savedApp.worlds,
       sim,
       activeSave,
@@ -139,6 +141,7 @@ function createInitialState() {
     activeWorld: DEFAULT_WORLD_ID,
     unlockedWorlds: [DEFAULT_WORLD_ID] as WorldId[],
     wideMode: true,
+    showGrid: true,
     worlds,
     sim,
     activeSave: worlds[DEFAULT_WORLD_ID],
@@ -208,6 +211,8 @@ export const App: React.FC = () => {
   const [discoveredRecipes, setDiscoveredRecipes] = useState<Set<string>>(
     () => new Set<string>(initSave.discoveredRecipes)
   );
+  const discoveredRecipesRef = useRef<Set<string>>(discoveredRecipes);
+  discoveredRecipesRef.current = discoveredRecipes;
   const [pinnedRecipes, setPinnedRecipes] = useState<Set<string>>(
     () => new Set<string>(initSave.pinnedRecipes)
   );
@@ -228,8 +233,11 @@ export const App: React.FC = () => {
     () => ({ ...initSave.sellHardwareFilter })
   );
   const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [resetTaps, setResetTaps] = useState<number>(0);
   const sellPopoverRef = useRef<HTMLDivElement | null>(null);
   const [wideMode, setWideMode] = useState<boolean>(initialRef.current.wideMode);
+  const [showGrid, setShowGrid] = useState<boolean>(initialRef.current.showGrid);
   const [hardwareEraseFilter, setHardwareEraseFilter] =
     useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
   const [placementDrainFilter, setPlacementDrainFilter] = useState<HardwareFilter>(
@@ -280,6 +288,9 @@ export const App: React.FC = () => {
   });
   const [paused, setPaused] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<SideTab>('shop');
+  const activeTabRef = useRef<SideTab>('shop');
+  activeTabRef.current = activeTab;
+  const [hasUnreadRecipes, setHasUnreadRecipes] = useState<boolean>(false);
   const [summary, setSummary] = useState<WorkspaceSummary>(() =>
     simRef.current.getSummary()
   );
@@ -399,6 +410,7 @@ export const App: React.FC = () => {
       sellFilter?: EraserFilter;
       sellHardwareFilter?: HardwareEraseFilter;
       wideMode?: boolean;
+      showGrid?: boolean;
       blueprints?: Array<ReactorBlueprint | null>;
       activeWorld?: WorldId;
       unlockedWorlds?: WorldId[];
@@ -414,10 +426,11 @@ export const App: React.FC = () => {
         activeWorld: overrides?.activeWorld ?? curWorldId,
         unlockedWorlds: overrides?.unlockedWorlds ?? unlockedWorldsRef.current,
         wideMode: overrides?.wideMode ?? wideMode,
+        showGrid: overrides?.showGrid ?? showGrid,
         worlds: savedWorldsRef.current,
       });
     },
-    [buildCurrentWorldSnapshot, wideMode]
+    [buildCurrentWorldSnapshot, wideMode, showGrid]
   );
 
   const persistNowRef = useRef(persistNow);
@@ -536,6 +549,7 @@ export const App: React.FC = () => {
       setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
       setPaused(false);
       setActiveTab('shop');
+      setHasUnreadRecipes(false);
       syncHardwareSnapshots();
 
       saveMultiWorldGame({
@@ -543,12 +557,13 @@ export const App: React.FC = () => {
         activeWorld: targetWorldId,
         unlockedWorlds: effectiveUnlocked,
         wideMode,
+        showGrid,
         worlds: savedWorldsRef.current,
       });
 
       showToast(`Entered ${nextWorldDef.name}!`, nextWorldDef.accentColor);
     },
-    [buildCurrentWorldSnapshot, syncHardwareSnapshots, wideMode, showToast]
+    [buildCurrentWorldSnapshot, syncHardwareSnapshots, wideMode, showGrid, showToast]
   );
 
   const handleUnlockPortal = useCallback(
@@ -958,27 +973,29 @@ export const App: React.FC = () => {
       }
 
       if (triggeredRecipes.length > 0) {
-        setDiscoveredRecipes((prev) => {
-          let changed = false;
-          const next = new Set(prev);
-          for (const recipeId of triggeredRecipes) {
-            if (!next.has(recipeId)) {
-              next.add(recipeId);
-              changed = true;
-              const rule = wDef.reactions.find((r) => r.id === recipeId);
-              if (rule?.transformOnly) {
-                const matA = wDef.materials[rule.a];
-                const matB = wDef.materials[rule.b];
-                const prod = wDef.materials[rule.product];
-                showToast(
-                  `Discovered ${matA.name} + ${matB.name} → ${prod.name}!`,
-                  prod.hex
-                );
-              }
+        const known = discoveredRecipesRef.current;
+        const newlyDiscovered = triggeredRecipes.filter((id) => !known.has(id));
+        if (newlyDiscovered.length > 0) {
+          const next = new Set(known);
+          for (const recipeId of newlyDiscovered) {
+            next.add(recipeId);
+            const rule = wDef.reactions.find((r) => r.id === recipeId);
+            if (rule?.transformOnly) {
+              const matA = wDef.materials[rule.a];
+              const matB = wDef.materials[rule.b];
+              const prod = wDef.materials[rule.product];
+              showToast(
+                `Discovered ${matA.name} + ${matB.name} → ${prod.name}!`,
+                prod.hex
+              );
             }
           }
-          return changed ? next : prev;
-        });
+          discoveredRecipesRef.current = next;
+          setDiscoveredRecipes(next);
+          if (activeTabRef.current !== 'recipes') {
+            setHasUnreadRecipes(true);
+          }
+        }
       }
     },
     [showToast, recomputeRates]
@@ -1359,7 +1376,7 @@ export const App: React.FC = () => {
   );
 
   const handleDevCheat = useCallback(() => {
-    const bonus = 100_000_000_000;
+    const bonus = 1_000_000_000_000;
     const nextMoney = moneyRef.current + bonus;
     moneyRef.current = nextMoney;
     setMoney(nextMoney);
@@ -1418,25 +1435,28 @@ export const App: React.FC = () => {
     setSellPop(null);
     setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
     setActiveTab('shop');
+    setHasUnreadRecipes(false);
     setPaused(false);
     setSummary(simRef.current.getSummary());
     showToast('Progress reset. Welcome back to dust!');
   }, [showToast]);
 
-  // Close Sell Filter popover on click outside
+  // Close Sell Filter / Settings popovers on click outside
   useEffect(() => {
-    if (!sellFilterOpen) return;
+    if (!sellFilterOpen && !settingsOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (
         sellPopoverRef.current &&
         !sellPopoverRef.current.contains(e.target as Node)
       ) {
         setSellFilterOpen(false);
+        setSettingsOpen(false);
+        setResetTaps(0);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [sellFilterOpen]);
+  }, [sellFilterOpen, settingsOpen]);
 
   // Desktop keyboard shortcuts
   useEffect(() => {
@@ -1474,6 +1494,8 @@ export const App: React.FC = () => {
       }
       if (e.key === 'Escape') {
         setSellFilterOpen(false);
+        setSettingsOpen(false);
+        setResetTaps(0);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -1484,14 +1506,40 @@ export const App: React.FC = () => {
         setPaused((p) => !p);
       } else if (e.key === 'e' || e.key === 'E') {
         setSelectedTool('eraser');
+      } else if (e.key === 'l' || e.key === 'L') {
+        setLineMode((m) => !m);
+      } else if (e.key === '[') {
+        const unlocked = world.brushTiers.filter((b) => b.level <= brushLevel);
+        const curIdx = unlocked.findIndex((b) => b.radius === brushRadius);
+        if (curIdx > 0) {
+          setBrushRadius(unlocked[curIdx - 1].radius);
+        }
+      } else if (e.key === ']') {
+        const unlocked = world.brushTiers.filter((b) => b.level <= brushLevel);
+        const curIdx = unlocked.findIndex((b) => b.radius === brushRadius);
+        if (curIdx >= 0 && curIdx < unlocked.length - 1) {
+          setBrushRadius(unlocked[curIdx + 1].radius);
+        }
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         handleSellWorkspace();
-      } else if (magicWallsUnlocked && (e.key === 'z' || e.key === 'Z')) {
+      } else if (
+        magicWallsUnlocked &&
+        phase >= MAGIC_WALL_META[0].unlockPhase &&
+        (e.key === 'z' || e.key === 'Z')
+      ) {
         handleToggleMagicGate(0);
-      } else if (magicWallsUnlocked && (e.key === 'x' || e.key === 'X')) {
+      } else if (
+        magicWallsUnlocked &&
+        phase >= MAGIC_WALL_META[1].unlockPhase &&
+        (e.key === 'x' || e.key === 'X')
+      ) {
         handleToggleMagicGate(1);
-      } else if (magicWallsUnlocked && (e.key === 'c' || e.key === 'C')) {
+      } else if (
+        magicWallsUnlocked &&
+        phase >= MAGIC_WALL_META[2].unlockPhase &&
+        (e.key === 'c' || e.key === 'C')
+      ) {
         handleToggleMagicGate(2);
       } else if (e.key >= '1' && e.key <= '6') {
         const idx = Number(e.key) - 1;
@@ -1505,8 +1553,11 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     world,
+    phase,
     unlockedMaterials,
     magicWallsUnlocked,
+    brushLevel,
+    brushRadius,
     selectedHardware,
     selectedTool,
     handleUndoWalls,
@@ -1520,7 +1571,9 @@ export const App: React.FC = () => {
   const canBuyPortal =
     portal !== null &&
     !unlockedWorlds.includes(portal.targetWorldId) &&
-    phase >= portal.requiredPhase &&
+    nextPhase === null &&
+    nextBrush === null &&
+    nextTier === null &&
     money >= portal.cost;
 
   const canBuySomething =
@@ -1631,7 +1684,7 @@ export const App: React.FC = () => {
           ? ` + ${world.materials[materialId].name}`
           : '';
       return `${meta.name} [${stateLabel}] (${formatMoney(
-        MAGIC_WALL_COST,
+        meta.cost,
         cur
       )})${matSuffix} @ (${x},${y})`;
     }
@@ -1671,7 +1724,7 @@ export const App: React.FC = () => {
       const ch = Number(selectedTool.slice(-1)) as MagicWallChannel;
       const meta = MAGIC_WALL_META[ch];
       return `${meta.name} (${formatMoney(
-        MAGIC_WALL_COST,
+        meta.cost,
         cur
       )}/cell): press ${meta.hotkey} to toggle or configure timers in Hardware`;
     }
@@ -1776,13 +1829,31 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`icon-btn ${sellFilterOpen ? 'active-accent' : ''}`}
-            onClick={() => setSellFilterOpen((o) => !o)}
+            onClick={() => {
+              setSellFilterOpen((o) => !o);
+              setSettingsOpen(false);
+              setResetTaps(0);
+            }}
             title="Filter what Sell removes"
             aria-label="Toggle sell filter"
             aria-expanded={sellFilterOpen}
           >
             <SlidersHorizontal size={15} />
             {isSellFiltered && <span className="filter-active-dot" />}
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${settingsOpen ? 'active-accent' : ''}`}
+            onClick={() => {
+              setSettingsOpen((o) => !o);
+              setSellFilterOpen(false);
+              setResetTaps(0);
+            }}
+            title="Settings"
+            aria-label="Toggle settings"
+            aria-expanded={settingsOpen}
+          >
+            <Settings size={15} />
           </button>
           <button
             type="button"
@@ -1793,6 +1864,82 @@ export const App: React.FC = () => {
           >
             {paused ? <Play size={16} /> : <Pause size={16} />}
           </button>
+
+          {settingsOpen && (
+            <div className="sell-filter-popover" role="group" aria-label="Settings">
+              <div className="sell-popover-header">
+                <span className="brush-label">Settings</span>
+                <button
+                  type="button"
+                  className="bp-icon-btn subtle"
+                  aria-label="Close settings"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setResetTaps(0);
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              <div className="settings-row">
+                <span className="brush-label">Background Grid</span>
+                <button
+                  type="button"
+                  aria-pressed={showGrid}
+                  className={`filter-pill filter-intermediate ${showGrid ? 'active' : ''}`}
+                  onClick={() => {
+                    setShowGrid((prev) => {
+                      const next = !prev;
+                      persistNow({ showGrid: next });
+                      return next;
+                    });
+                  }}
+                >
+                  {showGrid ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="settings-row">
+                <span className="brush-label">Simulation Speed</span>
+                <span className="tier-pill">60 TPS</span>
+              </div>
+
+              <div className="settings-danger-wrap">
+                <button
+                  type="button"
+                  className={`danger-btn ${resetTaps > 0 ? 'armed' : ''}`}
+                  onClick={() => {
+                    if (resetTaps < 2) {
+                      setResetTaps((t) => t + 1);
+                    } else {
+                      setResetTaps(0);
+                      setSettingsOpen(false);
+                      handleResetGame();
+                    }
+                  }}
+                >
+                  <RotateCcw size={14} />
+                  <span>
+                    {resetTaps === 0
+                      ? 'Reset All Progress'
+                      : resetTaps === 1
+                        ? 'Are you sure? (Tap 2 more times)'
+                        : 'Final warning! (Tap 1 more time)'}
+                  </span>
+                </button>
+                {resetTaps > 0 && (
+                  <button
+                    type="button"
+                    className="downsize-cancel-btn"
+                    onClick={() => setResetTaps(0)}
+                  >
+                    Cancel Reset
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {sellFilterOpen && (
             <div className="sell-filter-popover" role="group" aria-label="Sell filter">
@@ -1892,6 +2039,7 @@ export const App: React.FC = () => {
             eraserFilter={eraserFilter}
             hardwareEraseFilter={effectiveHardwareEraseFilter}
             paused={paused}
+            showGrid={showGrid}
             workspaceSize={currentTier.size}
             moneyRef={moneyRef}
             drains={drains}
@@ -2049,10 +2197,14 @@ export const App: React.FC = () => {
               role="tab"
               aria-selected={activeTab === 'recipes'}
               className={`tab-btn ${activeTab === 'recipes' ? 'active' : ''}`}
-              onClick={() => setActiveTab('recipes')}
+              onClick={() => {
+                setActiveTab('recipes');
+                setHasUnreadRecipes(false);
+              }}
             >
               <FlaskConical size={15} />
               <span>Recipes</span>
+              {hasUnreadRecipes && <span className="notify-dot" />}
             </button>
             <button
               type="button"
@@ -2071,6 +2223,7 @@ export const App: React.FC = () => {
               <ShopPanel
                 world={world}
                 money={money}
+                netPerSec={economyRates.netPerSec}
                 phase={phase}
                 workspaceLevel={workspaceLevel}
                 maxWorkspaceLevel={maxWorkspaceLevel}
@@ -2130,6 +2283,7 @@ export const App: React.FC = () => {
             {activeTab === 'recipes' && (
               <RecipeCodex
                 world={world}
+                phase={phase}
                 discoveredRecipes={discoveredRecipes}
                 pinnedRecipes={pinnedRecipes}
                 onTogglePinRecipe={handleTogglePinRecipe}
@@ -2149,7 +2303,6 @@ export const App: React.FC = () => {
                 onLoadBlueprint={handleLoadBlueprint}
                 onRenameBlueprint={handleRenameBlueprint}
                 onDeleteBlueprint={handleDeleteBlueprint}
-                onResetGame={handleResetGame}
                 onDevCheat={handleDevCheat}
               />
             )}

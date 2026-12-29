@@ -86,7 +86,7 @@ export interface LinePointSnapResult {
 export interface LineEndSnapResult {
   x: number;
   y: number;
-  axis: 'horizontal' | 'vertical' | null;
+  axis: 'horizontal' | 'vertical' | 'diagonal' | null;
   snappedToEndpoint: boolean;
 }
 
@@ -618,12 +618,16 @@ export class DustSimulation {
     if (adx + ady >= 2) {
       const epSnap = this.snapLineStart(rawX1, rawY1, x0, y0);
       if (epSnap.snapped) {
+        const sdx = Math.abs(epSnap.x - x0);
+        const sdy = Math.abs(epSnap.y - y0);
         const axis =
-          epSnap.y === y0 && epSnap.x !== x0
+          sdy === 0 && sdx !== 0
             ? 'horizontal'
-            : epSnap.x === x0 && epSnap.y !== y0
+            : sdx === 0 && sdy !== 0
               ? 'vertical'
-              : null;
+              : sdx === sdy && sdx !== 0
+                ? 'diagonal'
+                : null;
         return { x: epSnap.x, y: epSnap.y, axis, snappedToEndpoint: true };
       }
     }
@@ -633,6 +637,9 @@ export class DustSimulation {
     }
     if (adx === 0) {
       return { x: x0, y: rawY1, axis: 'vertical', snappedToEndpoint: false };
+    }
+    if (adx === ady) {
+      return { x: rawX1, y: rawY1, axis: 'diagonal', snappedToEndpoint: false };
     }
 
     // Gentle axis snap (~10 deg max angle, capped at 2-5 cells depending on workspace size)
@@ -644,6 +651,25 @@ export class DustSimulation {
     }
     if (ady > adx && adx <= maxDev && adx <= ady * tanThreshold) {
       return { x: x0, y: rawY1, axis: 'vertical', snappedToEndpoint: false };
+    }
+
+    // Gentle 45-degree diagonal snap
+    const diagDiff = Math.abs(adx - ady);
+    const maxAxis = Math.max(adx, ady);
+    if (diagDiff <= maxDev && diagDiff <= maxAxis * tanThreshold) {
+      const sx = rawX1 >= x0 ? 1 : -1;
+      const sy = rawY1 >= y0 ? 1 : -1;
+      const maxLenX = sx > 0 ? this.width - 1 - x0 : x0;
+      const maxLenY = sy > 0 ? this.height - 1 - y0 : y0;
+      const len = Math.min(maxLenX, maxLenY, Math.round((adx + ady) / 2));
+      if (len > 0) {
+        return {
+          x: x0 + sx * len,
+          y: y0 + sy * len,
+          axis: 'diagonal',
+          snappedToEndpoint: false,
+        };
+      }
     }
 
     return { x: rawX1, y: rawY1, axis: null, snappedToEndpoint: false };
@@ -2290,7 +2316,7 @@ export class DustSimulation {
   /**
    * Renders the current simulation grid into an RGBA ImageData buffer (little-endian ABGR Uint32Array).
    */
-  renderToImageData(imageData: ImageData): void {
+  renderToImageData(imageData: ImageData, showGrid = true): void {
     if (this.lastImageData !== imageData || !this.lastPixelView) {
       this.lastImageData = imageData;
       this.lastPixelView = new Uint32Array(imageData.data.buffer);
@@ -2303,6 +2329,7 @@ export class DustSimulation {
     const wallSolid = this.wallSolid;
     const colorVar = this.colorVar;
     const flash = this.flash;
+    const dropDist = this.dropDist;
     const phase = this.tickCount * 0.14;
     const materials = this.world.materials;
     const bgEven = this.world.canvasBg.even;
@@ -2355,11 +2382,11 @@ export class DustSimulation {
           let r: number;
           let g: number;
           let b: number;
-          if (isGridLine) {
+          if (showGrid && isGridLine) {
             r = bgEven[0];
             g = bgEven[1];
             b = bgEven[2];
-          } else if (isCenterDot) {
+          } else if (showGrid && isCenterDot) {
             r = dotR;
             g = dotG;
             b = dotB;
@@ -2402,9 +2429,33 @@ export class DustSimulation {
         const f = flash[idx];
         const flashBoost = f > 0 ? f * 0.45 : 0;
 
-        let r = Math.max(0, Math.min(255, (def.color[0] + v + shimmerDelta + flashBoost) | 0));
-        let g = Math.max(0, Math.min(255, (def.color[1] + v + shimmerDelta + flashBoost) | 0));
-        let b = Math.max(0, Math.min(255, (def.color[2] + v + shimmerDelta + flashBoost) | 0));
+        let r = def.color[0] + v + shimmerDelta + flashBoost;
+        let g = def.color[1] + v + shimmerDelta + flashBoost;
+        let b = def.color[2] + v + shimmerDelta + flashBoost;
+
+        // Kinetic drop-charge glow: blend toward charged color & brighten as particle falls
+        if (def.dropCharge) {
+          const dd = dropDist[idx];
+          if (dd > 0) {
+            const charge = dd >= def.dropCharge.minDrop ? 1 : dd / def.dropCharge.minDrop;
+            const targetColor = materials[def.dropCharge.into]?.color;
+            const blend = charge * 0.45;
+            const glow = charge * 65;
+            if (targetColor) {
+              r = r * (1 - blend) + targetColor[0] * blend + glow;
+              g = g * (1 - blend) + targetColor[1] * blend + glow;
+              b = b * (1 - blend) + targetColor[2] * blend + glow;
+            } else {
+              r += glow;
+              g += glow;
+              b += glow;
+            }
+          }
+        }
+
+        r = Math.max(0, Math.min(255, r | 0));
+        g = Math.max(0, Math.min(255, g | 0));
+        b = Math.max(0, Math.min(255, b | 0));
 
         // Subtle tint on alternate pixels when passing through an open Magic Wall
         if (wt >= WallType.MAGIC_RED && wt <= WallType.MAGIC_GOLD && ((x + y) & 1) === 0) {

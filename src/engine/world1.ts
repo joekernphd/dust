@@ -54,8 +54,6 @@ export const WORLD_1_DEF: WorldDef = {
     previewPhase: 3,
     title: 'Arcane Spire',
     badge: 'World 2',
-    description:
-      'Fantasy & Magic realm with Kinetic Drop-Charging, Bidirectional Leylines, Catalytic Rune Auras, and 3-Color Timed Magic Walls.',
   },
   starterMaterialId: MaterialId.DUST,
   materialCount: MATERIAL_COUNT,

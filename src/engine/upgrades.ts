@@ -15,7 +15,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     name: 'Phase 0 — Dust',
     cost: 0,
     unlocksMaterials: [MaterialId.DUST],
-    perks: ['Free Dust powder', '41×41 Starter Tray & 1px Pinpoint brush'],
+    perks: ['Free Dust', '41×41 Starter Tray & 1px Pinpoint brush'],
   },
   {
     phase: 1,
@@ -33,7 +33,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     cost: 180_000,
     unlocksMaterials: [MaterialId.MAGMA, MaterialId.ICE],
     perks: [
-      'Unlocks Magma ($700/cell) & Ice dividers ($30/cell)',
+      'Unlocks Magma ($700/cell) & Ice ($30/cell)',
       'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
@@ -46,7 +46,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     perks: [
       'Unlocks Salt ($12,000/cell)',
       'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
-      'Unlocks Hardware tab, Hardware Erase filters & Filtered Drains',
+      'Unlocks Hardware tab & Drains ($100M)',
     ],
   },
   {
@@ -58,7 +58,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     perks: [
       'Unlocks Carbon ($250,000/cell)',
       'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Wall hardware ($100k/cell) & Material Spouts ($1B)',
+      'Unlocks Walls ($100k/cell) & Spouts ($1B)',
     ],
   },
 ];

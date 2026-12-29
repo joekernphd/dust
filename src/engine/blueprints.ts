@@ -3,6 +3,7 @@ import {
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
   DrainNode,
+  MAGIC_WALL_META,
   MAGIC_WALL_UNLOCK_PHASE,
   MagicGateConfig,
   SPOUT_BASE_COST,
@@ -270,8 +271,21 @@ export function canLoadBlueprint(
   const stoneCount = bp.stoneWallCount ?? (bp.magicWallCount ? bp.wallCount - bp.magicWallCount : bp.wallCount);
   const magicCount = bp.magicWallCount ?? 0;
 
-  if (magicCount > 0 && phase < MAGIC_WALL_UNLOCK_PHASE) {
-    return { ok: false, reason: `Requires Phase ${MAGIC_WALL_UNLOCK_PHASE} (Magic Walls)` };
+  if (magicCount > 0) {
+    if (phase < MAGIC_WALL_UNLOCK_PHASE) {
+      return { ok: false, reason: `Requires Phase ${MAGIC_WALL_UNLOCK_PHASE} (Magic Walls)` };
+    }
+    if (bp.wallsBase64) {
+      const rawWalls = decodeUint8Base64(bp.wallsBase64);
+      for (const meta of MAGIC_WALL_META) {
+        if (phase < meta.unlockPhase && rawWalls.includes(meta.wallType)) {
+          return {
+            ok: false,
+            reason: `Requires Phase ${meta.unlockPhase} (${meta.name})`,
+          };
+        }
+      }
+    }
   }
   if (bp.drains.length > 0 && phase < DRAIN_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${DRAIN_UNLOCK_PHASE} (Drains)` };

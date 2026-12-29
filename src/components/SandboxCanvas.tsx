@@ -5,11 +5,13 @@ import {
   HardwareEraseFilter,
   MAGIC_WALL_META,
   SpoutNode,
+  WALL_COST,
   WallType,
 } from '../engine/hardware';
 import { DustSimulation, EraserFilter } from '../engine/simulation';
 import { advanceFixedTimestep, createFixedTimestep } from '../engine/timestep';
 import { CellMaterialId, WorldDef } from '../engine/worlds';
+import { formatMoney } from '../utils/format';
 
 export type BrushTool =
   | CellMaterialId
@@ -42,6 +44,7 @@ interface SandboxCanvasProps {
   eraserFilter: EraserFilter;
   hardwareEraseFilter: HardwareEraseFilter;
   paused: boolean;
+  showGrid: boolean;
   workspaceSize: number;
   moneyRef: React.MutableRefObject<number>;
   drains: DrainNode[];
@@ -174,6 +177,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   eraserFilter,
   hardwareEraseFilter,
   paused,
+  showGrid,
   workspaceSize,
   moneyRef,
   drains,
@@ -200,6 +204,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const eraserFilterRef = useRef<EraserFilter>(eraserFilter);
   const hwEraseFilterRef = useRef<HardwareEraseFilter>(hardwareEraseFilter);
   const pausedRef = useRef<boolean>(paused);
+  const showGridRef = useRef<boolean>(showGrid);
   const onSpendRef = useRef(onSpend);
   const onRefundRef = useRef(onRefund);
   const onAutoEconomyRef = useRef(onAutoEconomy);
@@ -216,6 +221,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   eraserFilterRef.current = eraserFilter;
   hwEraseFilterRef.current = hardwareEraseFilter;
   pausedRef.current = paused;
+  showGridRef.current = showGrid;
   onSpendRef.current = onSpend;
   onRefundRef.current = onRefund;
   onAutoEconomyRef.current = onAutoEconomy;
@@ -255,6 +261,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   // Pointer painting / line-draft / dragging state
   const pointerDownRef = useRef(false);
   const pointerIdRef = useRef<number | null>(null);
+  const rightClickEraseRef = useRef(false);
   const lastGridPosRef = useRef<{ x: number; y: number } | null>(null);
   const draggingHwRef = useRef<SelectedHardware>(null);
   const wallHistoryPushedRef = useRef(false);
@@ -270,6 +277,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     y0: number;
     x1: number;
     y1: number;
+    isDiagonal?: boolean;
   } | null>(null);
 
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
@@ -280,6 +288,13 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const [lineSnapPoints, setLineSnapPoints] = useState<Array<{ x: number; y: number }>>(
     []
   );
+  const [hoveredHardware, setHoveredHardware] = useState<SelectedHardware>(null);
+  const [hoveredAura, setHoveredAura] = useState<{
+    x: number;
+    y: number;
+    radius: number;
+    color: string;
+  } | null>(null);
 
   const resetView = () => {
     setZoom(1);
@@ -345,12 +360,51 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
   const emitHoverInspect = (pos: { x: number; y: number } | null) => {
     if (!pos) {
+      setHoveredHardware((prev) => (prev === null ? prev : null));
+      setHoveredAura((prev) => (prev === null ? prev : null));
       onHoverInspectRef.current(null);
       return;
     }
     const sim = simRef.current;
     const idx = sim.index(pos.x, pos.y);
+    const matId = sim.cells[idx];
+    const auraDef = matId !== 0 ? sim.world.materials[matId] : undefined;
+    const nextAura =
+      auraDef?.auraTransmute
+        ? {
+            x: pos.x,
+            y: pos.y,
+            radius: auraDef.auraTransmute.radius,
+            color: auraDef.hex,
+          }
+        : null;
+    setHoveredAura((prev) => {
+      if (prev === null && nextAura === null) return prev;
+      if (
+        prev !== null &&
+        nextAura !== null &&
+        prev.x === nextAura.x &&
+        prev.y === nextAura.y &&
+        prev.radius === nextAura.radius &&
+        prev.color === nextAura.color
+      ) {
+        return prev;
+      }
+      return nextAura;
+    });
     const hwHit = sim.findHardwareAt(pos.x, pos.y, 3);
+    setHoveredHardware((prev) => {
+      if (prev === null && hwHit === null) return prev;
+      if (
+        prev !== null &&
+        hwHit !== null &&
+        prev.kind === hwHit.kind &&
+        prev.id === hwHit.id
+      ) {
+        return prev;
+      }
+      return hwHit;
+    });
     const wt = sim.walls[idx];
     onHoverInspectRef.current({
       x: pos.x,
@@ -364,7 +418,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
   const applyStroke = (x0: number, y0: number, x1: number, y1: number) => {
     const sim = simRef.current;
-    const tool = toolRef.current;
+    const tool = rightClickEraseRef.current ? 'eraser' : toolRef.current;
     const r = radiusRef.current;
 
     if (tool === 'eraser') {
@@ -444,6 +498,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     let lastRenderedSim: DustSimulation | null = null;
     let lastRenderedVersion = -1;
     let lastRenderedImageData: ImageData | null = null;
+    let lastRenderedShowGrid = showGridRef.current;
     let pendingFormed = new Set<CellMaterialId>();
     let pendingRecipes = new Set<string>();
     let pendingAutoSoldVal = 0;
@@ -463,7 +518,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
           !pinchStartRef.current &&
           !lineDraftRef.current &&
           lastGridPosRef.current &&
-          isContinuousStrokeTool(toolRef.current)
+          (rightClickEraseRef.current || isContinuousStrokeTool(toolRef.current))
         ) {
           const { x, y } = lastGridPosRef.current;
           applyStroke(x, y, x, y);
@@ -508,18 +563,20 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
           !imageDataRef.current ||
           lastRenderedSim !== sim ||
           lastRenderedVersion !== sim.renderVersion ||
-          lastRenderedImageData !== imageDataRef.current;
+          lastRenderedImageData !== imageDataRef.current ||
+          lastRenderedShowGrid !== showGridRef.current;
         if (needsRender) {
           const ctx = canvas.getContext('2d', { alpha: false });
           if (ctx) {
             if (!imageDataRef.current) {
               imageDataRef.current = ctx.createImageData(sim.width, sim.height);
             }
-            sim.renderToImageData(imageDataRef.current);
+            sim.renderToImageData(imageDataRef.current, showGridRef.current);
             ctx.putImageData(imageDataRef.current, 0, 0);
             lastRenderedSim = sim;
             lastRenderedVersion = sim.renderVersion;
             lastRenderedImageData = imageDataRef.current;
+            lastRenderedShowGrid = showGridRef.current;
           }
         }
       }
@@ -561,8 +618,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   }, [simRef]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Ignore right-click and other secondary mouse buttons (allow left & middle for pan)
-    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) {
+    // Allow left, middle (pan), and right (quick-erase) mouse buttons
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2) {
       return;
     }
 
@@ -608,6 +665,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
     pointerDownRef.current = true;
     pointerIdRef.current = e.pointerId;
+    rightClickEraseRef.current = e.pointerType === 'mouse' && e.button === 2;
     wallHistoryPushedRef.current = false;
 
     const pos = clientToGrid(e.clientX, e.clientY);
@@ -615,6 +673,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     lastGridPosRef.current = pos;
     setHoverPos(pos);
     emitHoverInspect(pos);
+
+    if (rightClickEraseRef.current) {
+      applyStroke(pos.x, pos.y, pos.x, pos.y);
+      onSimTickRef.current([], []);
+      return;
+    }
 
     const tool = toolRef.current;
     const sim = simRef.current;
@@ -750,6 +814,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         y0: nextDraft.y0,
         x1: nextDraft.x1,
         y1: nextDraft.y1,
+        isDiagonal: endSnap.axis === 'diagonal',
       });
       setHoverPos({ x: endSnap.x, y: endSnap.y });
       setSnapGuide({
@@ -829,7 +894,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       return;
     }
 
-    if (!isContinuousStrokeTool(toolRef.current)) {
+    if (!rightClickEraseRef.current && !isContinuousStrokeTool(toolRef.current)) {
       return;
     }
 
@@ -861,6 +926,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       }
       pointerDownRef.current = false;
       pointerIdRef.current = null;
+      rightClickEraseRef.current = false;
       lastGridPosRef.current = null;
       draggingHwRef.current = null;
       wallHistoryPushedRef.current = false;
@@ -911,16 +977,58 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
   const diameterPct = ((previewRadius * 2 + 1) / workspaceSize) * 100;
 
+  let lineMeasure: { text: string; leftPct: number; topPct: number } | null = null;
+  if (lineDraft) {
+    const adx = Math.abs(lineDraft.x1 - lineDraft.x0);
+    const ady = Math.abs(lineDraft.y1 - lineDraft.y0);
+    const cellLen = Math.max(adx, ady) + 1;
+    let unitCost = 0;
+    if (selectedTool === 'hw-wall') {
+      unitCost = WALL_COST;
+    } else if (
+      selectedTool === 'hw-mwall-0' ||
+      selectedTool === 'hw-mwall-1' ||
+      selectedTool === 'hw-mwall-2'
+    ) {
+      const ch = Number(selectedTool.slice(-1));
+      unitCost = MAGIC_WALL_META[ch]?.cost ?? 0;
+    } else if (typeof selectedTool === 'number') {
+      unitCost = world.materials[selectedTool]?.buyCost ?? 0;
+    }
+    const lenLabel =
+      adx > 0 && ady > 0
+        ? `${cellLen} (Δ${adx}×${ady})`
+        : adx > 0
+          ? `${cellLen} cells →`
+          : ady > 0
+            ? `${cellLen} cells ↓`
+            : '1 cell';
+    const costLabel =
+      unitCost > 0 && brushRadius === 0
+        ? ` · ${formatMoney(cellLen * unitCost, world.currencySymbol)}`
+        : '';
+    const midX = (lineDraft.x0 + lineDraft.x1) / 2;
+    const midY = (lineDraft.y0 + lineDraft.y1) / 2;
+    const rawLeft = ((midX + 0.5) / workspaceSize) * 100;
+    const rawTop = ((midY + 0.5) / workspaceSize) * 100;
+    lineMeasure = {
+      text: `${lenLabel}${costLabel}`,
+      leftPct: Math.max(16, Math.min(84, rawLeft)),
+      topPct: Math.max(8, Math.min(92, rawTop - 5)),
+    };
+  }
+
   return (
     <div className="canvas-frame">
       <div
         ref={viewportRef}
-        className="canvas-aspect"
+        className={`canvas-aspect ${paused ? 'paused' : ''}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
+        onContextMenu={(e) => e.preventDefault()}
       >
         <div
           className="canvas-zoom-layer"
@@ -953,7 +1061,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                   y1={lineDraft.y0 + 0.5}
                   x2={lineDraft.x1 + 0.5}
                   y2={lineDraft.y1 + 0.5}
-                  stroke="#ffffff"
+                  stroke={lineDraft.isDiagonal ? '#facc15' : '#ffffff'}
                   strokeOpacity={0.9}
                   strokeWidth={Math.max(0.5, workspaceSize * 0.004)}
                   strokeDasharray="2 2"
@@ -989,16 +1097,34 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
               />
             ))}
 
+            {hoveredAura && (
+              <div
+                className="aura-hint-ring"
+                style={{
+                  left: `${((hoveredAura.x + 0.5) / workspaceSize) * 100}%`,
+                  top: `${((hoveredAura.y + 0.5) / workspaceSize) * 100}%`,
+                  width: `${((hoveredAura.radius * 2 + 1) / workspaceSize) * 100}%`,
+                  height: `${((hoveredAura.radius * 2 + 1) / workspaceSize) * 100}%`,
+                  borderColor: hoveredAura.color,
+                  boxShadow: `0 0 10px ${hoveredAura.color}55`,
+                }}
+              />
+            )}
+
             {drains.map((d) => {
               const tier = DRAIN_SIZE_TIERS[d.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
               const ringPct = ((tier.radius * 2 + 1) / workspaceSize) * 100;
               const isSelected =
                 selectedHardware?.kind === 'drain' && selectedHardware.id === d.id;
+              const isHovered =
+                hoveredHardware?.kind === 'drain' && hoveredHardware.id === d.id;
               const palette = getDrainPalette(d, world);
               return (
                 <React.Fragment key={`drain-${d.id}`}>
                   <div
-                    className={`hw-drain-ring ${isSelected ? 'selected' : ''}`}
+                    className={`hw-drain-ring ${isSelected ? 'selected' : ''} ${
+                      isHovered ? 'hovered' : ''
+                    }`}
                     style={{
                       left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
                       top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
@@ -1009,7 +1135,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                     }}
                   />
                   <div
-                    className={`hw-node-marker drain-marker ${isSelected ? 'selected' : ''}`}
+                    className={`hw-node-marker drain-marker ${isSelected ? 'selected' : ''} ${
+                      isHovered ? 'hovered' : ''
+                    }`}
                     style={{
                       left: `${((d.x + 0.5) / workspaceSize) * 100}%`,
                       top: `${((d.y + 0.5) / workspaceSize) * 100}%`,
@@ -1027,12 +1155,14 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
               const mat = world.materials[s.materialId] ?? world.materials[world.starterMaterialId];
               const isSelected =
                 selectedHardware?.kind === 'spout' && selectedHardware.id === s.id;
+              const isHovered =
+                hoveredHardware?.kind === 'spout' && hoveredHardware.id === s.id;
               return (
                 <div
                   key={`spout-${s.id}`}
                   className={`hw-node-marker spout-marker ${isSelected ? 'selected' : ''} ${
-                    s.paused ? 'is-paused' : ''
-                  }`}
+                    isHovered ? 'hovered' : ''
+                  } ${s.paused ? 'is-paused' : ''}`}
                   style={{
                     left: `${((s.x + 0.5) / workspaceSize) * 100}%`,
                     top: `${((s.y + 0.5) / workspaceSize) * 100}%`,
@@ -1041,6 +1171,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                   }}
                 >
                   S{s.id}
+                  {!s.paused && (
+                    <span
+                      className="spout-emit-arrow"
+                      style={{ borderTopColor: mat.hex }}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -1056,7 +1192,26 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                 height: `${diameterPct}%`,
                 borderColor: previewColor,
               }}
-            />
+            >
+              {selectedTool === 'hw-spout' && (
+                <span
+                  className="spout-emit-arrow placement"
+                  style={{ borderTopColor: previewColor }}
+                />
+              )}
+            </div>
+          )}
+
+          {lineMeasure && (
+            <div
+              className="line-measure-badge"
+              style={{
+                left: `${lineMeasure.leftPct}%`,
+                top: `${lineMeasure.topPct}%`,
+              }}
+            >
+              {lineMeasure.text}
+            </div>
           )}
         </div>
 

@@ -68,6 +68,7 @@ export interface SavedAppState {
   activeWorld: WorldId;
   unlockedWorlds: WorldId[];
   wideMode: boolean;
+  showGrid?: boolean;
   worlds: Record<WorldId, SavedWorldState>;
 }
 
@@ -615,6 +616,7 @@ export function loadMultiWorldGame(): SavedAppState | null {
           activeWorld,
           unlockedWorlds,
           wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
+          showGrid: typeof parsed.showGrid === 'boolean' ? parsed.showGrid : true,
           worlds,
         };
       }

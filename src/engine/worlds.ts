@@ -15,7 +15,6 @@ export interface WorldPortalDef {
   previewPhase: number;
   title: string;
   badge: string;
-  description: string;
 }
 
 export interface WorldCanvasBg {

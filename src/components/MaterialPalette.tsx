@@ -15,7 +15,6 @@ import {
   DRAIN_BASE_COST,
   DRAIN_UNLOCK_PHASE,
   HardwareEraseFilter,
-  MAGIC_WALL_COST,
   MAGIC_WALL_META,
   MagicGateConfig,
   MagicWallChannel,
@@ -208,7 +207,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
       {/* World 2 Magic Walls quick-paint & 1-tap gate toggle strip */}
       {magicWallsUnlocked && (
         <div className="magic-gate-strip" role="group" aria-label="Magic Walls">
-          {MAGIC_WALL_META.map((meta) => {
+          {MAGIC_WALL_META.filter((meta) => phase >= meta.unlockPhase).map((meta) => {
             const toolId = `hw-mwall-${meta.channel}` as BrushTool;
             const cfg = magicGates[meta.channel];
             const closed = magicGateClosed[meta.channel];
@@ -223,7 +222,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                   type="button"
                   className="magic-gate-paint-btn"
                   onClick={() => onSelectTool(toolId)}
-                  title={`Paint ${meta.name} (${formatMoney(MAGIC_WALL_COST, cur)}/cell)`}
+                  title={`Paint ${meta.name} (${formatMoney(meta.cost, cur)}/cell)`}
                 >
                   <span
                     className="swatch-dot"
