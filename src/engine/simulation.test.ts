@@ -1590,4 +1590,91 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     // Warm shift toward amber Comet: red climbs more relative to blue
     expect(data[fallO] - data[fallO + 2]).toBeGreaterThan(data[restO] - data[restO + 2]);
   });
+
+  it('prevents liquids from leaking through 1px diagonal walls while allowing funnel sliding', () => {
+    // Sealed diagonal pocket holding Water strictly above/left of x + y = 14
+    const pocketSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    pocketSim.paintWallLine(4, 10, 10, 4, 0, WALL_COST * 20, WallType.STONE);
+    pocketSim.paintWallLine(4, 4, 4, 10, 0, WALL_COST * 20, WallType.STONE);
+    pocketSim.paintWallLine(4, 4, 10, 4, 0, WALL_COST * 20, WallType.STONE);
+
+    pocketSim.setCell(pocketSim.index(5, 5), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(6, 5), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(5, 6), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(6, 6), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(7, 5), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(5, 7), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(6, 7), MaterialId.WATER);
+    pocketSim.setCell(pocketSim.index(7, 6), MaterialId.WATER);
+
+    for (let i = 0; i < 60; i++) {
+      pocketSim.step(0);
+    }
+
+    // Zero Water cells may leak past the diagonal wall (x + y > 14)
+    let leaked = 0;
+    for (let y = 0; y < pocketSim.height; y++) {
+      for (let x = 0; x < pocketSim.width; x++) {
+        if (x + y > 14 && pocketSim.cells[pocketSim.index(x, y)] === MaterialId.WATER) {
+          leaked++;
+        }
+      }
+    }
+    expect(leaked).toBe(0);
+    expect(pocketSim.getCount(MaterialId.WATER)).toBe(8);
+
+    // Liquid sliding down an open 1px diagonal ramp still reaches the bottom
+    const rampSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    rampSim.paintWallLine(3, 6, 8, 11, 0, WALL_COST * 20, WallType.STONE);
+    rampSim.setCell(rampSim.index(4, 5), MaterialId.WATER);
+    for (let i = 0; i < 40; i++) {
+      rampSim.step(0);
+    }
+    let atBottom = false;
+    for (let x = 0; x < rampSim.width; x++) {
+      if (rampSim.cells[rampSim.index(x, 15)] === MaterialId.WATER) {
+        atBottom = true;
+        break;
+      }
+    }
+    expect(atBottom).toBe(true);
+
+    // Powder also cannot leak through a sealed 1px diagonal corner
+    const powderSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    powderSim.paintWallLine(4, 10, 10, 4, 0, WALL_COST * 20, WallType.STONE);
+    powderSim.paintWallLine(4, 4, 4, 10, 0, WALL_COST * 20, WallType.STONE);
+    powderSim.paintWallLine(4, 4, 10, 4, 0, WALL_COST * 20, WallType.STONE);
+    powderSim.setCell(powderSim.index(5, 8), MaterialId.DUST);
+    powderSim.setCell(powderSim.index(6, 7), MaterialId.DUST);
+    powderSim.setCell(powderSim.index(7, 6), MaterialId.DUST);
+    for (let i = 0; i < 60; i++) powderSim.step(0);
+    let powderLeaked = 0;
+    for (let y = 0; y < powderSim.height; y++) {
+      for (let x = 0; x < powderSim.width; x++) {
+        if (x + y > 14 && powderSim.cells[powderSim.index(x, y)] === MaterialId.DUST) {
+          powderLeaked++;
+        }
+      }
+    }
+    expect(powderLeaked).toBe(0);
+
+    // Gas (standard buoyant & leyline) cannot leak upward through a sealed 1px diagonal cap
+    const gasSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    gasSim.paintWallLine(4, 10, 10, 4, 0, WALL_COST * 20, WallType.STONE);
+    gasSim.paintWallLine(10, 4, 10, 10, 0, WALL_COST * 20, WallType.STONE);
+    gasSim.paintWallLine(4, 10, 10, 10, 0, WALL_COST * 20, WallType.STONE);
+    gasSim.setCell(gasSim.index(9, 5), MaterialId.STEAM);
+    gasSim.setCell(gasSim.index(8, 6), MaterialId.STEAM);
+    gasSim.setCell(gasSim.index(7, 7), MaterialId.STEAM);
+    for (let i = 0; i < 60; i++) gasSim.step(0);
+    let gasLeaked = 0;
+    for (let y = 0; y < gasSim.height; y++) {
+      for (let x = 0; x < gasSim.width; x++) {
+        if (x + y < 14 && gasSim.cells[gasSim.index(x, y)] === MaterialId.STEAM) {
+          gasLeaked++;
+        }
+      }
+    }
+    expect(gasLeaked).toBe(0);
+  });
 });

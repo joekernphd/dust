@@ -1799,7 +1799,7 @@ export class DustSimulation {
 
     const dir = Math.random() < 0.5 ? -1 : 1;
     const x1 = x + dir;
-    if (x1 >= 0 && x1 < w) {
+    if (x1 >= 0 && x1 < w && !(this.isBlockedWall(belowIdx) && this.isBlockedWall(idx + dir))) {
       const diag1 = belowIdx + dir;
       if (this.canDisplace(diag1, density)) {
         this.swapCells(idx, diag1);
@@ -1812,7 +1812,7 @@ export class DustSimulation {
     }
 
     const x2 = x - dir;
-    if (x2 >= 0 && x2 < w) {
+    if (x2 >= 0 && x2 < w && !(this.isBlockedWall(belowIdx) && this.isBlockedWall(idx - dir))) {
       const diag2 = belowIdx - dir;
       if (this.canDisplace(diag2, density)) {
         this.swapCells(idx, diag2);
@@ -1854,6 +1854,10 @@ export class DustSimulation {
         const d = s === 0 ? dir : -dir;
         const nx = x + d;
         if (nx >= 0 && nx < w) {
+          // Do not squeeze through a sealed 1px diagonal wall corner
+          if (this.isBlockedWall(belowIdx) && this.isBlockedWall(idx + d)) {
+            continue;
+          }
           const diagIdx = belowIdx + d;
           if (this.canDisplace(diagIdx, density)) {
             this.swapCells(idx, diagIdx);
@@ -1921,7 +1925,7 @@ export class DustSimulation {
       if (y > 0 && Math.random() < riseChance) {
         const aboveIdx = idx - w;
         const nx = x + dir;
-        if (nx >= 0 && nx < w) {
+        if (nx >= 0 && nx < w && !(this.isBlockedWall(aboveIdx) && this.isBlockedWall(idx + dir))) {
           const diagUp = aboveIdx + dir;
           if (!this.isBlockedWall(diagUp) && this.cells[diagUp] === 0) {
             this.swapCells(idx, diagUp);
@@ -2010,7 +2014,7 @@ export class DustSimulation {
       for (let s = 0; s < 2; s++) {
         const d = s === 0 ? dir : -dir;
         const nx = x + d;
-        if (nx >= 0 && nx < w) {
+        if (nx >= 0 && nx < w && !(this.isBlockedWall(aboveIdx) && this.isBlockedWall(idx + d))) {
           const diagUp = aboveIdx + d;
           if (!this.isBlockedWall(diagUp) && this.cells[diagUp] === 0) {
             this.swapCells(idx, diagUp);
