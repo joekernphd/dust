@@ -326,8 +326,8 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     behavior: 'solid',
     buyCost: null,
     costSum: 12_700, // Flux (12,000) + Moonstone (700)
-    multiplier: 8.0,
-    sellValue: 101_600,
+    multiplier: 4.0,
+    sellValue: 50_800,
     density: 100,
     dispersion: 0,
     color: [45, 212, 191],
@@ -335,7 +335,7 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     shimmer: true,
     hex: '#2dd4bf',
     description:
-      '8× Keystone AND catalytic pylon! Its aura (r=3) attunes nearby Elixir into Aetherium without being consumed.',
+      '4× Keystone AND catalytic pylon! Its aura (r=3) attunes nearby Elixir into Aetherium without being consumed.',
     auraTransmute: {
       radius: 3,
       from: W2MaterialId.ELIXIR,
@@ -454,7 +454,7 @@ export const W2_REACTIONS: WorldReactionDef[] = [
     kind: 'reaction',
     chance: 0.45,
     tier: 3,
-    tip: 'Combine Flux with uncharged Moonstone to crystallize Ley Runes (8×) — sell them OR keep them as catalytic pylons!',
+    tip: 'Combine Flux with uncharged Moonstone to crystallize Ley Runes (4×) — sell them OR keep them as catalytic pylons!',
   },
   {
     id: 'w2-aetherium',
@@ -569,7 +569,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
   {
     phase: 4,
     name: 'Phase 4 — Grand Spire Automation',
-    cost: 200_000_000,
+    cost: 1_000_000_000,
     unlocksMaterials: [W2MaterialId.VOID_ASH],
     unlocksHardwareTab: true,
     unlocksMagicWalls: true,

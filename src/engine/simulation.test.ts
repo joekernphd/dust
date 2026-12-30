@@ -299,8 +299,19 @@ describe('Phase 0–4 progression & gating', () => {
       3_500,
       180_000,
       5_500_000,
-      200_000_000,
+      1_000_000_000,
     ]);
+    expect(WORLD_2_DEF.phases.map((p) => p.cost)).toEqual([
+      0,
+      3_500,
+      180_000,
+      5_500_000,
+      1_000_000_000,
+    ]);
+    expect(MATERIALS[MaterialId.QUARTZ].multiplier).toBe(4);
+    expect(MATERIALS[MaterialId.QUARTZ].sellValue).toBe(50_920);
+    expect(WORLD_2_DEF.materials[W2MaterialId.LEY_RUNE].multiplier).toBe(4);
+    expect(WORLD_2_DEF.materials[W2MaterialId.LEY_RUNE].sellValue).toBe(50_800);
 
     expect(Array.from(getUnlockedMaterialsForPhase(0))).toEqual([MaterialId.DUST]);
     expect(getUnlockedMaterialsForPhase(1).has(MaterialId.WATER)).toBe(true);

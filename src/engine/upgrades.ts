@@ -52,7 +52,7 @@ export const PHASE_TIERS: PhaseTier[] = [
   {
     phase: 4,
     name: 'Phase 4 — Grand Automation',
-    cost: 200_000_000,
+    cost: 1_000_000_000,
     unlocksMaterials: [MaterialId.CARBON],
     unlocksHardwareTab: true,
     perks: [

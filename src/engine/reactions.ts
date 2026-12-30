@@ -94,7 +94,7 @@ export const REACTIONS: ReactionDef[] = [
     product: MaterialId.QUARTZ,
     chance: 0.45,
     tier: 3,
-    tip: 'Heat Brine with Magma to grow crisp Quartz crystals (8×).',
+    tip: 'Heat Brine with Magma to grow crisp Quartz crystals (4×).',
   },
   {
     id: 'mist',

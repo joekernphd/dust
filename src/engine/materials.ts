@@ -322,8 +322,8 @@ export const MATERIALS: Record<MaterialId, MaterialDef> = {
     behavior: 'solid',
     buyCost: null,
     costSum: 12_730, // Brine (12,030) + Magma (700)
-    multiplier: 8.0,
-    sellValue: 101_840,
+    multiplier: 4.0,
+    sellValue: 50_920,
     density: 100,
     dispersion: 0,
     color: [120, 238, 224],

@@ -86,12 +86,12 @@
       "unlocksMaterials": ["SALT"],
       "unlocksUpgrades": { "workspaceLevels": [3], "brushLevels": [3] },
       "unlocksSystems": ["hardware_tab", "drains", "hardware_filters", "dual_branch_counterflow", "timed_ice_melting"],
-      "playerLearningGoal": "Familiar bridge (Quartz 8x), then spatial counter-flow engineering (Geode 15x via Ice hourglass + timed Salt-melt fuse + Pause staging); first automation via Filtered Drains."
+      "playerLearningGoal": "Familiar bridge (Quartz 4x), then spatial counter-flow engineering (Geode 15x via Ice hourglass + timed Salt-melt fuse + Pause staging); first automation via Filtered Drains."
     },
     {
       "phase": 4,
       "name": "Phase 4 — Grand Automation",
-      "unlockCost": 200000000,
+      "unlockCost": 1000000000,
       "unlocksMaterials": ["CARBON"],
       "unlocksUpgrades": { "workspaceLevels": [4, 5], "brushLevels": [4] },
       "unlocksSystems": ["walls", "spouts", "continuous_factories", "reactor_blueprints"],
@@ -194,8 +194,8 @@
       "product": "QUARTZ",
       "productBehavior": "solid",
       "role": "keystone",
-      "multiplier": 8.0,
-      "sellValue": 101840,
+      "multiplier": 4.0,
+      "sellValue": 50920,
       "tier": 3,
       "mechanicalTwist": "Liquid-liquid solidifying keystone; serves as an accessible Phase 3 income bridge reusing the Phase 2 crust-harvesting skill."
     },
@@ -424,7 +424,7 @@
     },
     {
       "principle": "Exponential Keystone Payoffs Prevent Stagnation",
-      "summary": "Multipliers (1.5x -> 4x -> 8x -> 15x -> 35x) make mastering harder reactions dramatically better than grinding earlier keystones.",
+      "summary": "Multipliers (1.5x -> 4x -> 4x bridge / 15x -> 35x) make mastering harder reactions dramatically better than grinding earlier keystones.",
       "implicationForFutureWorlds": "Always scale keystone multipliers steeply enough that solving the next spatial puzzle beats mass-farming the previous tier."
     },
     {

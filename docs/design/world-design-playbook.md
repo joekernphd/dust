@@ -20,7 +20,7 @@ World 1 isn't fun because of a long recipe list—it's fun because **every phase
 | **0** | Dust (free) | Sandbox basics | Risk-free pouring, selling, space management |
 | **1** | **Clay** (`1.5×`) | First reaction & scale | Brush + workspace upgrades speed up throughput |
 | **2** | **Obsidian** (`4×`) | Reaction order + **self-choking solid crust** | Convert Magma→Slag *before* adding Water; sweep with `Erase: Keystone` to keep the reaction alive |
-| **3** | **Quartz** (`8×`) | Familiar bridge | Reuses Phase 2 layering + keystone harvesting for quick capital |
+| **3** | **Quartz** (`4×`) | Familiar bridge | Reuses Phase 2 layering + keystone harvesting for quick capital |
 | **3** | **Geode** (`15×`) | **Gravity vs. buoyancy counter-flow** | Build an **Ice `X` hourglass** (top `V` funnels Slag down; bottom `^` traps rising Ion Mist up), use **Salt on an Ice floor** as a slow melt-fuse, puncture center with `Erase: Basic` |
 | **4** | **Diamond** (`35×`) | **3-chamber staging + stoichiometric hygiene** | Stack Graphite bowl above Brine above Ion Mist; meter Salt carefully so excess Salt doesn't sink and melt the Ice throat early |
 | **4+** | **Diamond Factory** | **Continuous-flow automation** | Shift from batch Ice setups to diagonal **Wall** counter-current conduits, ratio-matched **Spouts**, and **Drains** acting as both harvesters and overflow/waste vents |
@@ -40,7 +40,7 @@ World 1 isn't fun because of a long recipe list—it's fun because **every phase
    - Reusing the *same* small set of rules in contradictory contexts creates huge puzzle depth without overwhelming the player with dozens of base materials.
 
 3. **Pair Every Conceptual Leap with a Familiar Bridge**
-   - Phase 3 offers **Quartz** (`8×`, familiar crust harvest) alongside **Geode** (`15×`, novel hourglass counter-flow). That gives players breathing room to earn upgrades while experimenting on the harder puzzle.
+   - Phase 3 offers **Quartz** (`4×`, familiar crust harvest) alongside **Geode** (`15×`, novel hourglass counter-flow). That gives players breathing room to earn upgrades while experimenting on the harder puzzle.
 
 4. **Design for Both Manual Batch Solves AND Continuous Hardware Factories**
    - Early-to-mid phases shine as **tactile manual staging puzzles** (Pause + temporary dividers + filtered Erase).
@@ -48,7 +48,7 @@ World 1 isn't fun because of a long recipe list—it's fun because **every phase
    - Always verify that every endgame keystone can be automated continuously without requiring manual clicks to clear clogs (e.g., via Keystone or Specific-Material Drains).
 
 5. **Steep Exponential Multipliers Reward Mastery**
-   - World 1 multipliers (`1.5× → 4× → 8× → 15× → 35×`) make solving the next spatial puzzle dramatically more profitable than grinding the previous tier.
+   - World 1 multipliers (`1.5× → 4× → 4× bridge / 15× → 35×`) make solving the next spatial puzzle dramatically more profitable than grinding the previous tier.
    - If a harder reaction isn't drastically more rewarding per cell and per minute, players rationally stick to simpler farms.
 
 6. **Keep Experimentation 100% Lossless**
