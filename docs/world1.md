@@ -4,17 +4,17 @@ I am going to call tier 0 through tier 4 "World 1"
 I appreciated finding the right order and process of adding materials to perform large scale reactions.  
 Here is the path I took as a user:
 
-# tier 0 - dust
+# Phase 0 - dust
 
 This stage is for learning the basics of the game.
 How to add materials, how to sell materials, what upgrades are available.
 
-# tier 1 - water and clay
+# Phase 1 - water and clay
 
 In this tier, the user is introduced the first keystone reaction - clay.
 Purchasing brush and workshop upgrades feels encouraged, because magma is a big jump in cost.
 
-# tier 2 - magma, slag, and obsidian
+# Phase 2 - magma, slag, and obsidian
 
 In this tier, the user is introduced to intermediate materials.  
 If they do not experiment with how to correctly make obsidian, tier 3 will feel unachievable.
@@ -27,7 +27,7 @@ In this tier, the user needs to use the erase filter function:
 
 ![water atop clay atop slag. using erase - keystone allows the user to sell clay and obsidian](.\world-1-solves\obsidian_generation.png)
 
-# tier 3 - salt, brine, quartz, ion gas, and ice 
+# Phase 3 - salt, brine, quartz, ion gas, and ice 
 
 Quartz uses similar solution as obsidian, so there is a familiar way to proceed.  
 Ion gas and geodes require more thought.
@@ -49,7 +49,7 @@ Here is how I proceeded:
 ![staged for geode creation](.\world-1-solves\geode_generation_3.png)
 ![harvesting geodes with erase - keystone](.\world-1-solves\geode_generation_4.png)
 
-# tier 4 - carbon, graphite, catalyst, diamonds
+# Phase 4 - carbon, graphite, catalyst, diamonds
 
 Diamond follows a similar pattern as geode to stage ion gas below catalyst.
 The extra complication is creating the catalyst in the top of the X:
