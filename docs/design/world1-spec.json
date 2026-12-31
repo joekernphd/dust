@@ -43,7 +43,7 @@
     {
       "behavior": "solid",
       "motion": "Immovable (density=100, dispersion=0).",
-      "puzzleRole": "Two distinct uses: (1) Keystone products form self-choking crusts that demand active harvesting (Erase: Keystone or Drain); (2) Ice acts as a destructible/meltable temporary structural divider."
+      "puzzleRole": "Two distinct uses: (1) Keystone products form self-choking crusts that demand active harvesting (Sell quick filter: Keystone, Erase: Keystone, or Drain); (2) Ice acts as a destructible/meltable temporary structural divider."
     },
     {
       "behavior": "wall_hardware",
@@ -58,7 +58,7 @@
       "unlockCost": 0,
       "unlocksMaterials": ["DUST"],
       "unlocksUpgrades": { "workspaceLevels": [0], "brushLevels": [0] },
-      "unlocksSystems": ["paint", "sell", "erase"],
+      "unlocksSystems": ["paint", "sell", "sell_filter", "erase"],
       "playerLearningGoal": "Core loop literacy: pouring free Dust, filling space, selling for cash, viewing Shop."
     },
     {
@@ -77,7 +77,7 @@
       "unlocksMaterials": ["MAGMA", "ICE"],
       "unlocksUpgrades": { "workspaceLevels": [2], "brushLevels": [2] },
       "unlocksSystems": ["intermediate_chains", "solid_crust_clearing", "ice_dividers", "buoyant_gas"],
-      "playerLearningGoal": "Multi-step chemistry (Slag -> Obsidian 4x), reaction order hygiene (avoiding unwanted Steam), and filtered erasing (Erase: Keystone) to clear solid crusts."
+      "playerLearningGoal": "Multi-step chemistry (Slag -> Obsidian 4x), reaction order hygiene (avoiding unwanted Steam), and filtered harvesting (Sell quick filter: Keystone / Erase: Keystone) to clear solid crusts."
     },
     {
       "phase": 3,
@@ -145,7 +145,7 @@
       "multiplier": 4.0,
       "sellValue": 2924,
       "tier": 2,
-      "mechanicalTwist": "First self-choking SOLID keystone; freezes at the Slag/Water interface and stops further reaction until cleared via Erase: Keystone."
+      "mechanicalTwist": "First self-choking SOLID keystone; freezes at the Slag/Water interface and stops further reaction until cleared via Sell quick filter (Keystone-only) or Erase: Keystone."
     },
     {
       "id": "melt-ice-magma",
@@ -278,12 +278,12 @@
         "Fill ~80% of budget/basin with Magma.",
         "Pour Dust over Magma until all Magma converts to Slag (leaving a thin Dust cap).",
         "Pour Water on top (Dust turns to Clay separating Water from Slag).",
-        "Sweep the interface using Erase filtered to Keystone-only to sell Clay and newly formed Obsidian while leaving Water and Slag continuously reacting."
+        "Harvest Clay and newly formed Obsidian with Sell quick filter (Keystone-only, hotkey S) — or sweep the interface with Erase: Keystone — leaving Water and Slag continuously reacting."
       ],
-      "toolsUtilized": ["brush_upgrades", "eraser_filter_keystone"],
+      "toolsUtilized": ["brush_upgrades", "sell_filter_keystone", "eraser_filter_keystone"],
       "whyItWasFun": [
         "Teaches order-of-operations thinking through visible physical consequences rather than tutorials.",
-        "Gives Erase Filter an immediate 'aha!' purpose — turning a utility tool into an active harvesting mechanic.",
+        "Gives Sell and Erase filters an immediate 'aha!' purpose — Sell: Keystone harvests solid crusts globally in one tap while Erase clears localized clogs.",
         "Massive jump from 1.5x Clay to 4x Obsidian rewards mastering the technique."
       ]
     },
@@ -312,13 +312,13 @@
         "Combine Magma + Water in the bottom chamber to fill it with rising Steam.",
         "Place Salt onto the Ice floor (optionally using Pause to stage Salt inside the rising Steam): Salt slowly melts the Ice floor and falls through the Steam, converting it into a dense Ion Mist canopy trapped under the X.",
         "Use Erase (Basic-only) to puncture the very center of the Ice X, letting Slag pour directly into the Ion Mist.",
-        "Use Erase (Keystone-only) at the throat to continuously harvest solid Geodes as they crystallize."
+        "Use Sell quick filter (Keystone-only, hotkey S) to continuously harvest solid Geodes as they crystallize, using Erase for localized clogs or clearing Ice."
       ],
-      "toolsUtilized": ["ice_dividers", "pause_staging", "eraser_filter_basic", "eraser_filter_keystone"],
+      "toolsUtilized": ["ice_dividers", "pause_staging", "sell_filter_keystone", "eraser_filter_basic", "eraser_filter_keystone"],
       "whyItWasFun": [
         "Genuine spatial-engineering 'eureka' moment: inventing the X/hourglass geometry to solve gravity vs. buoyancy.",
         "Ice's dual role (solid divider + slow Salt-meltable fuse) feels clever and tactile.",
-        "Pause mode + Basic/Keystone eraser filters turn the sandbox into a controllable multi-stage chemical apparatus."
+        "Pause mode + Sell quick filter + Basic/Keystone eraser filters turn the sandbox into a controllable multi-stage chemical apparatus."
       ]
     },
     {
@@ -343,9 +343,9 @@
         "Build a third Ice bowl above the Brine and combine Carbon + Magma inside it to form Graphite.",
         "Use Erase (Basic-only) to remove the top Ice bowl floor, dropping heavy Graphite into the Brine to create golden liquid Catalyst.",
         "Use Erase (Basic-only) to open the center throat of the X, streaming liquid Catalyst into the rising Ion Mist canopy.",
-        "Use Erase (Keystone-only) on the throat to continuously harvest 35x Diamonds as they form."
+        "Use Sell quick filter (Keystone-only, hotkey S) to continuously harvest 35x Diamonds as they form, using Erase for localized clogs or Ice dividers."
       ],
-      "toolsUtilized": ["ice_dividers", "pause_staging", "eraser_filter_basic", "eraser_filter_keystone", "workspace_168_224"],
+      "toolsUtilized": ["ice_dividers", "pause_staging", "sell_filter_keystone", "eraser_filter_basic", "eraser_filter_keystone", "workspace_168_224"],
       "whyItWasFun": [
         "Builds directly on the Geode hourglass mental model while adding a meaningful new constraint (stoichiometric Salt precision so you don't melt your own Ice funnel).",
         "Watching the 2-stage domino cascade (Graphite -> Catalyst -> Diamond stream) is visually rewarding and justifies the large workspace upgrades."
@@ -404,7 +404,7 @@
     },
     {
       "principle": "Escalating Multi-Purpose Tools",
-      "summary": "Each tool introduced for QoL (Erase Filters, Pause, Ice dividers, Drains) doubles as a core puzzle-solving verb.",
+      "summary": "Each tool introduced for QoL (Sell quick filter, Erase filters, Pause, Ice dividers, Drains) doubles as a core puzzle-solving verb.",
       "implicationForFutureWorlds": "Give players simple, composable physical primitives and filters rather than single-purpose puzzle buttons."
     },
     {
@@ -449,6 +449,10 @@
     {
       "friction": "Category-only Drain filters could not vent excess Steam without also eating Ion Mist (both Intermediate).",
       "solution": "Optional Specific-Material filter mode on Drains alongside default Category mode, with color-coded D#/S# canvas markers and hover readout."
+    },
+    {
+      "friction": "Manually scrubbing wide solid keystone crusts with Erase: Keystone became repetitive once players mastered crust clearing.",
+      "solution": "Category Sell quick filter (e.g., Sell: Keystone via hotkey S) harvests all matching keystones globally in one tap, freeing the Eraser for surgical clog clearing and wall/divider removal."
     }
   ]
 }

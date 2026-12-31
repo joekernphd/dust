@@ -30,12 +30,12 @@ Players start in **Phase 0** (**Dust**, `36×36` workspace, `1px` brush) and pur
   - Makes **Brush Lv 3 (`L`)** and **Workspace Lv 3 (`120×120`)** upgrades available for purchase
   - Unlocks the **Hardware** tab
   - Unlocks Hardware erase/sell filters (integrated into unified **Erase** & **Sell**)
-  - Unlocks **Drains** for purchase (**\$100M** each)
-- **Phase 4 — \$200,000,000**
+  - Unlocks **Drains** for purchase (**\$50M** each)
+- **Phase 4 — \$1,000,000,000**
   - Unlocks **Carbon** material
-  - Makes **Brush Lv 4 (`XL`)** and **Workspace Lv 4 (`168×168`) & Lv 5 (`224×224`)** upgrades available for purchase
+  - Makes **Brush Lv 4 (`XL`)** and **Workspace Lv 4 (`171×171`) & Lv 5 (`221×221`)** upgrades available for purchase
   - Unlocks **Wall** hardware (**\$100k** per cell)
-  - Unlocks **Spouts** for purchase (**\$1B** each)
+  - Unlocks **Spouts** for purchase (**\$500M** each)
 
 ### 1.2 Hardware Details
 
@@ -44,7 +44,7 @@ Players start in **Phase 0** (**Dust**, `36×36` workspace, `1px` brush) and pur
 - Removing Walls, Drains, or Spouts refunds their exact total invested cost (base cost + any per-device upgrades).
 - Clicking **Sell** with default filters cashes out loose materials only, leaving all placed hardware intact.
 
-#### Filtered Drains *(Phase 3 — \$100M each)*
+#### Filtered Drains *(Phase 3 — \$50M each)*
 - **No count limit / no count upgrades** — buy and place as many as you can afford.
 - **No throughput upgrades** — drains always collect and auto-sell matching particles immediately every tick (as fast as the eraser).
 - **Per-drain filter modes:** Defaults to **Categories** (`Basic / Intermediate / Keystone`, all ON by default), with an optional **Specific** mode to collect only chosen discovered materials.
@@ -54,10 +54,10 @@ Players start in **Phase 0** (**Dust**, `36×36` workspace, `1px` brush) and pur
 - Solid, non-melting structural divider for permanent factory plumbing (keeping **Ice** distinct as a timed/meltable cascade gate).
 - Preserved across **Sell**; removable via the Wall erase/sell filter for exact `$100k/cell` refund, with 30-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
 
-#### Material Spouts *(Phase 4 — \$1B each)*
+#### Material Spouts *(Phase 4 — \$500M each)*
 - **No count limit / no count upgrades** — buy and place as many as you can afford.
 - **Per-spout material config & pause:** Each placed spout can be assigned any unlocked base material except **Ice** (Dust, Water, Magma, Salt, Carbon) and individually paused/resumed. Deducts the material's exact `buyCost` from wallet when emitting (free for Dust; skips automatically if out of funds or blocked).
-- **Per-spout throughput upgrades & downgrades:** Each placed spout is upgraded or downgraded **independently** (separate from Brush Size), doubling rate and total cost each tier (`1/8t → 1/4t → 1/2t → 1/t → 2/t → 4/t → 8/t`).
+- **Per-spout throughput upgrades & downgrades:** Each placed spout is upgraded or downgraded **independently** (separate from Brush Size), doubling rate and total cost each tier (`1/4t → 1/2t → 1/t → 2/t → 4/t → 8/t`).
 
 ### 1.3 Engine Architecture for Hardware
 - Keep per-cell buffers zero-allocation inside `step()` and `renderToImageData()`:
@@ -124,7 +124,7 @@ Introduce **new cellular automata physics** rather than reskinning World 1's `A 
 
 - [x] **World 1 Core** — Base materials, Ice dividers & melt cascades, Eraser category filters, Recipe pinning, Exponential economy, Android APK & GitHub Pages PWA
 - [x] **Phase 1A — Phase Progression** — Replace individual material unlocks with Phases 0–4 gating materials, Brush/Workspace upgrade levels, and Hardware tab
-- [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell, Undo/Redo), unified Material/Hardware Erase & Sell filters, independently upgradeable/downgradeable Drains (\$100M each, `r=2→32`, category & specific-material filters), independently upgradeable/downgradeable Spouts (\$1B each, `1/8t→8/t`, per-spout pause, Ice excluded), alignment snapping, 1px nudge, straight-line drawing & `$/s` telemetry
+- [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell, Undo/Redo), unified Material/Hardware Erase & Sell filters, independently upgradeable/downgradeable Drains (\$50M each, `r=2→32`, category & specific-material filters), independently upgradeable/downgradeable Spouts (\$500M each, `1/4t→8/t`, per-spout pause, Ice excluded), alignment snapping, 1px nudge, straight-line drawing & `$/s` telemetry
 - [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$250B
 - [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$250B portal, 3-color timed Magic Walls)
 - [ ] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)

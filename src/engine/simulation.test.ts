@@ -435,46 +435,62 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
     expect(hwErase.refunded).toBe(DRAIN_BASE_COST);
   });
 
-  it('emits from Material Spouts at 1 cell / 8 ticks base rate, respects funds, and doubles on each upgrade', () => {
+  it('emits from Material Spouts at 1 cell / 4 ticks base rate, respects funds, and doubles on each upgrade', () => {
     const sim = new DustSimulation(20, 20);
     const placed = sim.placeSpout(10, 4, MaterialId.WATER, SPOUT_BASE_COST);
     expect(placed).not.toBeNull();
     const spoutId = placed!.node.id;
     const waterCost = MATERIALS[MaterialId.WATER].buyCost!;
 
-    // First 7 ticks: no emission yet
-    for (let i = 0; i < 7; i++) {
+    // First 3 ticks: no emission yet
+    for (let i = 0; i < 3; i++) {
       const r = sim.step(waterCost * 10);
       expect(r.autoSpentValue).toBe(0);
     }
     expect(sim.getCount(MaterialId.WATER)).toBe(0);
 
-    // 8th tick: emits 1 Water and spends exact unit cost
-    const tick8 = sim.step(waterCost * 10);
-    expect(tick8.autoSpentValue).toBe(waterCost);
+    // 4th tick: emits 1 Water and spends exact unit cost
+    const tick4 = sim.step(waterCost * 10);
+    expect(tick4.autoSpentValue).toBe(waterCost);
     expect(sim.getCount(MaterialId.WATER)).toBe(1);
 
     // Out of funds: skips emission without going negative
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 4; i++) {
       const r = sim.step(0);
       expect(r.autoSpentValue).toBe(0);
     }
     expect(sim.getCount(MaterialId.WATER)).toBe(1);
 
-    // Independent throughput upgrade (Lv 1: 1 cell every 4 ticks — 2×)
+    // Independent throughput upgrade (Lv 1: 1 cell every 2 ticks — 2×)
     const nextRate = SPOUT_THROUGHPUT_TIERS[1];
     const upg = sim.upgradeSpoutThroughput(spoutId, nextRate.upgradeCost);
     expect(upg).not.toBeNull();
     let totalSpent = 0;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       totalSpent += sim.step(waterCost * 10).autoSpentValue;
     }
     expect(totalSpent).toBe(waterCost);
     expect(sim.getCount(MaterialId.WATER)).toBe(2);
 
-    // Verify all 7 tiers double throughput strictly
+    // Verify base costs, upgrade costs, and all 6 tiers doubling throughput strictly
+    expect(DRAIN_BASE_COST).toBe(50_000_000);
+    expect(DRAIN_SIZE_TIERS.map((t) => t.upgradeCost)).toEqual([
+      0,
+      50_000_000,
+      100_000_000,
+      200_000_000,
+      400_000_000,
+    ]);
+    expect(SPOUT_BASE_COST).toBe(500_000_000);
+    expect(SPOUT_THROUGHPUT_TIERS.map((t) => t.upgradeCost)).toEqual([
+      0,
+      500_000_000,
+      1_000_000_000,
+      2_000_000_000,
+      4_000_000_000,
+      8_000_000_000,
+    ]);
     expect(SPOUT_THROUGHPUT_TIERS.map((t) => t.label)).toEqual([
-      '1 / 8t',
       '1 / 4t',
       '1 / 2t',
       '1 / tick',
@@ -780,9 +796,9 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     }
     expect(sim.getCount(MaterialId.DUST)).toBe(0);
 
-    // Resume spout: emits on 8th tick
+    // Resume spout: emits on 4th tick
     expect(sim.toggleSpoutPaused(spout.node.id)).toBe(false);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 4; i++) {
       sim.step(0);
     }
     expect(sim.getCount(MaterialId.DUST)).toBe(1);

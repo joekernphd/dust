@@ -563,7 +563,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
       'Unlocks Flux (✦12,000/cell)',
       'Unlocks Cobalt Magic Wall (✦2,500/cell)',
       'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
-      'Unlocks Hardware tab & Drains (✦100M)',
+      'Unlocks Hardware tab & Drains (✦50M)',
     ],
   },
   {
@@ -577,7 +577,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
       'Unlocks Void Ash (✦250,000/cell)',
       'Unlocks Amber Magic Wall (✦100K/cell)',
       'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Spouts (✦1B)',
+      'Unlocks Spouts (✦500M)',
     ],
   },
 ];

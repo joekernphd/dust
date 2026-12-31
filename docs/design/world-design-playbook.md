@@ -19,7 +19,7 @@ World 1 isn't fun because of a long recipe list—it's fun because **every phase
 | :---: | :--- | :--- | :--- |
 | **0** | Dust (free) | Sandbox basics | Risk-free pouring, selling, space management |
 | **1** | **Clay** (`1.5×`) | First reaction & scale | Brush + workspace upgrades speed up throughput |
-| **2** | **Obsidian** (`4×`) | Reaction order + **self-choking solid crust** | Convert Magma→Slag *before* adding Water; sweep with `Erase: Keystone` to keep the reaction alive |
+| **2** | **Obsidian** (`4×`) | Reaction order + **self-choking solid crust** | Convert Magma→Slag *before* adding Water; harvest crusts cleanly with `Sell: Keystone` (`S`) or `Erase: Keystone` to keep the reaction alive |
 | **3** | **Quartz** (`4×`) | Familiar bridge | Reuses Phase 2 layering + keystone harvesting for quick capital |
 | **3** | **Geode** (`15×`) | **Gravity vs. buoyancy counter-flow** | Build an **Ice `X` hourglass** (top `V` funnels Slag down; bottom `^` traps rising Ion Mist up), use **Salt on an Ice floor** as a slow melt-fuse, puncture center with `Erase: Basic` |
 | **4** | **Diamond** (`35×`) | **3-chamber staging + stoichiometric hygiene** | Stack Graphite bowl above Brine above Ion Mist; meter Salt carefully so excess Salt doesn't sink and melt the Ice throat early |
@@ -43,9 +43,10 @@ World 1 isn't fun because of a long recipe list—it's fun because **every phase
    - Phase 3 offers **Quartz** (`4×`, familiar crust harvest) alongside **Geode** (`15×`, novel hourglass counter-flow). That gives players breathing room to earn upgrades while experimenting on the harder puzzle.
 
 4. **Design for Both Manual Batch Solves AND Continuous Hardware Factories**
-   - Early-to-mid phases shine as **tactile manual staging puzzles** (Pause + temporary dividers + filtered Erase).
+   - Early-to-mid phases shine as **tactile manual staging puzzles** (Pause + temporary dividers + **Sell quick filter** (`S`, e.g., `Sell: Keystone`) for fast global keystone harvesting, while filtered **Erase** clears localized clogs, temporary dividers, and walls).
    - Late phases shine when **permanent Walls, Spouts, and Drains** turn those same physics into continuous-flow equilibrium machines where blockage prevention and throughput ratios matter.
    - Always verify that every endgame keystone can be automated continuously without requiring manual clicks to clear clogs (e.g., via Keystone or Specific-Material Drains).
+   - Account for `Sell: Keystone` (`S`) when balancing manual vs. automated loops (and be mindful of dual-role keystones like catalytic pylons that a global Keystone Sell would also clear).
 
 5. **Steep Exponential Multipliers Reward Mastery**
    - World 1 multipliers (`1.5× → 4× → 4× bridge / 15× → 35×`) make solving the next spatial puzzle dramatically more profitable than grinding the previous tier.
@@ -63,7 +64,7 @@ Before adding new materials, reactions, or physics rules, check every item again
 - [ ] **Economy invariants hold:** Free starter material, exact `buyCost === sellValue === costSum` on buyables, exact sum on intermediates, `costSum * multiplier` on keystones, all reactions non-negative.
 - [ ] **Distinct physics tension:** Does each new tier force a new *spatial geometry* or *process order*, not just a new color swap?
 - [ ] **Self-limiting or management hook:** Does the keystone or intermediate introduce a physical constraint (solidification, buoyancy, shading, decay, current drift, stoichiometry) that rewards layout engineering?
-- [ ] **Manual solve viability:** Can a player solve it comfortably on both desktop and mobile touchscreen using Pause, dividers, and Erase filters?
+- [ ] **Manual solve viability:** Can a player solve it comfortably on both desktop and mobile touchscreen using Pause, dividers, Sell quick filter (`S`), and Erase filters?
 - [ ] **Continuous factory viability:** Can Walls + Spouts + Drains (Category or Specific-material) sustain it at steady state without permanent jams?
 - [ ] **Zero-allocation engine fit:** Can any new physics rule run cleanly on flat `TypedArray` buffers inside `step()` with zero per-cell/per-tick heap allocations?
 - [ ] **Spoiler-free progression & show-don't-tell cues:** Keep locked-phase recipes hidden, keep Phase perks and Portal cards free of mechanic spoilers, and prefer diegetic canvas cues (e.g., drop-charge glow, hover aura rings) over explanatory UI text.
