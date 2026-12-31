@@ -1,6 +1,9 @@
 export function formatMoney(amount: number, symbol = '$'): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? '-' : '';
+  if (abs >= 1_000_000_000_000) {
+    return `${sign}${symbol}${(abs / 1_000_000_000_000).toFixed(2)}T`;
+  }
   if (abs >= 1_000_000_000) {
     return `${sign}${symbol}${(abs / 1_000_000_000).toFixed(2)}B`;
   }
