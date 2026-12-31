@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Coins,
   Cpu,
+  Download,
   FlaskConical,
   Layers,
   Maximize2,
@@ -14,6 +15,7 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -45,6 +47,7 @@ import {
   createDefaultMagicGates,
 } from './engine/hardware';
 import { MaterialCategory } from './engine/materials';
+import { SpecificMaterialFilter } from './components/SpecificMaterialFilter';
 import {
   ALL_ERASER_FILTER,
   DustSimulation,
@@ -59,13 +62,16 @@ import {
   getWorldUnlockedMaterialsForPhase,
 } from './engine/worlds';
 import {
+  SavedAppState,
   SavedWorldState,
   clearSavedGame,
   createAllEmptyWorldStates,
   createEmptyWorldState,
   decodeGrid,
   encodeGrid,
+  exportSavedGameJson,
   loadMultiWorldGame,
+  parseSavedAppStateJson,
   saveMultiWorldGame,
 } from './state/persistence';
 import { formatMoney } from './utils/format';
@@ -128,6 +134,7 @@ function createInitialState() {
       unlockedWorlds: savedApp.unlockedWorlds,
       wideMode: savedApp.wideMode,
       showGrid: savedApp.showGrid ?? true,
+      snappingEnabled: savedApp.snappingEnabled ?? true,
       worlds: savedApp.worlds,
       sim,
       activeSave,
@@ -142,6 +149,7 @@ function createInitialState() {
     unlockedWorlds: [DEFAULT_WORLD_ID] as WorldId[],
     wideMode: true,
     showGrid: true,
+    snappingEnabled: true,
     worlds,
     sim,
     activeSave: worlds[DEFAULT_WORLD_ID],
@@ -226,18 +234,54 @@ export const App: React.FC = () => {
   const [eraserFilter, setEraserFilter] = useState<EraserFilter>(() => ({
     ...ALL_ERASER_FILTER,
   }));
+  const [eraserMaterialFilter, setEraserMaterialFilter] = useState<
+    CellMaterialId[] | undefined
+  >(undefined);
+  const lastEraserSpecificRef = useRef<CellMaterialId[]>([]);
+  const lastEraserHwByModeRef = useRef<{
+    categories: HardwareEraseFilter;
+    specific: HardwareEraseFilter;
+  }>({
+    categories: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    specific: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+  });
   const [sellFilter, setSellFilter] = useState<EraserFilter>(() => ({
     ...initSave.sellFilter,
   }));
+  const [sellMaterialFilter, setSellMaterialFilter] = useState<
+    CellMaterialId[] | undefined
+  >(() =>
+    initSave.sellMaterialFilter ? [...initSave.sellMaterialFilter] : undefined
+  );
+  const lastSellSpecificRef = useRef<CellMaterialId[]>(
+    initSave.sellMaterialFilter ? [...initSave.sellMaterialFilter] : []
+  );
   const [sellHardwareFilter, setSellHardwareFilter] = useState<HardwareEraseFilter>(
     () => ({ ...initSave.sellHardwareFilter })
   );
+  const lastSellHwByModeRef = useRef<{
+    categories: HardwareEraseFilter;
+    specific: HardwareEraseFilter;
+  }>({
+    categories:
+      initSave.sellMaterialFilter === undefined
+        ? { ...initSave.sellHardwareFilter }
+        : { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    specific:
+      initSave.sellMaterialFilter !== undefined
+        ? { ...initSave.sellHardwareFilter }
+        : { ...DEFAULT_HARDWARE_ERASE_FILTER },
+  });
   const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [resetTaps, setResetTaps] = useState<number>(0);
   const sellPopoverRef = useRef<HTMLDivElement | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [wideMode, setWideMode] = useState<boolean>(initialRef.current.wideMode);
   const [showGrid, setShowGrid] = useState<boolean>(initialRef.current.showGrid);
+  const [snappingEnabled, setSnappingEnabled] = useState<boolean>(
+    initialRef.current.snappingEnabled
+  );
   const [hardwareEraseFilter, setHardwareEraseFilter] =
     useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
   const [placementDrainFilter, setPlacementDrainFilter] = useState<HardwareFilter>(
@@ -334,6 +378,7 @@ export const App: React.FC = () => {
       discoveredRecipes?: Set<string>;
       pinnedRecipes?: Set<string>;
       sellFilter?: EraserFilter;
+      sellMaterialFilter?: CellMaterialId[] | undefined;
       sellHardwareFilter?: HardwareEraseFilter;
       blueprints?: Array<ReactorBlueprint | null>;
     }): SavedWorldState => {
@@ -362,6 +407,10 @@ export const App: React.FC = () => {
         discoveredRecipes: Array.from(overrides?.discoveredRecipes ?? discoveredRecipes),
         pinnedRecipes: Array.from(overrides?.pinnedRecipes ?? pinnedRecipes),
         sellFilter: overrides?.sellFilter ?? sellFilter,
+        sellMaterialFilter:
+          overrides && 'sellMaterialFilter' in overrides
+            ? overrides.sellMaterialFilter
+            : sellMaterialFilter,
         sellHardwareFilter: overrides?.sellHardwareFilter ?? sellHardwareFilter,
         gridWidth: sim.width,
         gridHeight: sim.height,
@@ -390,6 +439,7 @@ export const App: React.FC = () => {
       discoveredRecipes,
       pinnedRecipes,
       sellFilter,
+      sellMaterialFilter,
       sellHardwareFilter,
       blueprints,
     ]
@@ -408,9 +458,11 @@ export const App: React.FC = () => {
       discoveredRecipes?: Set<string>;
       pinnedRecipes?: Set<string>;
       sellFilter?: EraserFilter;
+      sellMaterialFilter?: CellMaterialId[] | undefined;
       sellHardwareFilter?: HardwareEraseFilter;
       wideMode?: boolean;
       showGrid?: boolean;
+      snappingEnabled?: boolean;
       blueprints?: Array<ReactorBlueprint | null>;
       activeWorld?: WorldId;
       unlockedWorlds?: WorldId[];
@@ -427,10 +479,11 @@ export const App: React.FC = () => {
         unlockedWorlds: overrides?.unlockedWorlds ?? unlockedWorldsRef.current,
         wideMode: overrides?.wideMode ?? wideMode,
         showGrid: overrides?.showGrid ?? showGrid,
+        snappingEnabled: overrides?.snappingEnabled ?? snappingEnabled,
         worlds: savedWorldsRef.current,
       });
     },
-    [buildCurrentWorldSnapshot, wideMode, showGrid]
+    [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled]
   );
 
   const persistNowRef = useRef(persistNow);
@@ -538,7 +591,28 @@ export const App: React.FC = () => {
       setPinnedRecipes(new Set<string>(incoming.pinnedRecipes));
       setBlueprints(incoming.blueprints);
       setSellFilter({ ...incoming.sellFilter });
+      const nextSellSpecific = incoming.sellMaterialFilter
+        ? [...incoming.sellMaterialFilter]
+        : undefined;
+      setSellMaterialFilter(nextSellSpecific);
+      lastSellSpecificRef.current = nextSellSpecific ? [...nextSellSpecific] : [];
+      setEraserMaterialFilter(undefined);
+      lastEraserSpecificRef.current = [];
+      lastEraserHwByModeRef.current = {
+        categories: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+        specific: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+      };
       setSellHardwareFilter({ ...incoming.sellHardwareFilter });
+      lastSellHwByModeRef.current = {
+        categories:
+          nextSellSpecific === undefined
+            ? { ...incoming.sellHardwareFilter }
+            : { ...DEFAULT_HARDWARE_ERASE_FILTER },
+        specific:
+          nextSellSpecific !== undefined
+            ? { ...incoming.sellHardwareFilter }
+            : { ...DEFAULT_HARDWARE_ERASE_FILTER },
+      };
       setSellFilterOpen(false);
       setSelectedTool(nextWorldDef.starterMaterialId);
       setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
@@ -558,12 +632,20 @@ export const App: React.FC = () => {
         unlockedWorlds: effectiveUnlocked,
         wideMode,
         showGrid,
+        snappingEnabled,
         worlds: savedWorldsRef.current,
       });
 
       showToast(`Entered ${nextWorldDef.name}!`, nextWorldDef.accentColor);
     },
-    [buildCurrentWorldSnapshot, syncHardwareSnapshots, wideMode, showGrid, showToast]
+    [
+      buildCurrentWorldSnapshot,
+      syncHardwareSnapshots,
+      wideMode,
+      showGrid,
+      snappingEnabled,
+      showToast,
+    ]
   );
 
   const handleUnlockPortal = useCallback(
@@ -1027,7 +1109,7 @@ export const App: React.FC = () => {
   );
 
   const handleSellWorkspace = useCallback(() => {
-    const result = simRef.current.sellAll(sellFilter);
+    const result = simRef.current.sellAll(sellFilter, sellMaterialFilter);
     const hwResult = simRef.current.sellHardware(effectiveSellHardwareFilter);
     const totalRefund = result.totalValue + hwResult.refunded;
     const hwRemovedCount =
@@ -1058,6 +1140,7 @@ export const App: React.FC = () => {
     });
   }, [
     sellFilter,
+    sellMaterialFilter,
     effectiveSellHardwareFilter,
     syncHardwareSnapshots,
     persistNow,
@@ -1074,15 +1157,64 @@ export const App: React.FC = () => {
     [persistNow]
   );
 
+  const handleSetSellMaterialFilter = useCallback(
+    (mats: CellMaterialId[] | undefined) => {
+      const next = mats ? Array.from(new Set(mats)) : undefined;
+      const wasSpecific = sellMaterialFilter !== undefined;
+      const isSpecific = next !== undefined;
+      if (isSpecific) {
+        lastSellSpecificRef.current = next;
+      }
+      setSellMaterialFilter(next);
+      if (wasSpecific !== isSpecific) {
+        lastSellHwByModeRef.current[wasSpecific ? 'specific' : 'categories'] = {
+          ...sellHardwareFilter,
+        };
+        const nextHw = {
+          ...lastSellHwByModeRef.current[isSpecific ? 'specific' : 'categories'],
+        };
+        setSellHardwareFilter(nextHw);
+        persistNow({ sellMaterialFilter: next, sellHardwareFilter: nextHw });
+      } else {
+        persistNow({ sellMaterialFilter: next });
+      }
+    },
+    [sellMaterialFilter, sellHardwareFilter, persistNow]
+  );
+
+  const handleSetEraserMaterialFilter = useCallback(
+    (mats: CellMaterialId[] | undefined) => {
+      const next = mats ? Array.from(new Set(mats)) : undefined;
+      const wasSpecific = eraserMaterialFilter !== undefined;
+      const isSpecific = next !== undefined;
+      if (isSpecific) {
+        lastEraserSpecificRef.current = next;
+      }
+      setEraserMaterialFilter(next);
+      if (wasSpecific !== isSpecific) {
+        lastEraserHwByModeRef.current[wasSpecific ? 'specific' : 'categories'] = {
+          ...hardwareEraseFilter,
+        };
+        setHardwareEraseFilter({
+          ...lastEraserHwByModeRef.current[isSpecific ? 'specific' : 'categories'],
+        });
+      }
+    },
+    [eraserMaterialFilter, hardwareEraseFilter]
+  );
+
   const handleToggleSellHardwareCategory = useCallback(
     (category: keyof HardwareEraseFilter) => {
       setSellHardwareFilter((prev) => {
         const next = { ...prev, [category]: !prev[category] };
+        lastSellHwByModeRef.current[
+          sellMaterialFilter !== undefined ? 'specific' : 'categories'
+        ] = { ...next };
         persistNow({ sellHardwareFilter: next });
         return next;
       });
     },
-    [persistNow]
+    [sellMaterialFilter, persistNow]
   );
 
   const handleBuyWorkspaceUpgrade = useCallback(() => {
@@ -1189,12 +1321,15 @@ export const App: React.FC = () => {
 
   const handleToggleHardwareEraseCategory = useCallback(
     (category: keyof HardwareEraseFilter) => {
-      setHardwareEraseFilter((prev) => ({
-        ...prev,
-        [category]: !prev[category],
-      }));
+      setHardwareEraseFilter((prev) => {
+        const next = { ...prev, [category]: !prev[category] };
+        lastEraserHwByModeRef.current[
+          eraserMaterialFilter !== undefined ? 'specific' : 'categories'
+        ] = { ...next };
+        return next;
+      });
     },
-    []
+    [eraserMaterialFilter]
   );
 
   const handleTogglePinRecipe = useCallback(
@@ -1417,8 +1552,20 @@ export const App: React.FC = () => {
     setBlueprints(Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null));
     setSelectedTool(defaultWorldDef.starterMaterialId);
     setEraserFilter({ ...ALL_ERASER_FILTER });
+    setEraserMaterialFilter(undefined);
+    lastEraserSpecificRef.current = [];
+    lastEraserHwByModeRef.current = {
+      categories: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+      specific: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    };
     setHardwareEraseFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilter({ ...ALL_ERASER_FILTER });
+    setSellMaterialFilter(undefined);
+    lastSellSpecificRef.current = [];
+    lastSellHwByModeRef.current = {
+      categories: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+      specific: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+    };
     setSellHardwareFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilterOpen(false);
     setPlacementDrainFilter({ ...DEFAULT_DRAIN_FILTER });
@@ -1440,6 +1587,135 @@ export const App: React.FC = () => {
     setSummary(simRef.current.getSummary());
     showToast('Progress reset. Welcome back to dust!');
   }, [showToast]);
+
+  const handleExportSave = useCallback(() => {
+    const curWorldId = activeWorldRef.current;
+    const curSnap = buildCurrentWorldSnapshot();
+    savedWorldsRef.current = {
+      ...savedWorldsRef.current,
+      [curWorldId]: curSnap,
+    };
+    const fullState: SavedAppState = {
+      version: 2,
+      activeWorld: curWorldId,
+      unlockedWorlds: unlockedWorldsRef.current,
+      wideMode,
+      showGrid,
+      snappingEnabled,
+      worlds: savedWorldsRef.current,
+    };
+    saveMultiWorldGame(fullState);
+
+    const json = exportSavedGameJson(fullState);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `dust-save-${dateStamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast('Save exported!', '#38bdf8');
+  }, [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled, showToast]);
+
+  const handleImportFile = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+
+      try {
+        const raw = await file.text();
+        const parsed = parseSavedAppStateJson(raw);
+        if (!parsed) {
+          showToast('Invalid save file.', '#f87171');
+          return;
+        }
+
+        savedWorldsRef.current = parsed.worlds;
+        unlockedWorldsRef.current = parsed.unlockedWorlds;
+        activeWorldRef.current = parsed.activeWorld;
+
+        const nextWorldDef = getWorldDef(parsed.activeWorld);
+        const incoming =
+          parsed.worlds[parsed.activeWorld] ?? createEmptyWorldState(nextWorldDef);
+        const nextSim = buildSimFromWorldSave(nextWorldDef, incoming);
+        simRef.current = nextSim;
+
+        moneyRef.current = incoming.money;
+        lifetimeEarnedRef.current = incoming.lifetimeEarned;
+        totalSoldParticlesRef.current = incoming.totalSoldParticles;
+        rateSamplesRef.current = [];
+
+        setUnlockedWorlds(parsed.unlockedWorlds);
+        setActiveWorld(parsed.activeWorld);
+        setWideMode(parsed.wideMode);
+        if (typeof parsed.showGrid === 'boolean') {
+          setShowGrid(parsed.showGrid);
+        }
+        if (typeof parsed.snappingEnabled === 'boolean') {
+          setSnappingEnabled(parsed.snappingEnabled);
+        }
+        setMoney(incoming.money);
+        setLifetimeEarned(incoming.lifetimeEarned);
+        setTotalSoldParticles(incoming.totalSoldParticles);
+        setPhase(incoming.phase);
+        setWorkspaceLevel(incoming.workspaceLevel);
+        setMaxWorkspaceLevel(incoming.maxWorkspaceLevel);
+        setBrushLevel(incoming.brushLevel);
+        setBrushRadius(nextWorldDef.brushTiers[incoming.brushLevel]?.radius ?? 0);
+        setDiscoveredMaterials(new Set<CellMaterialId>(incoming.discoveredMaterials));
+        setDiscoveredRecipes(new Set<string>(incoming.discoveredRecipes));
+        setPinnedRecipes(new Set<string>(incoming.pinnedRecipes));
+        setBlueprints(incoming.blueprints);
+        setSellFilter({ ...incoming.sellFilter });
+        const nextSellSpecific = incoming.sellMaterialFilter
+          ? [...incoming.sellMaterialFilter]
+          : undefined;
+        setSellMaterialFilter(nextSellSpecific);
+        lastSellSpecificRef.current = nextSellSpecific ? [...nextSellSpecific] : [];
+        setEraserFilter({ ...ALL_ERASER_FILTER });
+        setEraserMaterialFilter(undefined);
+        lastEraserSpecificRef.current = [];
+        setHardwareEraseFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
+        lastEraserHwByModeRef.current = {
+          categories: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+          specific: { ...DEFAULT_HARDWARE_ERASE_FILTER },
+        };
+        setSellHardwareFilter({ ...incoming.sellHardwareFilter });
+        lastSellHwByModeRef.current = {
+          categories:
+            nextSellSpecific === undefined
+              ? { ...incoming.sellHardwareFilter }
+              : { ...DEFAULT_HARDWARE_ERASE_FILTER },
+          specific:
+            nextSellSpecific !== undefined
+              ? { ...incoming.sellHardwareFilter }
+              : { ...DEFAULT_HARDWARE_ERASE_FILTER },
+        };
+        setSellFilterOpen(false);
+        setSettingsOpen(false);
+        setResetTaps(0);
+        setSelectedTool(nextWorldDef.starterMaterialId);
+        setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
+        setSelectedHardware(null);
+        setLineMode(false);
+        setHoverInspect(null);
+        setSellPop(null);
+        setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
+        setPaused(false);
+        setHasUnreadRecipes(false);
+        syncHardwareSnapshots();
+        saveMultiWorldGame(parsed);
+        showToast('Save imported!', '#4ade80');
+      } catch {
+        showToast('Could not read save file.', '#f87171');
+      }
+    },
+    [syncHardwareSnapshots, showToast]
+  );
 
   // Close Sell Filter / Settings popovers on click outside
   useEffect(() => {
@@ -1587,9 +1863,19 @@ export const App: React.FC = () => {
     canBuyPortal;
 
   const activeEraserLabels = [
-    eraserFilter.base && 'Basic',
-    eraserFilter.intermediate && 'Intermediate',
-    eraserFilter.keystone && 'Keystone',
+    ...(eraserMaterialFilter !== undefined
+      ? [
+          eraserMaterialFilter.length === 0
+            ? 'No mats'
+            : eraserMaterialFilter.length === 1
+              ? world.materials[eraserMaterialFilter[0]]?.name ?? '1 mat'
+              : `${eraserMaterialFilter.length} mats`,
+        ]
+      : [
+          eraserFilter.base && 'Basic',
+          eraserFilter.intermediate && 'Intermediate',
+          eraserFilter.keystone && 'Keystone',
+        ]),
     drainUnlocked && hardwareEraseFilter.drain && 'Drain',
     phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout && 'Spout',
     anyWallUnlocked &&
@@ -1605,6 +1891,7 @@ export const App: React.FC = () => {
     summary.capacity > 0 ? Math.round((summary.totalParticles / summary.capacity) * 100) : 0;
 
   const isSellFiltered =
+    sellMaterialFilter !== undefined ||
     !sellFilter.base ||
     !sellFilter.intermediate ||
     !sellFilter.keystone ||
@@ -1615,7 +1902,11 @@ export const App: React.FC = () => {
   let filteredSellValue = 0;
   let filteredSellCount = 0;
   for (const mat of world.allNonEmptyMaterials) {
-    if (!sellFilter[mat.category]) continue;
+    if (sellMaterialFilter !== undefined) {
+      if (!sellMaterialFilter.includes(mat.id)) continue;
+    } else if (!sellFilter[mat.category]) {
+      continue;
+    }
     const c = summary.counts[mat.id] ?? 0;
     if (c > 0) {
       filteredSellCount += c;
@@ -1901,8 +2192,58 @@ export const App: React.FC = () => {
               </div>
 
               <div className="settings-row">
+                <span className="brush-label">Snapping</span>
+                <button
+                  type="button"
+                  aria-pressed={snappingEnabled}
+                  className={`filter-pill filter-intermediate ${
+                    snappingEnabled ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setSnappingEnabled((prev) => {
+                      const next = !prev;
+                      persistNow({ snappingEnabled: next });
+                      return next;
+                    });
+                  }}
+                >
+                  {snappingEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="settings-row">
                 <span className="brush-label">Simulation Speed</span>
                 <span className="tier-pill">60 TPS</span>
+              </div>
+
+              <div className="settings-save-wrap">
+                <span className="brush-label">Save Data</span>
+                <div className="settings-save-actions">
+                  <button
+                    type="button"
+                    className="save-io-btn"
+                    onClick={handleExportSave}
+                  >
+                    <Upload size={13} />
+                    <span>Export</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="save-io-btn"
+                    onClick={() => importInputRef.current?.click()}
+                  >
+                    <Download size={13} />
+                    <span>Import</span>
+                  </button>
+                </div>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only-input"
+                  aria-label="Import save JSON file"
+                  onChange={handleImportFile}
+                />
               </div>
 
               <div className="settings-danger-wrap">
@@ -1941,79 +2282,181 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {sellFilterOpen && (
-            <div className="sell-filter-popover" role="group" aria-label="Sell filter">
-              <div className="sell-popover-header">
-                <span className="brush-label">Sell Filter</span>
-                <button
-                  type="button"
-                  className="bp-icon-btn subtle"
-                  aria-label="Close sell filter"
-                  onClick={() => setSellFilterOpen(false)}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-              <div className="eraser-filter-group">
-                <span className="brush-label">Materials</span>
-                <div className="eraser-filter-pills">
-                  {(['base', 'intermediate', 'keystone'] as const).map((key) => {
-                    const label =
-                      key === 'base'
-                        ? 'Basic'
-                        : key === 'intermediate'
-                          ? 'Intermediate'
-                          : 'Keystone';
-                    const active = sellFilter[key];
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        aria-pressed={active}
-                        className={`filter-pill filter-${key} ${active ? 'active' : ''}`}
-                        onClick={() => handleToggleSellCategory(key)}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+          {sellFilterOpen && (() => {
+            const discoveredMatList = world.allNonEmptyMaterials.filter((m) =>
+              discoveredMaterials.has(m.id)
+            );
+            const sellCatKeys = ['base', 'intermediate', 'keystone'] as const;
+            const allSellMatsOn =
+              sellMaterialFilter !== undefined
+                ? discoveredMatList.length > 0 &&
+                  discoveredMatList.every((m) => sellMaterialFilter.includes(m.id))
+                : sellCatKeys.every((k) => sellFilter[k]);
+            const visibleSellHwKeys = (['drain', 'spout', 'wall'] as const).filter(
+              (key) => {
+                if (key === 'drain' && !drainUnlocked) return false;
+                if (key === 'spout' && phase < SPOUT_UNLOCK_PHASE) return false;
+                if (key === 'wall' && !anyWallUnlocked) return false;
+                return true;
+              }
+            );
+            const allSellHwOn =
+              visibleSellHwKeys.length > 0 &&
+              visibleSellHwKeys.every((k) => sellHardwareFilter[k]);
 
-              {hardwareTabUnlocked && (
-                <div className="eraser-filter-group">
-                  <span className="brush-label">Hardware</span>
-                  <div className="eraser-filter-pills">
-                    {(['drain', 'spout', 'wall'] as const).map((key) => {
-                      if (key === 'drain' && !drainUnlocked) return null;
-                      if (key === 'spout' && phase < SPOUT_UNLOCK_PHASE) return null;
-                      if (key === 'wall' && !anyWallUnlocked) return null;
-                      const label =
-                        key === 'drain'
-                          ? 'Drain'
-                          : key === 'spout'
-                            ? 'Spout'
-                            : world.supportsStoneWalls
-                              ? 'Wall'
-                              : 'Magic Wall';
-                      const active = sellHardwareFilter[key];
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          aria-pressed={active}
-                          className={`filter-pill filter-hw ${active ? 'active' : ''}`}
-                          onClick={() => handleToggleSellHardwareCategory(key)}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
+            return (
+              <div className="sell-filter-popover" role="group" aria-label="Sell filter">
+                <div className="sell-popover-header">
+                  <span className="brush-label">Sell Filter</span>
+                  <button
+                    type="button"
+                    className="bp-icon-btn subtle"
+                    aria-label="Close sell filter"
+                    onClick={() => setSellFilterOpen(false)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                <div className="drain-mode-header">
+                  <button
+                    type="button"
+                    className={`filter-header-btn ${allSellMatsOn ? 'all-on' : ''}`}
+                    onClick={() => {
+                      if (sellMaterialFilter !== undefined) {
+                        const allIds = discoveredMatList.map((m) => m.id);
+                        handleSetSellMaterialFilter(allSellMatsOn ? [] : allIds);
+                      } else {
+                        const next: EraserFilter = {
+                          base: !allSellMatsOn,
+                          intermediate: !allSellMatsOn,
+                          keystone: !allSellMatsOn,
+                        };
+                        setSellFilter(next);
+                        persistNow({ sellFilter: next });
+                      }
+                    }}
+                    title="Toggle all materials"
+                  >
+                    <span>Materials</span>
+                  </button>
+                  <div
+                    className="drain-mode-toggle"
+                    role="group"
+                    aria-label="Sell filter mode"
+                  >
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${
+                        sellMaterialFilter === undefined ? 'active' : ''
+                      }`}
+                      onClick={() => handleSetSellMaterialFilter(undefined)}
+                    >
+                      Categories
+                    </button>
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${
+                        sellMaterialFilter !== undefined ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        if (sellMaterialFilter === undefined) {
+                          handleSetSellMaterialFilter([
+                            ...lastSellSpecificRef.current,
+                          ]);
+                        }
+                      }}
+                    >
+                      Specific
+                    </button>
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+                {sellMaterialFilter === undefined ? (
+                  <div className="eraser-filter-group">
+                    <div className="eraser-filter-pills">
+                      {sellCatKeys.map((key) => {
+                        const label =
+                          key === 'base'
+                            ? 'Basic'
+                            : key === 'intermediate'
+                              ? 'Intermediate'
+                              : 'Keystone';
+                        const active = sellFilter[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            aria-pressed={active}
+                            className={`filter-pill filter-${key} ${
+                              active ? 'active' : ''
+                            }`}
+                            onClick={() => handleToggleSellCategory(key)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <SpecificMaterialFilter
+                    materials={discoveredMatList}
+                    selectedIds={sellMaterialFilter}
+                    onChange={handleSetSellMaterialFilter}
+                    ariaLabel="Specific material sell filter"
+                  />
+                )}
+
+                {hardwareTabUnlocked && visibleSellHwKeys.length > 0 && (
+                  <div className="eraser-filter-group">
+                    <button
+                      type="button"
+                      className={`filter-header-btn ${allSellHwOn ? 'all-on' : ''}`}
+                      onClick={() => {
+                        const next = { ...sellHardwareFilter };
+                        for (const k of visibleSellHwKeys) {
+                          next[k] = !allSellHwOn;
+                        }
+                        lastSellHwByModeRef.current[
+                          sellMaterialFilter !== undefined ? 'specific' : 'categories'
+                        ] = { ...next };
+                        setSellHardwareFilter(next);
+                        persistNow({ sellHardwareFilter: next });
+                      }}
+                      title="Toggle all hardware"
+                    >
+                      <span>Hardware</span>
+                    </button>
+                    <div className="eraser-filter-pills">
+                      {visibleSellHwKeys.map((key) => {
+                        const label =
+                          key === 'drain'
+                            ? 'Drain'
+                            : key === 'spout'
+                              ? 'Spout'
+                              : world.supportsStoneWalls
+                                ? 'Wall'
+                                : 'Magic Wall';
+                        const active = sellHardwareFilter[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            aria-pressed={active}
+                            className={`filter-pill filter-hw ${
+                              active ? 'active' : ''
+                            }`}
+                            onClick={() => handleToggleSellHardwareCategory(key)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </header>
 
@@ -2037,9 +2480,11 @@ export const App: React.FC = () => {
             brushRadius={brushRadius}
             lineMode={lineMode}
             eraserFilter={eraserFilter}
+            eraserMaterialFilter={eraserMaterialFilter}
             hardwareEraseFilter={effectiveHardwareEraseFilter}
             paused={paused}
             showGrid={showGrid}
+            snappingEnabled={snappingEnabled}
             workspaceSize={currentTier.size}
             moneyRef={moneyRef}
             drains={drains}
@@ -2147,6 +2592,15 @@ export const App: React.FC = () => {
               onSelectTool={setSelectedTool}
               eraserFilter={eraserFilter}
               onToggleEraserCategory={handleToggleEraserCategory}
+              eraserMaterialFilter={eraserMaterialFilter}
+              onSetEraserMaterialFilter={(mats) => {
+                if (mats !== undefined && eraserMaterialFilter === undefined && mats.length === 0) {
+                  handleSetEraserMaterialFilter([...lastEraserSpecificRef.current]);
+                } else {
+                  handleSetEraserMaterialFilter(mats);
+                }
+              }}
+              discoveredMaterials={discoveredMaterials}
               hardwareEraseFilter={hardwareEraseFilter}
               onToggleHardwareEraseCategory={handleToggleHardwareEraseCategory}
               brushLevel={brushLevel}

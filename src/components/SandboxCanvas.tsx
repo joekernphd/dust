@@ -42,9 +42,11 @@ interface SandboxCanvasProps {
   brushRadius: number;
   lineMode: boolean;
   eraserFilter: EraserFilter;
+  eraserMaterialFilter?: CellMaterialId[];
   hardwareEraseFilter: HardwareEraseFilter;
   paused: boolean;
   showGrid: boolean;
+  snappingEnabled: boolean;
   workspaceSize: number;
   moneyRef: React.MutableRefObject<number>;
   drains: DrainNode[];
@@ -175,9 +177,11 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   brushRadius,
   lineMode,
   eraserFilter,
+  eraserMaterialFilter,
   hardwareEraseFilter,
   paused,
   showGrid,
+  snappingEnabled,
   workspaceSize,
   moneyRef,
   drains,
@@ -202,9 +206,13 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   const radiusRef = useRef<number>(brushRadius);
   const lineModeRef = useRef<boolean>(lineMode);
   const eraserFilterRef = useRef<EraserFilter>(eraserFilter);
+  const eraserMaterialFilterRef = useRef<CellMaterialId[] | undefined>(
+    eraserMaterialFilter
+  );
   const hwEraseFilterRef = useRef<HardwareEraseFilter>(hardwareEraseFilter);
   const pausedRef = useRef<boolean>(paused);
   const showGridRef = useRef<boolean>(showGrid);
+  const snappingEnabledRef = useRef<boolean>(snappingEnabled);
   const onSpendRef = useRef(onSpend);
   const onRefundRef = useRef(onRefund);
   const onAutoEconomyRef = useRef(onAutoEconomy);
@@ -219,9 +227,11 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   radiusRef.current = brushRadius;
   lineModeRef.current = lineMode;
   eraserFilterRef.current = eraserFilter;
+  eraserMaterialFilterRef.current = eraserMaterialFilter;
   hwEraseFilterRef.current = hardwareEraseFilter;
   pausedRef.current = paused;
   showGridRef.current = showGrid;
+  snappingEnabledRef.current = snappingEnabled;
   onSpendRef.current = onSpend;
   onRefundRef.current = onRefund;
   onAutoEconomyRef.current = onAutoEconomy;
@@ -426,7 +436,15 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         sim.pushWallHistory();
         wallHistoryPushedRef.current = true;
       }
-      const matRes = sim.eraseLine(x0, y0, x1, y1, r, eraserFilterRef.current);
+      const matRes = sim.eraseLine(
+        x0,
+        y0,
+        x1,
+        y1,
+        r,
+        eraserFilterRef.current,
+        eraserMaterialFilterRef.current
+      );
       const hwRes = sim.eraseHardwareLine(x0, y0, x1, y1, r, hwEraseFilterRef.current);
       const totalRefund = matRes.refunded + hwRes.refunded;
       if (totalRefund > 0) {
@@ -663,6 +681,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       return;
     }
 
+    // Right-click while staging a line cancels the line instead of erasing
+    if (e.pointerType === 'mouse' && e.button === 2 && lineDraftRef.current) {
+      cancelLineDraft(e.currentTarget);
+      return;
+    }
+
     pointerDownRef.current = true;
     pointerIdRef.current = e.pointerId;
     rightClickEraseRef.current = e.pointerType === 'mouse' && e.button === 2;
@@ -696,7 +720,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       if (hit) {
         onSelectHardwareRef.current(hit);
       } else {
-        const snapped = sim.snapHardwarePosition(pos.x, pos.y);
+        const snapped = snappingEnabledRef.current
+          ? sim.snapHardwarePosition(pos.x, pos.y)
+          : { x: pos.x, y: pos.y, snapX: null, snapY: null };
         setSnapGuide({ snapX: null, snapY: null });
         onPlaceDrainRef.current(snapped.x, snapped.y);
       }
@@ -708,7 +734,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       if (hit) {
         onSelectHardwareRef.current(hit);
       } else {
-        const snapped = sim.snapHardwarePosition(pos.x, pos.y);
+        const snapped = snappingEnabledRef.current
+          ? sim.snapHardwarePosition(pos.x, pos.y)
+          : { x: pos.x, y: pos.y, snapX: null, snapY: null };
         setSnapGuide({ snapX: null, snapY: null });
         onPlaceSpoutRef.current(snapped.x, snapped.y);
       }
@@ -717,7 +745,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
     // Straight-line mode (Line button active OR Shift+drag on desktop)
     if (isContinuousStrokeTool(tool) && (lineModeRef.current || e.shiftKey)) {
-      const startSnap = sim.snapLineStart(pos.x, pos.y);
+      const startSnap = snappingEnabledRef.current
+        ? sim.snapLineStart(pos.x, pos.y)
+        : { x: pos.x, y: pos.y, snapped: false };
       const draft = {
         x0: startSnap.x,
         y0: startSnap.y,
@@ -805,8 +835,15 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       pointerIdRef.current === e.pointerId &&
       lineDraftRef.current
     ) {
+      // Chorded right-click while holding left mouse button sets bit 2 in e.buttons
+      if (e.pointerType === 'mouse' && (e.buttons & 2) !== 0) {
+        cancelLineDraft(e.currentTarget);
+        return;
+      }
       const curDraft = lineDraftRef.current;
-      const endSnap = simRef.current.snapLineEnd(curDraft.x0, curDraft.y0, pos.x, pos.y);
+      const endSnap = snappingEnabledRef.current
+        ? simRef.current.snapLineEnd(curDraft.x0, curDraft.y0, pos.x, pos.y)
+        : { x: pos.x, y: pos.y, axis: null, snappedToEndpoint: false };
       const nextDraft = { ...curDraft, x1: endSnap.x, y1: endSnap.y };
       lineDraftRef.current = nextDraft;
       setLineDraft({
@@ -835,18 +872,22 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
     // Show gentle snap preview when placing Drain or Spout
     if (toolRef.current === 'hw-drain' || toolRef.current === 'hw-spout') {
-      const snapped = simRef.current.snapHardwarePosition(pos.x, pos.y);
+      const snapped = snappingEnabledRef.current
+        ? simRef.current.snapHardwarePosition(pos.x, pos.y)
+        : { x: pos.x, y: pos.y, snapX: null, snapY: null };
       setHoverPos({ x: snapped.x, y: snapped.y });
       setSnapGuide({ snapX: snapped.snapX, snapY: snapped.snapY });
       if (lineSnapPoints.length > 0) setLineSnapPoints([]);
     } else if (toolRef.current === 'hw-select' && draggingHwRef.current) {
       const target = draggingHwRef.current;
-      const snapped = simRef.current.snapHardwarePosition(
-        pos.x,
-        pos.y,
-        target.kind,
-        target.id
-      );
+      const snapped = snappingEnabledRef.current
+        ? simRef.current.snapHardwarePosition(
+            pos.x,
+            pos.y,
+            target.kind,
+            target.id
+          )
+        : { x: pos.x, y: pos.y, snapX: null, snapY: null };
       setHoverPos({ x: snapped.x, y: snapped.y });
       setSnapGuide({ snapX: snapped.snapX, snapY: snapped.snapY });
       if (lineSnapPoints.length > 0) setLineSnapPoints([]);
@@ -855,7 +896,9 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       isContinuousStrokeTool(toolRef.current) &&
       (lineModeRef.current || e.shiftKey)
     ) {
-      const startSnap = simRef.current.snapLineStart(pos.x, pos.y);
+      const startSnap = snappingEnabledRef.current
+        ? simRef.current.snapLineStart(pos.x, pos.y)
+        : { x: pos.x, y: pos.y, snapped: false };
       setHoverPos({ x: startSnap.x, y: startSnap.y });
       setLineSnapPoints(startSnap.snapped ? [{ x: startSnap.x, y: startSnap.y }] : []);
       if (snapGuide.snapX !== null || snapGuide.snapY !== null) {
@@ -877,12 +920,14 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
     if (toolRef.current === 'hw-select' && draggingHwRef.current) {
       const target = draggingHwRef.current;
-      const snapped = simRef.current.snapHardwarePosition(
-        pos.x,
-        pos.y,
-        target.kind,
-        target.id
-      );
+      const snapped = snappingEnabledRef.current
+        ? simRef.current.snapHardwarePosition(
+            pos.x,
+            pos.y,
+            target.kind,
+            target.id
+          )
+        : { x: pos.x, y: pos.y, snapX: null, snapY: null };
       const moved =
         target.kind === 'drain'
           ? simRef.current.moveDrain(target.id, snapped.x, snapped.y)
@@ -932,6 +977,30 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       wallHistoryPushedRef.current = false;
       setSnapGuide({ snapX: null, snapY: null });
       setLineSnapPoints([]);
+    }
+  };
+
+  const cancelLineDraft = (target?: HTMLDivElement | null) => {
+    if (
+      target &&
+      pointerIdRef.current !== null &&
+      target.hasPointerCapture(pointerIdRef.current)
+    ) {
+      target.releasePointerCapture(pointerIdRef.current);
+    }
+    pointerDownRef.current = false;
+    pointerIdRef.current = null;
+    rightClickEraseRef.current = false;
+    lineDraftRef.current = null;
+    setLineDraft(null);
+    setSnapGuide({ snapX: null, snapY: null });
+    setLineSnapPoints([]);
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button === 2 && lineDraftRef.current) {
+      e.preventDefault();
+      cancelLineDraft(e.currentTarget);
     }
   };
 
@@ -1024,11 +1093,17 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         ref={viewportRef}
         className={`canvas-aspect ${paused ? 'paused' : ''}`}
         onPointerDown={handlePointerDown}
+        onMouseDown={handleMouseDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (lineDraftRef.current) {
+            cancelLineDraft(e.currentTarget);
+          }
+        }}
       >
         <div
           className="canvas-zoom-layer"

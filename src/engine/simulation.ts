@@ -954,17 +954,22 @@ export class DustSimulation {
   }
 
   /**
-   * Erases loose material cells in a disc matching `filter` and returns their exact sell value.
-   * Never touches hardware (Walls, Drains, Spouts).
+   * Erases loose material cells in a disc matching `filter` (or exact `materialFilter` when set)
+   * and returns their exact sell value. Never touches hardware (Walls, Drains, Spouts).
    */
   eraseDisc(
     cx: number,
     cy: number,
     radius: number,
-    filter?: EraserFilter
+    filter?: EraserFilter,
+    materialFilter?: CellMaterialId[]
   ): EraseResult {
     let removed = 0;
     let refunded = 0;
+
+    if (materialFilter !== undefined && materialFilter.length === 0) {
+      return { removed, refunded };
+    }
 
     const r = Math.max(0, Math.floor(radius));
     const rSq = r === 0 ? 0 : (r + 0.35) * (r + 0.35);
@@ -986,7 +991,11 @@ export class DustSimulation {
 
         const def = this.world.materials[mat];
         if (!def) continue;
-        if (filter && !filter[def.category]) continue;
+        if (materialFilter !== undefined) {
+          if (!materialFilter.includes(mat)) continue;
+        } else if (filter && !filter[def.category]) {
+          continue;
+        }
 
         refunded += def.sellValue;
         this.setCell(idx, 0);
@@ -1004,7 +1013,8 @@ export class DustSimulation {
     x1: number,
     y1: number,
     radius: number,
-    filter?: EraserFilter
+    filter?: EraserFilter,
+    materialFilter?: CellMaterialId[]
   ): EraseResult {
     let totalRemoved = 0;
     let totalRefunded = 0;
@@ -1018,7 +1028,7 @@ export class DustSimulation {
     let err = dx - dy;
 
     while (true) {
-      const res = this.eraseDisc(cx, cy, radius, filter);
+      const res = this.eraseDisc(cx, cy, radius, filter, materialFilter);
       totalRemoved += res.removed;
       totalRefunded += res.refunded;
 
@@ -2220,18 +2230,24 @@ export class DustSimulation {
   }
 
   /**
-   * Sells loose materials matching `filter` while leaving placed hardware intact.
-   * When `filter` is omitted or all categories are enabled, clears all loose materials.
+   * Sells loose materials matching `filter` (or exact `materialFilter` when set) while leaving
+   * placed hardware intact. When both filters are omitted (or all categories are enabled without
+   * `materialFilter`), clears all loose materials.
    */
-  sellAll(filter?: EraserFilter): SellResult {
+  sellAll(filter?: EraserFilter, materialFilter?: CellMaterialId[]): SellResult {
     const sellAllCategories =
-      !filter || (filter.base && filter.intermediate && filter.keystone);
+      materialFilter === undefined &&
+      (!filter || (filter.base && filter.intermediate && filter.keystone));
     const matCount = this.world.materialCount;
     const materials = this.world.materials;
 
     let totalValue = 0;
     let particlesSold = 0;
     const breakdown: SellResult['breakdown'] = [];
+
+    if (materialFilter !== undefined && materialFilter.length === 0) {
+      return { totalValue, particlesSold, breakdown };
+    }
 
     if (sellAllCategories) {
       for (let id = 1; id < matCount; id++) {
@@ -2262,7 +2278,12 @@ export class DustSimulation {
         const matId = this.cells[i];
         if (matId === 0) continue;
         const def = materials[matId];
-        if (!def || !filter[def.category]) continue;
+        if (!def) continue;
+        if (materialFilter !== undefined) {
+          if (!materialFilter.includes(matId)) continue;
+        } else if (filter && !filter[def.category]) {
+          continue;
+        }
 
         this.setCell(i, 0);
         this.flash[i] = 0;

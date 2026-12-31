@@ -95,7 +95,7 @@
       "unlocksMaterials": ["CARBON"],
       "unlocksUpgrades": { "workspaceLevels": [4, 5], "brushLevels": [4] },
       "unlocksSystems": ["walls", "spouts", "continuous_factories", "reactor_blueprints"],
-      "playerLearningGoal": "3-chamber manual cascade with stoichiometric hygiene (Diamond 35x), then paradigm shift to continuous-flow automated factories (Walls + Spouts + Drains) scaling toward $250B World 2 portal."
+      "playerLearningGoal": "3-chamber manual cascade with stoichiometric hygiene (Diamond 35x), then paradigm shift to continuous-flow automated factories (Walls + Spouts + Drains) scaling toward $1T World 2 portal."
     }
   ],
   "reactionGraph": [
@@ -387,7 +387,7 @@
       "whyItWasFun": [
         "Transforms the game from manual batch chemistry into Factorio/Zachtronics-style spatial fluidics without changing the underlying physics rules.",
         "Drains gain dual emergent utility: harvesting keystones AND acting as pressure-relief/waste valves to keep reactors jam-free.",
-        "Throughput balancing (matching spout ratios and drain placement) creates deep optimization replayability toward the $250B World 2 portal."
+        "Throughput balancing (matching spout ratios and drain placement) creates deep optimization replayability toward the $1T World 2 portal."
       ]
     }
   ],

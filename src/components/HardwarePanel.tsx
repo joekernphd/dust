@@ -42,6 +42,7 @@ import { MaterialCategory } from '../engine/materials';
 import { CellMaterialId, WorldDef, getWorldValidSpoutMaterials } from '../engine/worlds';
 import { formatEta, formatMoney } from '../utils/format';
 import { BrushTool, SelectedHardware } from './SandboxCanvas';
+import { SpecificMaterialFilter } from './SpecificMaterialFilter';
 
 const FILTER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
   { key: 'base', label: 'Basic' },
@@ -150,6 +151,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   economyRates,
 }) => {
   const cur = world.currencySymbol;
+  const lastDrainSpecificRef = useRef<Record<number, CellMaterialId[]>>({});
   const magicWallsUnlocked =
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
@@ -223,6 +225,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             const nextTier = DRAIN_SIZE_TIERS[selectedDrain.sizeLevel + 1] ?? null;
             const isSpecificMode = selectedDrain.materialFilter !== undefined;
             const selectedSpecific = selectedDrain.materialFilter ?? [];
+            if (isSpecificMode) {
+              lastDrainSpecificRef.current[selectedDrain.id] = selectedSpecific;
+            }
             return (
               <div className="upgrade-card current-tier">
                 <div className="upgrade-header">
@@ -277,12 +282,51 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 </div>
 
                 <div className="drain-mode-header">
-                  <span className="hw-config-label">Collect Filter</span>
+                  <button
+                    type="button"
+                    className={`filter-header-btn ${
+                      (
+                        isSpecificMode
+                          ? discoveredMaterialList.length > 0 &&
+                            selectedSpecific.length === discoveredMaterialList.length
+                          : FILTER_CATEGORIES.every((c) => selectedDrain.filter[c.key])
+                      )
+                        ? 'all-on'
+                        : ''
+                    }`}
+                    onClick={() => {
+                      if (isSpecificMode) {
+                        const allIds = discoveredMaterialList.map((m) => m.id);
+                        const allOn =
+                          allIds.length > 0 &&
+                          allIds.every((id) => selectedSpecific.includes(id));
+                        onSetDrainMaterialFilter(selectedDrain.id, allOn ? [] : allIds);
+                      } else {
+                        const allOn = FILTER_CATEGORIES.every(
+                          (c) => selectedDrain.filter[c.key]
+                        );
+                        for (const c of FILTER_CATEGORIES) {
+                          if (selectedDrain.filter[c.key] === allOn) {
+                            onToggleDrainFilter(selectedDrain.id, c.key);
+                          }
+                        }
+                      }
+                    }}
+                    title="Toggle all materials"
+                  >
+                    <span>Collect Filter</span>
+                  </button>
                   <div className="drain-mode-toggle" role="group" aria-label="Drain filter mode">
                     <button
                       type="button"
                       className={`drain-mode-btn ${!isSpecificMode ? 'active' : ''}`}
-                      onClick={() => onSetDrainMaterialFilter(selectedDrain.id, undefined)}
+                      onClick={() => {
+                        if (isSpecificMode) {
+                          lastDrainSpecificRef.current[selectedDrain.id] =
+                            selectedSpecific;
+                        }
+                        onSetDrainMaterialFilter(selectedDrain.id, undefined);
+                      }}
                     >
                       Categories
                     </button>
@@ -291,7 +335,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                       className={`drain-mode-btn ${isSpecificMode ? 'active' : ''}`}
                       onClick={() => {
                         if (!isSpecificMode) {
-                          onSetDrainMaterialFilter(selectedDrain.id, []);
+                          const cached =
+                            lastDrainSpecificRef.current[selectedDrain.id] ?? [];
+                          onSetDrainMaterialFilter(selectedDrain.id, [...cached]);
                         }
                       }}
                     >
@@ -320,41 +366,12 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     })}
                   </div>
                 ) : (
-                  <div className="specific-mat-wrap">
-                    <div className="spout-mat-pills">
-                      {discoveredMaterialList.map((mat) => {
-                        const matId = mat.id;
-                        const active = selectedSpecific.includes(matId);
-                        return (
-                          <button
-                            key={mat.id}
-                            type="button"
-                            aria-pressed={active}
-                            className={`spout-mat-pill specific-pill ${
-                              active ? 'active' : ''
-                            }`}
-                            onClick={() => {
-                              const next = active
-                                ? selectedSpecific.filter((id) => id !== matId)
-                                : [...selectedSpecific, matId];
-                              onSetDrainMaterialFilter(selectedDrain.id, next);
-                            }}
-                          >
-                            <span
-                              className="swatch-dot"
-                              style={{ backgroundColor: mat.hex }}
-                            />
-                            <span>{mat.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {selectedSpecific.length === 0 && (
-                      <div className="section-hint">
-                        Tap one or more materials above to collect only those exact types.
-                      </div>
-                    )}
-                  </div>
+                  <SpecificMaterialFilter
+                    materials={discoveredMaterialList}
+                    selectedIds={selectedSpecific}
+                    onChange={(next) => onSetDrainMaterialFilter(selectedDrain.id, next)}
+                    ariaLabel="Specific drain material filter"
+                  />
                 )}
 
                 {nextTier ? (

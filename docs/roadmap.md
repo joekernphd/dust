@@ -13,7 +13,7 @@ All additions must continue to uphold the core invariants in [GEMINI.md](../GEMI
 
 ## Phase 1: Phase Progression, Hardware & Reactor Blueprints (World 1 Completion)
 
-**Goal:** Reorganize World 1 unlocks into clear **Phases 0–4**, add independently upgradeable **Drains**, **Spouts**, and **Walls** so solved manual reactors become automated machines, and add **Reactor Blueprints** to save/load layouts cleanly on the climb toward the **\$250B** World 2 portal.
+**Goal:** Reorganize World 1 unlocks into clear **Phases 0–4**, add independently upgradeable **Drains**, **Spouts**, and **Walls** so solved manual reactors become automated machines, and add **Reactor Blueprints** to save/load layouts cleanly on the climb toward the **\$1T** World 2 portal.
 
 ### 1.1 Phase Progression System (Replaces Individual Material Unlocks)
 Players start in **Phase 0** (**Dust**, `36×36` workspace, `1px` brush) and purchase Phases sequentially using existing unlock price points:
@@ -79,13 +79,13 @@ Players start in **Phase 0** (**Dust**, `36×36` workspace, `1px` brush) and pur
 
 ## Phase 2: Multi-World Engine Refactor & World 2 (Fantasy / Magic)
 
-**Goal:** Refactor the engine to support multiple self-contained worlds, then launch **World 2** as a **\$250B** endgame unlock from World 1.
+**Goal:** Refactor the engine to support multiple self-contained worlds, then launch **World 2** as a **\$1T** endgame unlock from World 1.
 
 ### 2.1 Multi-World Architecture Refactor
 - Extract world-specific definitions into modular `WorldDef` packages (`src/worlds/world1.ts`, `src/worlds/world2.ts`, ...):
   - Per-world phase ladder, material registry, reaction table, upgrade curves, and custom physics hooks.
 - **Currency & Progression Isolation:**
-  - Unlocking World 2 costs **\$250B** in World 1 (one-time portal purchase).
+  - Unlocking World 2 costs **\$1T** in World 1 (one-time portal purchase).
   - World 2 uses its **own independent currency** (starting at `0`) so World 1's late-game balance doesn't trivially bypass World 2's early discovery loop.
   - Each world maintains its own saved grid, hardware, blueprints, phases, and discovered recipes in `persistence.ts` (automatically migrating existing World 1 saves).
 - **World Switcher UI:** Clean top-level world selector once World 2 is unlocked.
@@ -125,6 +125,6 @@ Introduce **new cellular automata physics** rather than reskinning World 1's `A 
 - [x] **World 1 Core** — Base materials, Ice dividers & melt cascades, Eraser category filters, Recipe pinning, Exponential economy, Android APK & GitHub Pages PWA
 - [x] **Phase 1A — Phase Progression** — Replace individual material unlocks with Phases 0–4 gating materials, Brush/Workspace upgrade levels, and Hardware tab
 - [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell, Undo/Redo), unified Material/Hardware Erase & Sell filters, independently upgradeable/downgradeable Drains (\$50M each, `r=2→32`, category & specific-material filters), independently upgradeable/downgradeable Spouts (\$500M each, `1/4t→8/t`, per-spout pause, Ice excluded), alignment snapping, 1px nudge, straight-line drawing & `$/s` telemetry
-- [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$250B
-- [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$250B portal, 3-color timed Magic Walls)
+- [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$1T
+- [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$1T portal, 3-color timed Magic Walls)
 - [ ] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)

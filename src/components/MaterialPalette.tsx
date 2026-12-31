@@ -28,6 +28,7 @@ import { EraserFilter } from '../engine/simulation';
 import { CellMaterialId, WorldDef } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 import { BrushTool } from './SandboxCanvas';
+import { SpecificMaterialFilter } from './SpecificMaterialFilter';
 
 const ERASER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
   { key: 'base', label: 'Basic' },
@@ -49,6 +50,9 @@ interface MaterialPaletteProps {
   onSelectTool: (tool: BrushTool) => void;
   eraserFilter: EraserFilter;
   onToggleEraserCategory: (category: MaterialCategory) => void;
+  eraserMaterialFilter: CellMaterialId[] | undefined;
+  onSetEraserMaterialFilter: (mats: CellMaterialId[] | undefined) => void;
+  discoveredMaterials: Set<CellMaterialId>;
   hardwareEraseFilter: HardwareEraseFilter;
   onToggleHardwareEraseCategory: (category: keyof HardwareEraseFilter) => void;
   brushLevel: number;
@@ -75,6 +79,9 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   onSelectTool,
   eraserFilter,
   onToggleEraserCategory,
+  eraserMaterialFilter,
+  onSetEraserMaterialFilter,
+  discoveredMaterials,
   hardwareEraseFilter,
   onToggleHardwareEraseCategory,
   brushLevel,
@@ -102,6 +109,11 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
+  const isSpecificEraserMode = eraserMaterialFilter !== undefined;
+  const selectedEraserSpecific = eraserMaterialFilter ?? [];
+  const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
+    discoveredMaterials.has(m.id)
+  );
 
   return (
     <div className="palette-bar">
@@ -352,56 +364,141 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
       {/* Unified Eraser Filters: separate Material and Hardware groups */}
       {selectedTool === 'eraser' && (
         <div className="eraser-filter-stack">
-          <div className="eraser-filter-group" role="group" aria-label="Material erase filter">
-            <span className="brush-label">Materials</span>
-            <div className="eraser-filter-pills">
-              {ERASER_CATEGORIES.map((cat) => {
-                const active = eraserFilter[cat.key];
-                return (
-                  <button
-                    key={cat.key}
-                    type="button"
-                    aria-pressed={active}
-                    className={`filter-pill filter-${cat.key} ${active ? 'active' : ''}`}
-                    onClick={() => onToggleEraserCategory(cat.key)}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
+          <div className="drain-mode-header">
+            <button
+              type="button"
+              className={`filter-header-btn ${
+                (
+                  isSpecificEraserMode
+                    ? discoveredMaterialList.length > 0 &&
+                      discoveredMaterialList.every((m) =>
+                        selectedEraserSpecific.includes(m.id)
+                      )
+                    : ERASER_CATEGORIES.every((c) => eraserFilter[c.key])
+                )
+                  ? 'all-on'
+                  : ''
+              }`}
+              onClick={() => {
+                if (isSpecificEraserMode) {
+                  const allIds = discoveredMaterialList.map((m) => m.id);
+                  const allOn =
+                    allIds.length > 0 &&
+                    allIds.every((id) => selectedEraserSpecific.includes(id));
+                  onSetEraserMaterialFilter(allOn ? [] : allIds);
+                } else {
+                  const allOn = ERASER_CATEGORIES.every((c) => eraserFilter[c.key]);
+                  for (const c of ERASER_CATEGORIES) {
+                    if (eraserFilter[c.key] === allOn) {
+                      onToggleEraserCategory(c.key);
+                    }
+                  }
+                }
+              }}
+              title="Toggle all materials"
+            >
+              <span>Materials</span>
+            </button>
+            <div className="drain-mode-toggle" role="group" aria-label="Eraser filter mode">
+              <button
+                type="button"
+                className={`drain-mode-btn ${!isSpecificEraserMode ? 'active' : ''}`}
+                onClick={() => onSetEraserMaterialFilter(undefined)}
+              >
+                Categories
+              </button>
+              <button
+                type="button"
+                className={`drain-mode-btn ${isSpecificEraserMode ? 'active' : ''}`}
+                onClick={() => {
+                  if (!isSpecificEraserMode) {
+                    onSetEraserMaterialFilter([]);
+                  }
+                }}
+              >
+                Specific
+              </button>
             </div>
           </div>
 
-          {(drainUnlocked || magicWallsUnlocked) && (
-            <div className="eraser-filter-group hw-sub" role="group" aria-label="Hardware erase filter">
-              <span className="brush-label">Hardware</span>
+          {!isSpecificEraserMode ? (
+            <div className="eraser-filter-group" role="group" aria-label="Material erase filter">
               <div className="eraser-filter-pills">
-                {HW_ERASER_CATEGORIES.map((cat) => {
-                  const locked =
-                    (cat.key === 'drain' && !drainUnlocked) ||
-                    (cat.key === 'spout' && !spoutUnlocked) ||
-                    (cat.key === 'wall' && !anyWallUnlocked);
-                  if (locked) return null;
-                  const active = hardwareEraseFilter[cat.key];
-                  const label =
-                    cat.key === 'wall' && !world.supportsStoneWalls
-                      ? 'Magic Wall'
-                      : cat.label;
+                {ERASER_CATEGORIES.map((cat) => {
+                  const active = eraserFilter[cat.key];
                   return (
                     <button
                       key={cat.key}
                       type="button"
                       aria-pressed={active}
-                      className={`filter-pill filter-hw ${active ? 'active' : ''}`}
-                      onClick={() => onToggleHardwareEraseCategory(cat.key)}
+                      className={`filter-pill filter-${cat.key} ${active ? 'active' : ''}`}
+                      onClick={() => onToggleEraserCategory(cat.key)}
                     >
-                      {label}
+                      {cat.label}
                     </button>
                   );
                 })}
               </div>
             </div>
+          ) : (
+            <SpecificMaterialFilter
+              materials={discoveredMaterialList}
+              selectedIds={selectedEraserSpecific}
+              onChange={onSetEraserMaterialFilter}
+              ariaLabel="Specific material erase filter"
+            />
           )}
+
+          {(drainUnlocked || magicWallsUnlocked) && (() => {
+            const visibleHwCats = HW_ERASER_CATEGORIES.filter((cat) => {
+              const locked =
+                (cat.key === 'drain' && !drainUnlocked) ||
+                (cat.key === 'spout' && !spoutUnlocked) ||
+                (cat.key === 'wall' && !anyWallUnlocked);
+              return !locked;
+            });
+            const allHwOn =
+              visibleHwCats.length > 0 &&
+              visibleHwCats.every((c) => hardwareEraseFilter[c.key]);
+            return (
+              <div className="eraser-filter-group hw-sub" role="group" aria-label="Hardware erase filter">
+                <button
+                  type="button"
+                  className={`filter-header-btn ${allHwOn ? 'all-on' : ''}`}
+                  onClick={() => {
+                    for (const c of visibleHwCats) {
+                      if (hardwareEraseFilter[c.key] === allHwOn) {
+                        onToggleHardwareEraseCategory(c.key);
+                      }
+                    }
+                  }}
+                  title="Toggle all hardware"
+                >
+                  <span>Hardware</span>
+                </button>
+                <div className="eraser-filter-pills">
+                  {visibleHwCats.map((cat) => {
+                    const active = hardwareEraseFilter[cat.key];
+                    const label =
+                      cat.key === 'wall' && !world.supportsStoneWalls
+                        ? 'Magic Wall'
+                        : cat.label;
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        aria-pressed={active}
+                        className={`filter-pill filter-hw ${active ? 'active' : ''}`}
+                        onClick={() => onToggleHardwareEraseCategory(cat.key)}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

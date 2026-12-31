@@ -6,7 +6,7 @@ export type WorldId = 'world1' | 'world2';
 /** World-agnostic flat grid cell material ID (0 = empty, 1..N = world materials) */
 export type CellMaterialId = number;
 
-export const WORLD_2_PORTAL_COST = 250_000_000_000;
+export const WORLD_2_PORTAL_COST = 1_000_000_000_000;
 
 export interface WorldPortalDef {
   targetWorldId: WorldId;

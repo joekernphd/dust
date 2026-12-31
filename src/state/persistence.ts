@@ -46,6 +46,7 @@ export interface SavedWorldState {
   discoveredRecipes: string[];
   pinnedRecipes: string[];
   sellFilter: { base: boolean; intermediate: boolean; keystone: boolean };
+  sellMaterialFilter?: CellMaterialId[];
   sellHardwareFilter: { drain: boolean; spout: boolean; wall: boolean };
   gridWidth: number;
   gridHeight: number;
@@ -69,6 +70,7 @@ export interface SavedAppState {
   unlockedWorlds: WorldId[];
   wideMode: boolean;
   showGrid?: boolean;
+  snappingEnabled?: boolean;
   worlds: Record<WorldId, SavedWorldState>;
 }
 
@@ -550,6 +552,19 @@ export function sanitizeWorldState(
             keystone: Boolean(parsed.sellFilter.keystone),
           }
         : { base: true, intermediate: true, keystone: true },
+    sellMaterialFilter: Array.isArray(parsed.sellMaterialFilter)
+      ? Array.from(
+          new Set(
+            parsed.sellMaterialFilter.filter(
+              (id): id is number =>
+                typeof id === 'number' &&
+                id > 0 &&
+                id < world.materialCount &&
+                Boolean(world.materials[id])
+            )
+          )
+        )
+      : undefined,
     sellHardwareFilter:
       parsed.sellHardwareFilter && typeof parsed.sellHardwareFilter === 'object'
         ? {
@@ -587,39 +602,78 @@ export function loadGame(): SavedGameState | null {
   }
 }
 
+/**
+ * Parses and sanitizes an exported or stored save JSON string.
+ * Supports both v2 multi-world saves and legacy v1 single-world saves.
+ * Returns null if the JSON is malformed or unrecognized.
+ */
+export function parseSavedAppStateJson(raw: string): SavedAppState | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedAppState> & Partial<SavedGameState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    if (parsed.version === 2 && parsed.worlds && typeof parsed.worlds === 'object') {
+      const unlockedSet = new Set<WorldId>([DEFAULT_WORLD_ID]);
+      if (Array.isArray(parsed.unlockedWorlds)) {
+        for (const id of parsed.unlockedWorlds) {
+          if (isWorldId(id)) {
+            unlockedSet.add(id);
+          }
+        }
+      }
+      const unlockedWorlds = Array.from(unlockedSet);
+      const activeWorld: WorldId =
+        isWorldId(parsed.activeWorld) && unlockedSet.has(parsed.activeWorld)
+          ? parsed.activeWorld
+          : DEFAULT_WORLD_ID;
+      const worlds = {} as Record<WorldId, SavedWorldState>;
+      for (const id of WORLD_ORDER) {
+        worlds[id] = sanitizeWorldState(parsed.worlds[id], WORLDS[id]);
+      }
+      return {
+        version: 2,
+        activeWorld,
+        unlockedWorlds,
+        wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
+        showGrid: typeof parsed.showGrid === 'boolean' ? parsed.showGrid : true,
+        snappingEnabled:
+          typeof parsed.snappingEnabled === 'boolean' ? parsed.snappingEnabled : true,
+        worlds,
+      };
+    }
+
+    if (parsed.version === 1) {
+      const world1 = sanitizeWorldState(parsed, WORLD_1_DEF);
+      const worlds = createAllEmptyWorldStates();
+      worlds[DEFAULT_WORLD_ID] = world1;
+      return {
+        version: 2,
+        activeWorld: DEFAULT_WORLD_ID,
+        unlockedWorlds: [DEFAULT_WORLD_ID],
+        wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
+        showGrid: true,
+        snappingEnabled: true,
+        worlds,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function exportSavedGameJson(state: SavedAppState): string {
+  return JSON.stringify(state);
+}
+
 /** Multi-world v2 loader with seamless automatic migration from v1 saves */
 export function loadMultiWorldGame(): SavedAppState | null {
   try {
     const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
     if (rawV2) {
-      const parsed = JSON.parse(rawV2) as Partial<SavedAppState>;
-      if (parsed.version === 2 && parsed.worlds && typeof parsed.worlds === 'object') {
-        const unlockedSet = new Set<WorldId>([DEFAULT_WORLD_ID]);
-        if (Array.isArray(parsed.unlockedWorlds)) {
-          for (const id of parsed.unlockedWorlds) {
-            if (isWorldId(id)) {
-              unlockedSet.add(id);
-            }
-          }
-        }
-        const unlockedWorlds = Array.from(unlockedSet);
-        const activeWorld: WorldId =
-          isWorldId(parsed.activeWorld) && unlockedSet.has(parsed.activeWorld)
-            ? parsed.activeWorld
-            : DEFAULT_WORLD_ID;
-        const worlds = {} as Record<WorldId, SavedWorldState>;
-        for (const id of WORLD_ORDER) {
-          worlds[id] = sanitizeWorldState(parsed.worlds[id], WORLDS[id]);
-        }
-        return {
-          version: 2,
-          activeWorld,
-          unlockedWorlds,
-          wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
-          showGrid: typeof parsed.showGrid === 'boolean' ? parsed.showGrid : true,
-          worlds,
-        };
-      }
+      const parsed = parseSavedAppStateJson(rawV2);
+      if (parsed) return parsed;
     }
   } catch {
     // Fall through to legacy v1 migration

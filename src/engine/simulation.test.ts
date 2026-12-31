@@ -22,7 +22,7 @@ import {
 import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
 import { REACTIONS } from './reactions';
 import { formatEta } from '../utils/format';
-import { DustSimulation } from './simulation';
+import { ALL_ERASER_FILTER, DustSimulation } from './simulation';
 import {
   FIXED_STEP_MS,
   MAX_STEPS_PER_FRAME,
@@ -43,9 +43,11 @@ import { DEFAULT_WORLD_ID, WORLDS, WORLD_ORDER, isWorldId } from './worldRegistr
 import { WORLD_2_PORTAL_COST } from './worlds';
 import {
   createAllEmptyWorldStates,
+  exportSavedGameJson,
   inferLegacyPhase,
   loadGame,
   loadMultiWorldGame,
+  parseSavedAppStateJson,
   saveMultiWorldGame,
 } from '../state/persistence';
 
@@ -331,6 +333,8 @@ describe('Phase 0–4 progression & gating', () => {
   it('gates Brush and Workspace upgrades behind their required Phases', () => {
     expect(BRUSH_TIERS.map((b) => b.requiredPhase)).toEqual([0, 1, 2, 3, 4]);
     expect(WORKSPACE_TIERS.map((w) => w.requiredPhase)).toEqual([0, 1, 2, 3, 4, 4]);
+    expect(BRUSH_TIERS[4].cost).toBe(5_000_000_000);
+    expect(WORKSPACE_TIERS[4].cost).toBe(5_000_000_000);
   });
 
   it('migrates legacy saves without a phase field accurately', () => {
@@ -862,6 +866,49 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(restoredRes.autoSoldParticles).toBeGreaterThanOrEqual(1);
   });
 
+  it('supports specific-material filtering in eraseDisc/eraseLine and sellAll (plus empty list)', () => {
+    const sim = new DustSimulation(20, 20);
+    sim.setCell(sim.index(5, 5), MaterialId.OBSIDIAN);
+    sim.setCell(sim.index(6, 5), MaterialId.DIAMOND);
+    sim.setCell(sim.index(7, 5), MaterialId.DUST);
+
+    // Empty specific filter erases nothing
+    const emptyErase = sim.eraseLine(5, 5, 7, 5, 1, ALL_ERASER_FILTER, []);
+    expect(emptyErase).toEqual({ removed: 0, refunded: 0 });
+    expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(1);
+    expect(sim.getCount(MaterialId.DIAMOND)).toBe(1);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+
+    // Erase only Diamond while keeping Obsidian (same keystone category) and Dust
+    const onlyDiamond = sim.eraseLine(
+      5,
+      5,
+      7,
+      5,
+      1,
+      ALL_ERASER_FILTER,
+      [MaterialId.DIAMOND]
+    );
+    expect(onlyDiamond.removed).toBe(1);
+    expect(onlyDiamond.refunded).toBe(MATERIALS[MaterialId.DIAMOND].sellValue);
+    expect(sim.getCount(MaterialId.DIAMOND)).toBe(0);
+    expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(1);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+
+    // Empty specific sell filter sells nothing
+    const emptySell = sim.sellAll(ALL_ERASER_FILTER, []);
+    expect(emptySell).toEqual({ totalValue: 0, particlesSold: 0, breakdown: [] });
+
+    // Sell only Obsidian while keeping Dust (and another keystone if present)
+    sim.setCell(sim.index(8, 5), MaterialId.GEODE);
+    const onlyObsidian = sim.sellAll(ALL_ERASER_FILTER, [MaterialId.OBSIDIAN]);
+    expect(onlyObsidian.particlesSold).toBe(1);
+    expect(onlyObsidian.totalValue).toBe(MATERIALS[MaterialId.OBSIDIAN].sellValue);
+    expect(sim.getCount(MaterialId.OBSIDIAN)).toBe(0);
+    expect(sim.getCount(MaterialId.GEODE)).toBe(1);
+    expect(sim.getCount(MaterialId.DUST)).toBe(1);
+  });
+
   it('preserves wall undo stack when funds are too low and records wall sells in undo history', () => {
     const sim = new DustSimulation(20, 20);
     sim.pushWallHistory();
@@ -1001,7 +1048,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
 
 describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
   it('upholds all GEMINI.md economy invariants for World 2 materials and reactions', () => {
-    expect(WORLD_2_PORTAL_COST).toBe(250_000_000_000);
+    expect(WORLD_2_PORTAL_COST).toBe(1_000_000_000_000);
     const starter = WORLD_2_DEF.materials[WORLD_2_DEF.starterMaterialId];
     expect(starter.buyCost).toBe(0);
     expect(starter.sellValue).toBeGreaterThan(0);
@@ -1904,5 +1951,47 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       meltSim.step(0);
     }
     expect(meltSim.getCount(MaterialId.ICE)).toBeLessThan(initialIce);
+  });
+
+  it('exports and imports v2 and legacy v1 save JSON safely', () => {
+    const worlds = createAllEmptyWorldStates();
+    worlds.world1.money = 123_456;
+    worlds.world1.phase = 3;
+    worlds.world1.sellMaterialFilter = [MaterialId.GEODE, MaterialId.GEODE, 999, 0];
+
+    const exported = exportSavedGameJson({
+      version: 2,
+      activeWorld: 'world1',
+      unlockedWorlds: ['world1', 'world2'],
+      wideMode: false,
+      showGrid: false,
+      snappingEnabled: false,
+      worlds,
+    });
+
+    const imported = parseSavedAppStateJson(exported);
+    expect(imported).not.toBeNull();
+    expect(imported!.version).toBe(2);
+    expect(imported!.unlockedWorlds).toEqual(['world1', 'world2']);
+    expect(imported!.wideMode).toBe(false);
+    expect(imported!.showGrid).toBe(false);
+    expect(imported!.snappingEnabled).toBe(false);
+    expect(imported!.worlds.world1.money).toBe(123_456);
+    expect(imported!.worlds.world1.phase).toBe(3);
+    expect(imported!.worlds.world1.sellMaterialFilter).toEqual([MaterialId.GEODE]);
+
+    // Legacy v1 JSON migrates cleanly to v2
+    const v1Imported = parseSavedAppStateJson(
+      JSON.stringify({ version: 1, wideMode: true, money: 5000, phase: 2 })
+    );
+    expect(v1Imported).not.toBeNull();
+    expect(v1Imported!.version).toBe(2);
+    expect(v1Imported!.activeWorld).toBe('world1');
+    expect(v1Imported!.worlds.world1.money).toBe(5000);
+    expect(v1Imported!.worlds.world1.phase).toBe(2);
+
+    // Malformed or unknown version returns null
+    expect(parseSavedAppStateJson('{bad json')).toBeNull();
+    expect(parseSavedAppStateJson(JSON.stringify({ version: 99 }))).toBeNull();
   });
 });

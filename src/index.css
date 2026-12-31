@@ -422,7 +422,7 @@ button {
   top: calc(100% + 8px);
   right: 0;
   z-index: 35;
-  width: min(320px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -443,11 +443,111 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
+.filter-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 1px 4px;
+  margin-left: -4px;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+}
+
+.filter-header-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.filter-header-btn.all-on {
+  color: var(--text);
+}
+
+.filter-header-btn.filter-subhead-base.all-on,
+.filter-header-btn.filter-subhead-base.partial {
+  color: #f3e0be;
+}
+
+.filter-header-btn.filter-subhead-intermediate.all-on,
+.filter-header-btn.filter-subhead-intermediate.partial {
+  color: #bae6fd;
+}
+
+.filter-header-btn.filter-subhead-keystone.all-on,
+.filter-header-btn.filter-subhead-keystone.partial {
+  color: #e9d5ff;
+}
+
+.filter-header-count {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  opacity: 0.65;
+  font-weight: 500;
+}
+
+.specific-mat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .settings-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.settings-save-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-save-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.save-io-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.save-io-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--accent);
+}
+
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .settings-danger-wrap {
@@ -1075,10 +1175,10 @@ button {
 
 .eraser-filter-group {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
   width: 100%;
-  flex-wrap: wrap;
 }
 
 .filter-pill.filter-hw.active {
