@@ -157,10 +157,14 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
           <div className="upgrade-header">
             <div>
               <div className="upgrade-title">{currentPhase.name}</div>
-              <div className="upgrade-desc">{currentPhase.perks[0]}</div>
             </div>
             <span className="owned-badge">Phase {phase}</span>
           </div>
+          <ul className="phase-perks">
+            {currentPhase.perks.map((perk) => (
+              <li key={perk}>{perk}</li>
+            ))}
+          </ul>
         </div>
 
         {nextPhase ? (

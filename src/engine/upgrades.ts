@@ -23,8 +23,8 @@ export const PHASE_TIERS: PhaseTier[] = [
     cost: 3_500,
     unlocksMaterials: [MaterialId.WATER],
     perks: [
-      'Unlocks Water ($30/cell)',
-      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
+      'Unlocked Water ($30/cell)',
+      'Unlocked Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
     ],
   },
   {
@@ -34,9 +34,9 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksMaterials: [MaterialId.MAGMA],
     unlocksHardwareTab: true,
     perks: [
-      'Unlocks Magma ($700/cell)',
-      'Unlocks Hardware tab & Walls ($100/cell)',
-      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
+      'Unlocked Magma ($700/cell)',
+      'Unlocked Hardware tab & Walls ($100/cell)',
+      'Unlocked Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
@@ -46,9 +46,9 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksMaterials: [MaterialId.SALT],
     unlocksHardwareTab: true,
     perks: [
-      'Unlocks Salt ($12,000/cell)',
-      'Unlocks Grates ($100/cell) & Drains ($50M)',
-      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
+      'Unlocked Salt ($12,000/cell)',
+      'Unlocked Grates ($100/cell) & Drains ($50M)',
+      'Unlocked Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
     ],
   },
   {
@@ -58,9 +58,9 @@ export const PHASE_TIERS: PhaseTier[] = [
     unlocksMaterials: [MaterialId.CARBON],
     unlocksHardwareTab: true,
     perks: [
-      'Unlocks Carbon ($250,000/cell)',
-      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Spouts ($500M)',
+      'Unlocked Carbon ($250,000/cell)',
+      'Unlocked Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
+      'Unlocked Spouts ($500M)',
     ],
   },
 ];

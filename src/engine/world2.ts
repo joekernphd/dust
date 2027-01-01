@@ -540,8 +540,8 @@ export const W2_PHASES: WorldPhaseTier[] = [
     cost: 3_500,
     unlocksMaterials: [W2MaterialId.AETHER],
     perks: [
-      'Unlocks Aether (✦30/cell)',
-      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
+      'Unlocked Aether (✦30/cell)',
+      'Unlocked Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
     ],
   },
   {
@@ -551,9 +551,9 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksMaterials: [W2MaterialId.QUICKSILVER],
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Quicksilver (✦700/cell)',
-      'Unlocks Crimson Magic Wall (✦100/cell)',
-      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
+      'Unlocked Quicksilver (✦700/cell)',
+      'Unlocked Crimson Magic Wall (✦100/cell)',
+      'Unlocked Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
@@ -564,10 +564,10 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksHardwareTab: true,
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Flux (✦12,000/cell)',
-      'Unlocks Cobalt Magic Wall (✦100/cell)',
-      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
-      'Unlocks Hardware tab & Drains (✦50M)',
+      'Unlocked Flux (✦12,000/cell)',
+      'Unlocked Cobalt Magic Wall (✦100/cell)',
+      'Unlocked Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
+      'Unlocked Hardware tab & Drains (✦50M)',
     ],
   },
   {
@@ -578,10 +578,10 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksHardwareTab: true,
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Void Ash (✦250,000/cell)',
-      'Unlocks Amber Magic Wall (✦100/cell)',
-      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Spouts (✦500M) & Arcane Rifts (✦500M)',
+      'Unlocked Void Ash (✦250,000/cell)',
+      'Unlocked Amber Magic Wall (✦100/cell)',
+      'Unlocked Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
+      'Unlocked Spouts (✦500M) & Arcane Rifts (✦500M)',
     ],
   },
 ];

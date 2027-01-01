@@ -656,8 +656,8 @@ export const W3_PHASES: WorldPhaseTier[] = [
     cost: 3_500,
     unlocksMaterials: [W3MaterialId.RAINWATER],
     perks: [
-      'Unlocks Rainwater (✿30/cell)',
-      'Unlocks Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
+      'Unlocked Rainwater (✿30/cell)',
+      'Unlocked Brush Lv 1 (S) & Workspace Lv 1 (61×61) in Shop',
     ],
   },
   {
@@ -667,9 +667,9 @@ export const W3_PHASES: WorldPhaseTier[] = [
     unlocksMaterials: [W3MaterialId.HUMUS],
     unlocksHardwareTab: true,
     perks: [
-      'Unlocks Humus (✿700/cell)',
-      'Unlocks Hardware tab & Timber Walls (✿100/cell)',
-      'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
+      'Unlocked Humus (✿700/cell)',
+      'Unlocked Hardware tab & Timber Walls (✿100/cell)',
+      'Unlocked Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
@@ -679,9 +679,9 @@ export const W3_PHASES: WorldPhaseTier[] = [
     unlocksMaterials: [W3MaterialId.NECTAR_DEW],
     unlocksHardwareTab: true,
     perks: [
-      'Unlocks Nectar Dew (✿12,000/cell)',
-      'Unlocks Greenhouse Glass (✿100/cell) & Drains (✿50M)',
-      'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
+      'Unlocked Nectar Dew (✿12,000/cell)',
+      'Unlocked Greenhouse Glass (✿100/cell) & Drains (✿50M)',
+      'Unlocked Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
     ],
   },
   {
@@ -691,9 +691,9 @@ export const W3_PHASES: WorldPhaseTier[] = [
     unlocksMaterials: [W3MaterialId.HEARTWOOD_SAP],
     unlocksHardwareTab: true,
     perks: [
-      'Unlocks Heartwood Sap (✿250,000/cell)',
-      'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Spouts (✿500M)',
+      'Unlocked Heartwood Sap (✿250,000/cell)',
+      'Unlocked Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
+      'Unlocked Spouts (✿500M)',
     ],
   },
 ];
