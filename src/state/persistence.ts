@@ -36,6 +36,8 @@ import {
 
 const STORAGE_KEY_V1 = 'dust_game_save_v1';
 const STORAGE_KEY_V2 = 'dust_game_save_v2';
+const LEGACY_W1_ICE_ID = 17;
+const LEGACY_W1_ICE_REFUND = 30;
 
 export interface SavedWorldState {
   money: number;
@@ -119,7 +121,7 @@ export function inferLegacyPhase(
   }
   if (
     unlockedMaterials.includes(MaterialId.MAGMA) ||
-    unlockedMaterials.includes(MaterialId.ICE) ||
+    unlockedMaterials.includes(LEGACY_W1_ICE_ID) ||
     workspaceLevel >= 2 ||
     brushLevel >= 2
   ) {
@@ -300,10 +302,13 @@ export function sanitizeWorldState(
       )
     : [...unlockedMaterials];
 
+  const validRecipeIds = new Set(world.reactions.map((r) => r.id));
   const discoveredRecipes = Array.isArray(parsed.discoveredRecipes)
     ? Array.from(
         new Set(
-          parsed.discoveredRecipes.filter((id): id is string => typeof id === 'string')
+          parsed.discoveredRecipes.filter(
+            (id): id is string => typeof id === 'string' && validRecipeIds.has(id)
+          )
         )
       )
     : world.reactions
@@ -472,20 +477,20 @@ export function sanitizeWorldState(
       const iceBase64 = typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '';
 
       const rawWalls = wallsBase64 ? decodeUint8Base64(wallsBase64) : null;
-      if (rawWalls && !world.supportsStoneWalls) {
+      if (rawWalls && (!world.supportsStoneWalls || !world.supportsGrates)) {
         let stripped = false;
         const wLen = Math.min(bpLen, rawWalls.length);
         for (let i = 0; i < wLen; i++) {
           const rw = rawWalls[i];
-          if (
-            rw !== 0 &&
-            !(
-              world.supportsMagicWalls &&
-              (rw === WallType.MAGIC_RED ||
-                rw === WallType.MAGIC_BLUE ||
-                rw === WallType.MAGIC_GOLD)
-            )
-          ) {
+          if (rw === 0) continue;
+          const keepMagic =
+            world.supportsMagicWalls &&
+            (rw === WallType.MAGIC_RED ||
+              rw === WallType.MAGIC_BLUE ||
+              rw === WallType.MAGIC_GOLD);
+          const keepGrate = world.supportsGrates && rw === WallType.GRATE;
+          const keepStone = world.supportsStoneWalls && rw === WallType.STONE;
+          if (!keepMagic && !keepGrate && !keepStone) {
             rawWalls[i] = 0;
             stripped = true;
           }
@@ -498,7 +503,8 @@ export function sanitizeWorldState(
         rawWalls,
         bpLen,
         world.supportsMagicWalls,
-        world.supportsStoneWalls
+        world.supportsStoneWalls,
+        world.supportsGrates
       );
 
       const hasGridField = typeof rawBp.gridBase64 === 'string';
@@ -542,6 +548,7 @@ export function sanitizeWorldState(
         iceBase64: !hasGridField && iceCount > 0 ? iceBase64 : '',
         wallCount: wallStats.wallCount,
         stoneWallCount: wallStats.stoneWallCount,
+        grateWallCount: wallStats.grateWallCount,
         magicWallCount: wallStats.magicWallCount,
         wallValue: wallStats.wallValue,
         iceCount: hasGridField ? 0 : iceCount,
@@ -568,23 +575,23 @@ export function sanitizeWorldState(
 
   let sanitizedWallsBase64 =
     typeof parsed.wallsBase64 === 'string' ? parsed.wallsBase64 : '';
-  let refundedLegacyStoneWalls = 0;
-  if (sanitizedWallsBase64 && !world.supportsStoneWalls) {
+  let refundedLegacyHardware = 0;
+  if (sanitizedWallsBase64 && (!world.supportsStoneWalls || !world.supportsGrates)) {
     const decodedWalls = decodeUint8Base64(sanitizedWallsBase64);
     let stripped = false;
     for (let i = 0; i < decodedWalls.length; i++) {
       const rw = decodedWalls[i];
-      if (
-        rw !== 0 &&
-        !(
-          world.supportsMagicWalls &&
-          (rw === WallType.MAGIC_RED ||
-            rw === WallType.MAGIC_BLUE ||
-            rw === WallType.MAGIC_GOLD)
-        )
-      ) {
+      if (rw === 0) continue;
+      const keepMagic =
+        world.supportsMagicWalls &&
+        (rw === WallType.MAGIC_RED ||
+          rw === WallType.MAGIC_BLUE ||
+          rw === WallType.MAGIC_GOLD);
+      const keepGrate = world.supportsGrates && rw === WallType.GRATE;
+      const keepStone = world.supportsStoneWalls && rw === WallType.STONE;
+      if (!keepMagic && !keepGrate && !keepStone) {
         decodedWalls[i] = 0;
-        refundedLegacyStoneWalls += WALL_COST;
+        refundedLegacyHardware += WALL_COST;
         stripped = true;
       }
     }
@@ -593,8 +600,29 @@ export function sanitizeWorldState(
     }
   }
 
+  let sanitizedGridBase64 =
+    typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '';
+  let refundedLegacyIce = 0;
+  if (sanitizedGridBase64 && world.id === 'world1') {
+    const decodedGrid = decodeUint8Base64(sanitizedGridBase64);
+    let strippedIce = false;
+    for (let i = 0; i < decodedGrid.length; i++) {
+      if (decodedGrid[i] === LEGACY_W1_ICE_ID) {
+        decodedGrid[i] = 0;
+        refundedLegacyIce += LEGACY_W1_ICE_REFUND;
+        strippedIce = true;
+      }
+    }
+    if (strippedIce) {
+      sanitizedGridBase64 = encodeUint8Base64(decodedGrid);
+    }
+  }
+
   return {
-    money: Math.max(0, Number(parsed.money) || 0) + refundedLegacyStoneWalls,
+    money:
+      Math.max(0, Number(parsed.money) || 0) +
+      refundedLegacyHardware +
+      refundedLegacyIce,
     lifetimeEarned: Math.max(0, Number(parsed.lifetimeEarned) || 0),
     totalSoldParticles: Math.max(0, Number(parsed.totalSoldParticles) || 0),
     phase,
@@ -606,7 +634,11 @@ export function sanitizeWorldState(
     discoveredRecipes,
     pinnedRecipes: Array.isArray(parsed.pinnedRecipes)
       ? Array.from(
-          new Set(parsed.pinnedRecipes.filter((id): id is string => typeof id === 'string'))
+          new Set(
+            parsed.pinnedRecipes.filter(
+              (id): id is string => typeof id === 'string' && validRecipeIds.has(id)
+            )
+          )
         )
       : [],
     sellFilter:
@@ -641,7 +673,7 @@ export function sanitizeWorldState(
         : { drain: false, spout: false, wall: false, rift: false },
     gridWidth: Number(parsed.gridWidth) || expectedSize,
     gridHeight: Number(parsed.gridHeight) || expectedSize,
-    gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',
+    gridBase64: sanitizedGridBase64,
     wallsBase64: sanitizedWallsBase64,
     drains,
     spouts,

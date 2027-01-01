@@ -97,6 +97,7 @@ export interface WorldDef {
   brushTiers: BrushTier[];
   hardwareUnlockPhase: number;
   supportsStoneWalls: boolean;
+  supportsGrates: boolean;
   supportsMagicWalls: boolean;
   supportsRifts: boolean;
   magicWallUnlockPhase: number;

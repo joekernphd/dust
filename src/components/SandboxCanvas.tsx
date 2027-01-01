@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   DRAIN_SIZE_TIERS,
   DrainNode,
+  GRATE_COST,
   HardwareEraseFilter,
   HardwareFilter,
   MAGIC_WALL_META,
@@ -24,6 +25,7 @@ export type BrushTool =
   | 'hw-spout'
   | 'hw-rift'
   | 'hw-wall'
+  | 'hw-grate'
   | 'hw-mwall-0'
   | 'hw-mwall-1'
   | 'hw-mwall-2';
@@ -492,6 +494,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
     if (
       tool === 'hw-wall' ||
+      tool === 'hw-grate' ||
       tool === 'hw-mwall-0' ||
       tool === 'hw-mwall-1' ||
       tool === 'hw-mwall-2'
@@ -501,13 +504,15 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         wallHistoryPushedRef.current = true;
       }
       const wallType: WallType =
-        tool === 'hw-mwall-0'
-          ? WallType.MAGIC_RED
-          : tool === 'hw-mwall-1'
-            ? WallType.MAGIC_BLUE
-            : tool === 'hw-mwall-2'
-              ? WallType.MAGIC_GOLD
-              : WallType.STONE;
+        tool === 'hw-grate'
+          ? WallType.GRATE
+          : tool === 'hw-mwall-0'
+            ? WallType.MAGIC_RED
+            : tool === 'hw-mwall-1'
+              ? WallType.MAGIC_BLUE
+              : tool === 'hw-mwall-2'
+                ? WallType.MAGIC_GOLD
+                : WallType.STONE;
       const res = sim.paintWallLine(x0, y0, x1, y1, r, moneyRef.current, wallType);
       if (res.refunded > 0) {
         onRefundRef.current(res.refunded);
@@ -1083,6 +1088,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     previewColor = '#f87171';
   } else if (selectedTool === 'hw-wall') {
     previewColor = '#94a3b8';
+  } else if (selectedTool === 'hw-grate') {
+    previewColor = '#7dd3fc';
   } else if (selectedTool === 'hw-mwall-0') {
     previewColor = MAGIC_WALL_META[0].hex;
   } else if (selectedTool === 'hw-mwall-1') {
@@ -1115,6 +1122,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     let unitCost = 0;
     if (selectedTool === 'hw-wall') {
       unitCost = WALL_COST;
+    } else if (selectedTool === 'hw-grate') {
+      unitCost = GRATE_COST;
     } else if (
       selectedTool === 'hw-mwall-0' ||
       selectedTool === 'hw-mwall-1' ||

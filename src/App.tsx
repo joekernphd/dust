@@ -33,6 +33,8 @@ import {
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
   DrainNode,
+  GRATE_COST,
+  GRATE_UNLOCK_PHASE,
   HardwareEraseFilter,
   HardwareFilter,
   MAGIC_WALL_META,
@@ -351,6 +353,26 @@ export const App: React.FC = () => {
     netPerSec: 0,
   });
   const [paused, setPaused] = useState<boolean>(false);
+  const pausedRef = useRef<boolean>(false);
+  const pausedAtRef = useRef<number | null>(null);
+
+  // Freeze the rolling 4s economy rate window while paused and shift timestamps forward on resume
+  useEffect(() => {
+    const now = performance.now();
+    if (paused) {
+      if (pausedAtRef.current === null) {
+        pausedAtRef.current = now;
+      }
+    } else if (pausedAtRef.current !== null) {
+      const elapsed = Math.max(0, now - pausedAtRef.current);
+      pausedAtRef.current = null;
+      const arr = rateSamplesRef.current;
+      for (let i = 0; i < arr.length; i++) {
+        arr[i].t += elapsed;
+      }
+    }
+    pausedRef.current = paused;
+  }, [paused]);
   const [activeTab, setActiveTab] = useState<SideTab>('shop');
   const activeTabRef = useRef<SideTab>('shop');
   activeTabRef.current = activeTab;
@@ -767,7 +789,7 @@ export const App: React.FC = () => {
         totalSoldParticlesRef.current = nextSold;
         setTotalSoldParticles(nextSold);
       }
-      if (soldValue > 0 || spentValue > 0) {
+      if ((soldValue > 0 || spentValue > 0) && !pausedRef.current) {
         const now = performance.now();
         rateSamplesRef.current.push({ t: now, sold: soldValue, spent: spentValue });
         recomputeRates(now);
@@ -1104,6 +1126,23 @@ export const App: React.FC = () => {
     [showToast, syncHardwareSnapshots, persistNow]
   );
 
+  const handleUpgradeAllSpouts = useCallback(() => {
+    const res = simRef.current.upgradeAllSpoutsThroughput(moneyRef.current);
+    if (!res) return;
+    const nextMoney = Math.max(0, moneyRef.current - res.spent);
+    moneyRef.current = nextMoney;
+    setMoney(nextMoney);
+    showToast(
+      `Upgraded ${res.upgraded} spout${res.upgraded === 1 ? '' : 's'} (-${formatMoney(
+        res.spent,
+        cur
+      )})!`,
+      '#c084fc'
+    );
+    syncHardwareSnapshots();
+    persistNow({ money: nextMoney });
+  }, [cur, showToast, syncHardwareSnapshots, persistNow]);
+
   const handleDowngradeSpout = useCallback(
     (id: number) => {
       const res = simRef.current.downgradeSpoutThroughput(id);
@@ -1211,7 +1250,7 @@ export const App: React.FC = () => {
       const sim = simRef.current;
       const wDef = sim.world;
       setSummary(sim.getSummary());
-      if (rateSamplesRef.current.length > 0) {
+      if (rateSamplesRef.current.length > 0 && !pausedRef.current) {
         recomputeRates(performance.now());
       }
 
@@ -1279,9 +1318,10 @@ export const App: React.FC = () => {
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
-  const hardwareTabUnlocked = drainUnlocked || magicWallsUnlocked;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
-  const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
+  const grateUnlocked = world.supportsGrates && phase >= GRATE_UNLOCK_PHASE;
+  const anyWallUnlocked = stoneWallUnlocked || grateUnlocked || magicWallsUnlocked;
+  const hardwareTabUnlocked = drainUnlocked || magicWallsUnlocked || stoneWallUnlocked;
 
   const effectiveSellHardwareFilter = useMemo<HardwareEraseFilter>(
     () => ({
@@ -2093,7 +2133,11 @@ export const App: React.FC = () => {
     riftUnlocked && hardwareEraseFilter.rift && 'Rift',
     anyWallUnlocked &&
       hardwareEraseFilter.wall &&
-      (world.supportsStoneWalls ? 'Wall' : 'Magic Wall'),
+      (world.supportsStoneWalls
+        ? grateUnlocked
+          ? 'Wall/Grate'
+          : 'Wall'
+        : 'Magic Wall'),
   ].filter(Boolean) as string[];
 
   const pinnedReactionList = world.reactions.filter(
@@ -2195,6 +2239,13 @@ export const App: React.FC = () => {
     if (wallType === WallType.STONE) {
       return `Wall (${formatMoney(WALL_COST, cur)}) @ (${x},${y})`;
     }
+    if (wallType === WallType.GRATE) {
+      const matSuffix =
+        materialId !== 0 && world.materials[materialId]
+          ? ` + ${world.materials[materialId].name}`
+          : '';
+      return `Grate (${formatMoney(GRATE_COST, cur)})${matSuffix} @ (${x},${y})`;
+    }
     if (wallType >= WallType.MAGIC_RED && wallType <= WallType.MAGIC_GOLD) {
       const ch = (wallType - 2) as MagicWallChannel;
       const meta = MAGIC_WALL_META[ch];
@@ -2242,6 +2293,12 @@ export const App: React.FC = () => {
       return `Permanent Wall (${formatMoney(WALL_COST, cur)}/cell): ${
         lineMode ? 'drag for straight line' : 'drag to build (Shift = line)'
       }`;
+    }
+    if (selectedTool === 'hw-grate') {
+      return `Permeable Grate (${formatMoney(
+        GRATE_COST,
+        cur
+      )}/cell): blocks powders, lets liquids & gases pass`;
     }
     if (
       selectedTool === 'hw-mwall-0' ||
@@ -2695,7 +2752,9 @@ export const App: React.FC = () => {
                               : key === 'rift'
                                 ? 'Rift'
                                 : world.supportsStoneWalls
-                                  ? 'Wall'
+                                  ? grateUnlocked
+                                    ? 'Wall/Grate'
+                                    : 'Wall'
                                   : 'Magic Wall';
                         const active = sellHardwareFilter[key];
                         return (
@@ -2985,6 +3044,7 @@ export const App: React.FC = () => {
                 onSetDrainMaterialFilter={handleSetDrainMaterialFilter}
                 onRemoveDrain={handleRemoveDrain}
                 onUpgradeSpout={handleUpgradeSpout}
+                onUpgradeAllSpouts={handleUpgradeAllSpouts}
                 onDowngradeSpout={handleDowngradeSpout}
                 onChangeSpoutMaterial={handleChangeSpoutMaterial}
                 onToggleSpoutPaused={handleToggleSpoutPaused}

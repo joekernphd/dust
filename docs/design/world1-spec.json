@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "specVersion": "1.0.0",
+  "specVersion": "1.1.0",
   "worldId": "world-1",
   "title": "World 1 — Real-World Physics & Thermal Chemistry",
-  "purpose": "Machine-readable specification of World 1 mechanics, progression pacing, canonical player puzzle solves, and design heuristics so AI agents can preserve and evolve what makes dust fun when designing World 2+.",
+  "purpose": "Machine-readable specification of World 1 mechanics, progression pacing, post-balance Grate & gas physics evolution, canonical player puzzle solves, and design heuristics so AI agents can preserve and evolve what makes dust fun when designing World 2+.",
   "sourceDocuments": [
     "docs/world1.md",
     "docs/design/world-design-playbook.md",
@@ -36,19 +36,24 @@
     },
     {
       "behavior": "gas",
-      "motion": "Buoyant upward drift (85% rise chance) and horizontal ceiling dispersion.",
-      "densityRange": [5, 8],
-      "puzzleRole": "Creates vertical counter-flow tension against falling powders/liquids; requires inverted canopies or sloped ceilings to trap and guide."
+      "motion": "Buoyant upward drift (85% rise chance), lighter-over-denser vertical & diagonal-up swapping, and 1-cell horizontal gas-on-gas diffusion across ceilings.",
+      "densityRange": [4, 7],
+      "puzzleRole": "Creates vertical counter-flow tension against falling powders/liquids; Ion Mist (4) is lighter than Steam (7) so freshly formed Ion Mist buoys up and away from Steam without self-choking at the Salt interface."
     },
     {
       "behavior": "solid",
       "motion": "Immovable (density=100, dispersion=0).",
-      "puzzleRole": "Two distinct uses: (1) Keystone products form self-choking crusts that demand active harvesting (Sell quick filter: Keystone, Erase: Keystone, or Drain); (2) Ice acts as a destructible/meltable temporary structural divider."
+      "puzzleRole": "Keystone products (Obsidian, Quartz, Geode, Diamond) form self-choking crusts that demand active harvesting via Sell quick filter (Keystone), Erase: Keystone, or Drains."
     },
     {
       "behavior": "wall_hardware",
-      "motion": "Permanent non-melting structural cell ($100k/cell), preserved across Sell.",
-      "puzzleRole": "Enables continuous-flow chutes, hoppers, gas-trapping ceilings, and nozzles in automated factories."
+      "motion": "Permanent non-melting structural cell ($100/cell, Phase 2), preserved across Sell.",
+      "puzzleRole": "Enables clean manual funnels, chutes, hoppers, gas-trapping ceilings, and continuous-flow nozzles from Phase 2 onward."
+    },
+    {
+      "behavior": "grate_hardware",
+      "motion": "Fluid-permeable industrial mesh cell ($100/cell, Phase 3; WallType.GRATE), blocking powders and solids while letting both liquids and gases pass straight through. Non-fluid reaction products spawn outside Grate cells to keep pores clear.",
+      "puzzleRole": "Turns World 1 into a chemical distillation / sparger-plate lab: holds Salt or Slag beds above rising Steam/Ion Mist without manual pause-and-erase valves."
     }
   ],
   "phases": [
@@ -72,21 +77,21 @@
     },
     {
       "phase": 2,
-      "name": "Phase 2 — Thermal",
+      "name": "Phase 2 — Thermal & Walls",
       "unlockCost": 180000,
-      "unlocksMaterials": ["MAGMA", "ICE"],
+      "unlocksMaterials": ["MAGMA"],
       "unlocksUpgrades": { "workspaceLevels": [2], "brushLevels": [2] },
-      "unlocksSystems": ["intermediate_chains", "solid_crust_clearing", "ice_dividers", "buoyant_gas"],
-      "playerLearningGoal": "Multi-step chemistry (Slag -> Obsidian 4x), reaction order hygiene (avoiding unwanted Steam), and filtered harvesting (Sell quick filter: Keystone / Erase: Keystone) to clear solid crusts."
+      "unlocksSystems": ["intermediate_chains", "solid_crust_clearing", "hardware_tab", "walls", "buoyant_gas"],
+      "playerLearningGoal": "Multi-step chemistry (Slag -> Obsidian 4x), reaction order hygiene (avoiding unwanted Steam), affordable $100/cell Stone Walls, and filtered harvesting (Sell quick filter: Keystone / Erase: Keystone) to clear solid crusts."
     },
     {
       "phase": 3,
-      "name": "Phase 3 — Alchemy & Drains",
+      "name": "Phase 3 — Alchemy, Grates & Drains",
       "unlockCost": 5500000,
       "unlocksMaterials": ["SALT"],
       "unlocksUpgrades": { "workspaceLevels": [3], "brushLevels": [3] },
-      "unlocksSystems": ["hardware_tab", "drains", "hardware_filters", "dual_branch_counterflow", "timed_ice_melting"],
-      "playerLearningGoal": "Familiar bridge (Quartz 4x), then spatial counter-flow engineering (Geode 15x via Ice hourglass + timed Salt-melt fuse + Pause staging); first automation via Filtered Drains."
+      "unlocksSystems": ["grates", "drains", "hardware_filters", "dual_branch_counterflow"],
+      "playerLearningGoal": "Familiar bridge (Quartz 4x), then intuitive vertical distillation-column engineering (Geode 15x via fluid-permeable Grates stacking Slag over Salt over Steam); first automation via Filtered Drains."
     },
     {
       "phase": 4,
@@ -94,8 +99,8 @@
       "unlockCost": 1000000000,
       "unlocksMaterials": ["CARBON"],
       "unlocksUpgrades": { "workspaceLevels": [4, 5], "brushLevels": [4] },
-      "unlocksSystems": ["walls", "spouts", "continuous_factories", "reactor_blueprints"],
-      "playerLearningGoal": "3-chamber manual cascade with stoichiometric hygiene (Diamond 35x), then paradigm shift to continuous-flow automated factories (Walls + Spouts + Drains) scaling toward $1T World 2 portal."
+      "unlocksSystems": ["spouts", "continuous_factories", "full_grid_blueprints"],
+      "playerLearningGoal": "Multi-stage synthesis (Diamond 35x) and paradigm shift to continuous-flow automated factories (Walls + Grates + Spouts + Drains) scaling cleanly past $1B/s toward the $1T World 2 portal."
     }
   ],
   "reactionGraph": [
@@ -133,7 +138,7 @@
       "multiplier": 1,
       "sellValue": 730,
       "tier": 2,
-      "mechanicalTwist": "Phase change to rising gas (density 5); acts as an accidental side-reaction in Phase 2 if Water hits Magma directly, then becomes essential fuel in Phase 3–4."
+      "mechanicalTwist": "Phase change to rising gas (density 7); acts as an accidental side-reaction in Phase 2 if Water hits Magma directly, then rises through Phase 3 Grates into Salt."
     },
     {
       "id": "obsidian",
@@ -146,34 +151,6 @@
       "sellValue": 2924,
       "tier": 2,
       "mechanicalTwist": "First self-choking SOLID keystone; freezes at the Slag/Water interface and stops further reaction until cleared via Sell quick filter (Keystone-only) or Erase: Keystone."
-    },
-    {
-      "id": "melt-ice-magma",
-      "inputs": ["ICE", "MAGMA"],
-      "inputBehaviors": ["solid", "liquid"],
-      "product": "WATER",
-      "productBehavior": "liquid",
-      "transformOnly": { "from": "ICE", "to": "WATER" },
-      "chance": 0.12,
-      "role": "cascade",
-      "multiplier": 1,
-      "sellValue": 30,
-      "tier": 2,
-      "mechanicalTwist": "Fast thermal melt; prevents players from holding Magma directly on Ice walls while enabling fast melt-to-Steam cascades."
-    },
-    {
-      "id": "melt-ice",
-      "inputs": ["ICE", "SALT"],
-      "inputBehaviors": ["solid", "powder"],
-      "product": "WATER",
-      "productBehavior": "liquid",
-      "transformOnly": { "from": "ICE", "to": "WATER" },
-      "chance": 0.015,
-      "role": "cascade",
-      "multiplier": 1,
-      "sellValue": 30,
-      "tier": 3,
-      "mechanicalTwist": "Slow timed fuse (1.5%/tick); acts both as a useful delayed release mechanism (Geode) and a stoichiometric hazard if excess Salt sinks through Brine (Diamond)."
     },
     {
       "id": "brine",
@@ -209,7 +186,7 @@
       "multiplier": 1,
       "sellValue": 12730,
       "tier": 3,
-      "mechanicalTwist": "Counter-flow intermediate: heavy sinking Salt must intercept buoyant rising Steam."
+      "mechanicalTwist": "Lighter than Steam (density 4 vs 7) with 1-cell gas-on-gas diffusion, so freshly formed Ion Mist floats straight up and away from Steam through Grate-supported Salt beds without self-choking."
     },
     {
       "id": "geode",
@@ -257,9 +234,23 @@
       "multiplier": 35.0,
       "sellValue": 9641100,
       "tier": 4,
-      "mechanicalTwist": "Grand 5-base-material synthesis uniting the 3-stage liquid Catalyst branch and the 2-stage rising Ion Mist branch into a massive-value solid."
+      "mechanicalTwist": "Grand synthesis uniting the 3-stage liquid Catalyst branch (Carbon + Magma + Salt + Water) and the 2-stage rising Ion Mist branch (Water + Magma + Salt) into a massive-value solid."
     }
   ],
+  "rebalanceEvolution": {
+    "summary": "After tuning World 2, World 1 received a targeted polish pass (documented at the bottom of docs/world1.md) addressing Ion Mist clogging and Ice divider friction.",
+    "beforeIssues": [
+      "Ion Mist (density 8) was heavier than Steam (density 5), and standard gases lacked 1-cell horizontal/diagonal-up gas-on-gas diffusion — causing a 1px Ion Mist film to wall off Steam from Salt in automated factories.",
+      "Stone Walls were gated to Phase 4 ($100k/cell), forcing Phases 2–3 to rely on meltable Ice dividers that felt like fragile, hazard-prone walls requiring tedious Pause + Erase valve staging.",
+      "Once Stone Walls unlocked in Phase 4, Ice was completely abandoned."
+    ],
+    "afterFixesAndOutcomes": [
+      "Flipped gas densities (Ion Mist 4 < Steam 7) and enabled diagonal-up denser-gas swapping + 1-cell horizontal gas-on-gas diffusion in stepGas(), making Ion Mist formation self-clearing.",
+      "Moved Stone Walls to Phase 2 at normalized $100/cell cost, matching World 2's ergonomic plumbing.",
+      "Added Phase 3 fluid-permeable Grates ($100/cell, blocking powders/solids while passing liquids & gases, spawning solid products outside Grate cells), turning Geode into an intuitive 3-tier distillation column and lifting automated Diamond factories cleanly above +$1.2B/s.",
+      "Retired Ice with automatic backwards-compatible $30/cell save refunds, giving World 1 a crisp 5-base-material roster matching World 2."
+    ]
+  },
   "canonicalPuzzleSolves": [
     {
       "id": "obsidian_crust_harvest",
@@ -389,6 +380,38 @@
         "Drains gain dual emergent utility: harvesting keystones AND acting as pressure-relief/waste valves to keep reactors jam-free.",
         "Throughput balancing (matching spout ratios and drain placement) creates deep optimization replayability toward the $1T World 2 portal."
       ]
+    },
+    {
+      "id": "geode_grate_distillation_column",
+      "phase": 3,
+      "targetProduct": "GEODE",
+      "mode": "manual_batch_post_rebalance",
+      "screenshot": "docs/world-1-solves/geode_generation_grates.png",
+      "challenge": "Generating full-width Geode batches cleanly without pause-and-erase Ice valves.",
+      "geometryPattern": "3-tier vertical distillation column using two horizontal Grate shelves: Bottom Magma+Water boiler -> Middle Grate holding Salt -> Upper Grate holding Slag.",
+      "steps": [
+        "Draw two horizontal Grate shelves dividing the chamber into 3 vertical tiers.",
+        "Pour Slag on the upper Grate and Salt on the middle Grate.",
+        "Boil Magma + Water in the bottom chamber: Steam rises straight through the middle Grate into Salt, forming lighter Ion Mist (density 4) that rises cleanly into the upper Grate's Slag bed to crystallize Geodes across the full width."
+      ],
+      "whyItWasFun": [
+        "Eliminates tedious pause/erase valve micromanagement while keeping the counter-flow spatial insight.",
+        "Feels like building a real-world multi-stage chemical distillation tower."
+      ]
+    },
+    {
+      "id": "diamond_factory_grates",
+      "phase": 4,
+      "targetProduct": "DIAMOND",
+      "mode": "automated_hardware_post_rebalance",
+      "screenshot": "docs/world-1-solves/diamond_factory_grates.png",
+      "saveFile": "docs/world-1-solves/diamond_factory_grates.json",
+      "challenge": "Sustaining a clog-free +$1.22B/s Diamond factory using Grates + Stone Walls.",
+      "geometryPattern": "Bottom-left Water+Magma boiler directly beneath a Grate floor supporting the S3 Salt cone -> rising Ion Mist glides up an angled Stone Wall ceiling across the chamber into right-side Keystone Drain D3 -> top Y-funnel (Brine + Graphite) streams liquid Catalyst down a parallel Stone Wall ramp into the Ion Mist throat.",
+      "whyItWasFun": [
+        "Grate-floored Salt boiler eliminates the old 1px Ion Mist wall clog completely.",
+        "Lifts continuous Diamond factory throughput past +$1.22B/s cleanly toward the $1T World 2 portal."
+      ]
     }
   ],
   "whatMadeWorld1Fun": [
@@ -453,6 +476,14 @@
     {
       "friction": "Manually scrubbing wide solid keystone crusts with Erase: Keystone became repetitive once players mastered crust clearing.",
       "solution": "Category Sell quick filter (e.g., Sell: Keystone via hotkey S) harvests all matching keystones globally in one tap, freeing the Eraser for surgical clog clearing and wall/divider removal."
+    },
+    {
+      "friction": "Heavier Ion Mist (8 > Steam 5) and lack of gas-on-gas horizontal diffusion caused 1px Ion Mist films to choke Salt/Steam reactions, while meltable Ice dividers felt like fragile makeshift walls.",
+      "solution": "Flipped gas densities (Ion Mist 4 < Steam 7), enabled 1-cell horizontal & diagonal-up gas-on-gas swapping, unlocked $100/cell Stone Walls in Phase 2, added Phase 3 fluid-permeable Grates ($100/cell), and retired Ice with automatic $30/cell save refunds."
+    },
+    {
+      "friction": "Upgrading 6–7 factory Spouts one by one was repetitive, and economy rates decayed to $0/s while paused.",
+      "solution": "Added an atomic Upgrade All Spouts button in HardwarePanel and froze/shifted the rolling 4s economy rate window while paused."
     }
   ]
 }

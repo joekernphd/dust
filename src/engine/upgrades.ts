@@ -29,24 +29,26 @@ export const PHASE_TIERS: PhaseTier[] = [
   },
   {
     phase: 2,
-    name: 'Phase 2 — Thermal',
+    name: 'Phase 2 — Thermal & Walls',
     cost: 180_000,
-    unlocksMaterials: [MaterialId.MAGMA, MaterialId.ICE],
+    unlocksMaterials: [MaterialId.MAGMA],
+    unlocksHardwareTab: true,
     perks: [
-      'Unlocks Magma ($700/cell) & Ice ($30/cell)',
+      'Unlocks Magma ($700/cell)',
+      'Unlocks Hardware tab & Walls ($100/cell)',
       'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
   },
   {
     phase: 3,
-    name: 'Phase 3 — Alchemy & Drains',
+    name: 'Phase 3 — Alchemy, Grates & Drains',
     cost: 5_500_000,
     unlocksMaterials: [MaterialId.SALT],
     unlocksHardwareTab: true,
     perks: [
       'Unlocks Salt ($12,000/cell)',
+      'Unlocks Grates ($100/cell) & Drains ($50M)',
       'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
-      'Unlocks Hardware tab & Drains ($50M)',
     ],
   },
   {
@@ -58,7 +60,7 @@ export const PHASE_TIERS: PhaseTier[] = [
     perks: [
       'Unlocks Carbon ($250,000/cell)',
       'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Walls ($100k/cell) & Spouts ($500M)',
+      'Unlocks Spouts ($500M)',
     ],
   },
 ];

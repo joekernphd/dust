@@ -3,6 +3,7 @@ import {
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
   DrainNode,
+  GRATE_UNLOCK_PHASE,
   MAGIC_WALL_META,
   MAGIC_WALL_UNLOCK_PHASE,
   MagicGateConfig,
@@ -39,6 +40,7 @@ export interface ReactorBlueprint {
   iceBase64: string;
   wallCount: number;
   stoneWallCount?: number;
+  grateWallCount?: number;
   magicWallCount?: number;
   wallValue?: number;
   iceCount: number;
@@ -122,19 +124,22 @@ export function inspectWallMask(
   rawWalls: Uint8Array | null,
   maxLen: number,
   supportsMagicWalls: boolean,
-  supportsStoneWalls = true
+  supportsStoneWalls = true,
+  supportsGrates = false
 ): {
   wallCount: number;
   stoneWallCount: number;
+  grateWallCount: number;
   magicWallCount: number;
   wallValue: number;
 } {
   let wallCount = 0;
   let stoneWallCount = 0;
+  let grateWallCount = 0;
   let magicWallCount = 0;
   let wallValue = 0;
   if (!rawWalls) {
-    return { wallCount, stoneWallCount, magicWallCount, wallValue };
+    return { wallCount, stoneWallCount, grateWallCount, magicWallCount, wallValue };
   }
   const len = Math.min(maxLen, rawWalls.length);
   for (let i = 0; i < len; i++) {
@@ -145,17 +150,22 @@ export function inspectWallMask(
       (rawW === WallType.MAGIC_RED ||
         rawW === WallType.MAGIC_BLUE ||
         rawW === WallType.MAGIC_GOLD);
+    const isGrate = supportsGrates && rawW === WallType.GRATE;
     if (isMagic) {
       wallCount++;
       magicWallCount++;
       wallValue += getWallCellCost(rawW);
+    } else if (isGrate) {
+      wallCount++;
+      grateWallCount++;
+      wallValue += getWallCellCost(WallType.GRATE);
     } else if (supportsStoneWalls) {
       wallCount++;
       stoneWallCount++;
       wallValue += getWallCellCost(WallType.STONE);
     }
   }
-  return { wallCount, stoneWallCount, magicWallCount, wallValue };
+  return { wallCount, stoneWallCount, grateWallCount, magicWallCount, wallValue };
 }
 
 export function inspectCellMask(
@@ -241,7 +251,8 @@ export function captureBlueprint(
     sim.walls,
     len,
     world.supportsMagicWalls,
-    world.supportsStoneWalls
+    world.supportsStoneWalls,
+    world.supportsGrates
   );
   const cellStats = inspectCellMask(sim.cells, sim.walls, len, world);
 
@@ -288,6 +299,7 @@ export function captureBlueprint(
     iceBase64: '',
     wallCount: wallStats.wallCount,
     stoneWallCount: wallStats.stoneWallCount,
+    grateWallCount: wallStats.grateWallCount,
     magicWallCount: wallStats.magicWallCount,
     wallValue: wallStats.wallValue,
     iceCount: 0,
@@ -332,7 +344,12 @@ export function canLoadBlueprint(
     };
   }
 
-  const stoneCount = bp.stoneWallCount ?? (bp.magicWallCount ? bp.wallCount - bp.magicWallCount : bp.wallCount);
+  const stoneCount =
+    bp.stoneWallCount ??
+    (bp.magicWallCount || bp.grateWallCount
+      ? bp.wallCount - (bp.magicWallCount ?? 0) - (bp.grateWallCount ?? 0)
+      : bp.wallCount);
+  const grateCount = bp.grateWallCount ?? 0;
   const magicCount = bp.magicWallCount ?? 0;
 
   if (magicCount > 0) {
@@ -350,6 +367,12 @@ export function canLoadBlueprint(
         }
       }
     }
+  }
+  if (grateCount > 0 && !world.supportsGrates) {
+    return { ok: false, reason: 'Grates are not available in this world' };
+  }
+  if (grateCount > 0 && phase < GRATE_UNLOCK_PHASE) {
+    return { ok: false, reason: `Requires Phase ${GRATE_UNLOCK_PHASE} (Grates)` };
   }
   if (bp.drains.length > 0 && phase < DRAIN_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${DRAIN_UNLOCK_PHASE} (Drains)` };

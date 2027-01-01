@@ -19,11 +19,15 @@ World 1 isn't fun because of a long recipe list—it's fun because **every phase
 | :---: | :--- | :--- | :--- |
 | **0** | Dust (free) | Sandbox basics | Risk-free pouring, selling, space management |
 | **1** | **Clay** (`1.5×`) | First reaction & scale | Brush + workspace upgrades speed up throughput |
-| **2** | **Obsidian** (`4×`) | Reaction order + **self-choking solid crust** | Convert Magma→Slag *before* adding Water; harvest crusts cleanly with `Sell: Keystone` (`S`) or `Erase: Keystone` to keep the reaction alive |
+| **2** | **Obsidian** (`4×`) | Reaction order + **self-choking solid crust** + `$100/cell` **Walls** | Convert Magma→Slag *before* adding Water; harvest crusts cleanly with `Sell: Keystone` (`S`) or `Erase: Keystone` |
 | **3** | **Quartz** (`4×`) | Familiar bridge | Reuses Phase 2 layering + keystone harvesting for quick capital |
-| **3** | **Geode** (`15×`) | **Gravity vs. buoyancy counter-flow** | Build an **Ice `X` hourglass** (top `V` funnels Slag down; bottom `^` traps rising Ion Mist up), use **Salt on an Ice floor** as a slow melt-fuse, puncture center with `Erase: Basic` |
-| **4** | **Diamond** (`35×`) | **3-chamber staging + stoichiometric hygiene** | Stack Graphite bowl above Brine above Ion Mist; meter Salt carefully so excess Salt doesn't sink and melt the Ice throat early |
-| **4+** | **Diamond Factory** | **Continuous-flow automation** | Shift from batch Ice setups to diagonal **Wall** counter-current conduits, ratio-matched **Spouts**, and **Drains** acting as both harvesters and overflow/waste vents |
+| **3** | **Geode** (`15×`) | **Gravity vs. buoyancy counter-flow** + **Permeable Grates** | Stack a 3-tier **Grate distillation column** (Slag over Salt over Steam boiler): Steam rises through the middle Grate into Salt → lighter **Ion Mist (`d=4`)** floats up into Slag cleanly |
+| **4** | **Diamond** (`35×`) | **3-chamber staging + stoichiometric hygiene** | Combine Graphite + Brine → Catalyst above rising Ion Mist, harvesting solid `35×` crusts cleanly |
+| **4+** | **Diamond Factory** | **Continuous-flow automation (`+$1.22B/s`)** | Pair **Grate** Salt boilers with angled **Wall** gas/Catalyst conduits, ratio-matched **Spouts**, and **Drains** acting as harvesters & overflow vents |
+
+### Key Lessons from the World 1 Rebalance (Grates & Gas Physics)
+* **Product buoyancy must clear—not trap—the reaction boundary:** Initially `Ion Mist (d=8) > Steam (d=5)` pinned Ion Mist *under* Steam, and standard `stepGas()` blocked 1-cell gas-on-gas horizontal diffusion, letting a 1px Ion Mist film wall off Salt. Flipping `Ion Mist (4) < Steam (7)` + enabling 1-cell gas diffusion made Ion Mist self-clearing in both manual and factory builds.
+* **Give each world its own clean structural primitive instead of fragile workarounds:** Withholding Walls until Phase 4 (`$100K/cell`) forced Ice to act as a leaky, hazard-prone substitute wall. Unlocking `$100/cell` **Stone Walls** in Phase 2, adding Phase 3 fluid-permeable **Grates** (blocking powders/solids while letting liquids & gases pass), and retiring Ice turned Geodes and Diamond factories into crisp real-world distillation engineering.
 
 ---
 
@@ -56,16 +60,17 @@ World 2 proved that new cellular automata forces (kinetic drop-charging, catalyt
 
 2. **Physics Conflict & Density Ladders > Recipe Complexity**
    - A reaction chain is only interesting if its ingredients *resist* meeting cleanly (rising gas vs. sinking powder, solid crust blocking flow, stratified liquid barriers, horizontal current drift).
-   - Design **intentional relative densities** (e.g., `Aether 30 < Elixir 42 < Flux 48 < Quicksilver 50 < Aetherium 54` and `Glint 80 < Comet 86`)—simple density ordering creates rich emergent convection and process-order puzzles with zero extra rules.
+   - Design **intentional relative densities** across powders, liquids, *and* gases (e.g., `Ion Mist 4 < Steam 7` so product gas rises *away* from reactant gas; `Aether 30 < Elixir 42 < Flux 48 < Quicksilver 50 < Aetherium 54` and `Glint 80 < Comet 86`)—density ordering determines whether reactions self-clear or self-choke.
 
 3. **One Major Mechanic Per Phase & Zero Orphaned Base Materials**
    - Spread new forces evenly across Phases 0–4 so no single phase dumps two mechanics plus unused dead-end intermediates.
    - Ensure every base material stays relevant into the late game and contributes to the grand Phase 4 synthesis.
 
-4. **Make Side-Effects Dual-Edged**
+4. **Make Side-Effects Dual-Edged (Avoid Pure Hazards)**
    - **Clay** (W1) is your Phase 1 moneymaker and your Phase 2 insulating obstacle.
    - **Steam** (W1) / **Zephyr** (W2) are accidental early side-effects that become essential gas fuel in Phases 3–4.
-   - **Salt melts Ice** (W1) is a timed fuse for Geodes and a stoichiometric hazard for Diamonds; **Ley Rune** (W2) is both a `4×` sellable keystone and permanent catalytic architecture.
+   - **Ley Rune** (W2) is both a `4×` sellable keystone and permanent catalytic architecture.
+   - Avoid mechanics whose side-effects become pure annoyance once better hardware exists (e.g., Ice melting in World 1 felt like a worse Wall once permanent Walls existed, whereas Phase-Selective **Grates** became an evergreen tool from Phase 3 straight through endgame factories).
 
 5. **Pair Every Conceptual Leap with a Familiar Bridge**
    - Phase 3 offers **Quartz** (W1) or **Starstone** (W2) (`4×` bridge) alongside **Geode** / **Spellgem** (`15×` leap), giving players capital and breathing room while solving the harder spatial puzzle.

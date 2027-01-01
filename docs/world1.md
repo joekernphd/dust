@@ -80,6 +80,18 @@ Here is how I solved diamond generation using spouts, drains, and walls:
 4. catalyst flow over the ion gas valve, creating diamonds.
 5. diamonds are harvested with drains, excess materials are recollected with drains
 
-There is definitely room for further optimization, but I think the basic idea is in place.
+There is definitely room for further optimization, but I think the basic idea is in place.  
 
 ![diamond factory with hardware](.\world-1-solves\diamond_factory.png)
+
+## post balance - addition of grates, swapping steam and ion mist density
+
+After adding grates and swapping the density of steam and ion mist, world 1 feels much smoother.  
+
+Geode is a much more intuitive solve:  
+![geode_generation_grates](.\world-1-solves\geode_generation_grates.png)
+
+Ion mist in diamond factories also feels more intuitive:  
+
+![diamond_factory_grates](.\world-1-solves\diamond_factory_grates.png)
+[diamond_factory_grates](.\world-1-solves\diamond_factory_grates.json)

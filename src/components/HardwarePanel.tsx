@@ -10,6 +10,7 @@ import {
   Cpu,
   Eraser,
   Filter,
+  Grid3x3,
   Lock,
   MousePointerClick,
   Orbit,
@@ -28,6 +29,8 @@ import {
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
   DrainNode,
+  GRATE_COST,
+  GRATE_UNLOCK_PHASE,
   HardwareFilter,
   MAGIC_WALL_META,
   MagicWallChannel,
@@ -82,6 +85,7 @@ interface HardwarePanelProps {
   onSetDrainMaterialFilter: (id: number, mats: CellMaterialId[] | undefined) => void;
   onRemoveDrain: (id: number) => void;
   onUpgradeSpout: (id: number) => void;
+  onUpgradeAllSpouts: () => void;
   onDowngradeSpout: (id: number) => void;
   onChangeSpoutMaterial: (id: number, matId: CellMaterialId) => void;
   onToggleSpoutPaused: (id: number) => void;
@@ -141,6 +145,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onSetDrainMaterialFilter,
   onRemoveDrain,
   onUpgradeSpout,
+  onUpgradeAllSpouts,
   onDowngradeSpout,
   onChangeSpoutMaterial,
   onToggleSpoutPaused,
@@ -168,9 +173,10 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
+  const grateUnlocked = world.supportsGrates && phase >= GRATE_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
   const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
-  const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
+  const anyWallUnlocked = stoneWallUnlocked || grateUnlocked || magicWallsUnlocked;
 
   const selectedDrain =
     selectedHardware?.kind === 'drain'
@@ -191,6 +197,16 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
     drains.reduce((sum, d) => sum + d.investedCost, 0) +
     spouts.reduce((sum, s) => sum + s.investedCost, 0) +
     rifts.reduce((sum, r) => sum + r.investedCost, 0);
+
+  let upgradeableSpoutCount = 0;
+  let upgradeAllSpoutsCost = 0;
+  for (const s of spouts) {
+    const nextTier = SPOUT_THROUGHPUT_TIERS[s.throughputLevel + 1];
+    if (nextTier) {
+      upgradeableSpoutCount++;
+      upgradeAllSpoutsCost += nextTier.upgradeCost;
+    }
+  }
 
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
@@ -999,9 +1015,56 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
 
         <div
           className={`hw-tools-grid ${
-            world.supportsStoneWalls || world.supportsRifts ? 'cols-3' : 'cols-2'
+            world.supportsRifts && !world.supportsGrates ? 'cols-3' : 'cols-2'
           }`}
         >
+          {world.supportsStoneWalls && (
+            <button
+              type="button"
+              disabled={!stoneWallUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-wall' ? 'selected' : ''} ${
+                !stoneWallUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => stoneWallUnlocked && onSelectTool('hw-wall')}
+            >
+              {stoneWallUnlocked ? (
+                <Square size={16} className="hw-icon muted" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Wall</span>
+              <span className="hw-tool-cost">
+                {stoneWallUnlocked
+                  ? `${formatMoney(WALL_COST, cur)}/cell`
+                  : `Phase ${WALL_UNLOCK_PHASE}`}
+              </span>
+            </button>
+          )}
+
+          {world.supportsGrates && (
+            <button
+              type="button"
+              disabled={!grateUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-grate' ? 'selected' : ''} ${
+                !grateUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => grateUnlocked && onSelectTool('hw-grate')}
+              title="Blocks powders while letting liquids & gases pass through"
+            >
+              {grateUnlocked ? (
+                <Grid3x3 size={16} className="hw-icon accent" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Grate</span>
+              <span className="hw-tool-cost">
+                {grateUnlocked
+                  ? `${formatMoney(GRATE_COST, cur)}/cell`
+                  : `Phase ${GRATE_UNLOCK_PHASE}`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={!drainUnlocked}
@@ -1057,27 +1120,6 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               <span className="hw-tool-name">Arcane Rift</span>
               <span className="hw-tool-cost">
                 {riftUnlocked ? formatMoney(RIFT_BASE_COST, cur) : 'Phase 4'}
-              </span>
-            </button>
-          )}
-
-          {world.supportsStoneWalls && (
-            <button
-              type="button"
-              disabled={!stoneWallUnlocked}
-              className={`hw-tool-btn ${selectedTool === 'hw-wall' ? 'selected' : ''} ${
-                !stoneWallUnlocked ? 'locked' : ''
-              }`}
-              onClick={() => stoneWallUnlocked && onSelectTool('hw-wall')}
-            >
-              {stoneWallUnlocked ? (
-                <Square size={16} className="hw-icon muted" />
-              ) : (
-                <Lock size={15} className="hw-icon muted" />
-              )}
-              <span className="hw-tool-name">Wall</span>
-              <span className="hw-tool-cost">
-                {stoneWallUnlocked ? `${formatMoney(WALL_COST, cur)}/cell` : 'Phase 4'}
               </span>
             </button>
           )}
@@ -1196,12 +1238,14 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               {drainUnlocked
                 ? spoutUnlocked
                   ? world.supportsStoneWalls
-                    ? 'Drain, Spout, or Wall'
+                    ? 'Wall, Grate, Drain, or Spout'
                     : 'Drain, Spout, Rift, or Magic Wall'
                   : magicWallsUnlocked
                     ? 'Drain or Magic Wall'
-                    : 'Drain'
-                : 'a Magic Wall'}
+                    : 'Wall, Grate, or Drain'
+                : world.supportsStoneWalls
+                  ? 'Wall'
+                  : 'a Magic Wall'}
             </strong>{' '}
             above and tap the canvas.
           </div>
@@ -1321,6 +1365,20 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 </button>
               );
             })}
+
+            {spouts.length >= 2 && upgradeableSpoutCount > 0 && (
+              <button
+                type="button"
+                className="buy-btn progress-btn"
+                style={progressStyle(upgradeAllSpoutsCost)}
+                disabled={money < upgradeAllSpoutsCost}
+                onClick={onUpgradeAllSpouts}
+              >
+                <ArrowUpCircle size={14} /> Upgrade All Spouts ({upgradeableSpoutCount}) —{' '}
+                {formatMoney(upgradeAllSpoutsCost, cur)}{' '}
+                {renderEta(upgradeAllSpoutsCost)}
+              </button>
+            )}
 
             {totalDeviceRefund > 0 && (
               <button

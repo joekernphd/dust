@@ -59,26 +59,6 @@ export const REACTIONS: ReactionDef[] = [
 
   // Tier 3 — Salt chemistry & vertical multi-branch reactions
   {
-    id: 'melt-ice',
-    a: MaterialId.ICE,
-    b: MaterialId.SALT,
-    product: MaterialId.WATER,
-    transformOnly: { from: MaterialId.ICE, to: MaterialId.WATER },
-    chance: 0.015,
-    tier: 3,
-    tip: 'Salt slowly melts Ice walls into Water, letting separated reactions cascade.',
-  },
-  {
-    id: 'melt-ice-magma',
-    a: MaterialId.ICE,
-    b: MaterialId.MAGMA,
-    product: MaterialId.WATER,
-    transformOnly: { from: MaterialId.ICE, to: MaterialId.WATER },
-    chance: 0.12,
-    tier: 2,
-    tip: 'Magma quickly melts Ice dividers into Water, which can then boil into Steam.',
-  },
-  {
     id: 'brine',
     a: MaterialId.SALT,
     b: MaterialId.WATER,

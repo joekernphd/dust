@@ -616,6 +616,7 @@ export const WORLD_2_DEF: WorldDef = {
   brushTiers: BRUSH_TIERS,
   hardwareUnlockPhase: HARDWARE_UNLOCK_PHASE,
   supportsStoneWalls: false,
+  supportsGrates: false,
   supportsMagicWalls: true,
   supportsRifts: true,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,

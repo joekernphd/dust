@@ -104,8 +104,8 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
     summary.capacity > 0 ? (summary.totalParticles / summary.capacity) * 100 : 0;
 
   const wallTerm = world.supportsStoneWalls
-    ? world.supportsMagicWalls
-      ? 'Walls & Magic Walls'
+    ? world.supportsGrates
+      ? 'Walls & Grates'
       : 'Walls'
     : 'Magic Walls';
   const hasSavableLayout =

@@ -29,13 +29,15 @@ export const DEFAULT_RIFT_FILTER: HardwareFilter = {
   keystone: true,
 };
 
-export const WALL_COST = 100_000;
+export const WALL_COST = 100;
+export const GRATE_COST = 100;
 export const MAGIC_WALL_COST = 100;
 export const DRAIN_BASE_COST = 50_000_000;
 export const SPOUT_BASE_COST = 500_000_000;
 export const RIFT_BASE_COST = 500_000_000;
 
-export const WALL_UNLOCK_PHASE = 4;
+export const WALL_UNLOCK_PHASE = 2;
+export const GRATE_UNLOCK_PHASE = 3;
 export const MAGIC_WALL_UNLOCK_PHASE = 2;
 export const DRAIN_UNLOCK_PHASE = 3;
 export const SPOUT_UNLOCK_PHASE = 4;
@@ -48,6 +50,7 @@ export const WallType = {
   MAGIC_RED: 2,
   MAGIC_BLUE: 3,
   MAGIC_GOLD: 4,
+  GRATE: 5,
 } as const;
 
 export type WallType = (typeof WallType)[keyof typeof WallType];
@@ -114,6 +117,7 @@ export function createDefaultMagicGates(): [
 
 export function getWallCellCost(wallType: number): number {
   if (wallType === WallType.STONE) return WALL_COST;
+  if (wallType === WallType.GRATE) return GRATE_COST;
   if (wallType >= WallType.MAGIC_RED && wallType <= WallType.MAGIC_GOLD) {
     return MAGIC_WALL_META[wallType - WallType.MAGIC_RED].cost;
   }

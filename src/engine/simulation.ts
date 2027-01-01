@@ -134,7 +134,7 @@ export class DustSimulation {
   spouts: SpoutNode[] = [];
   rifts: RiftNode[] = [];
   magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
-  private wallSolid = new Uint8Array(5);
+  private wallSolid = new Uint8Array(6);
   private wallCount = 0;
   private wallValue = 0;
   private wallVersion = 0;
@@ -199,15 +199,25 @@ export class DustSimulation {
     this.wallSolid[WallType.MAGIC_RED] = isMagicGateClosed(this.magicGates[0]) ? 1 : 0;
     this.wallSolid[WallType.MAGIC_BLUE] = isMagicGateClosed(this.magicGates[1]) ? 1 : 0;
     this.wallSolid[WallType.MAGIC_GOLD] = isMagicGateClosed(this.magicGates[2]) ? 1 : 0;
+    this.wallSolid[WallType.GRATE] = 1;
   }
 
   private isBlockedWall(idx: number): boolean {
     return this.wallSolid[this.walls[idx]] !== 0;
   }
 
-  /** True for walls, closed Magic Walls, and any solid material (Ice, keystone crusts, etc.) */
-  private isSolidCell(idx: number): boolean {
-    if (this.wallSolid[this.walls[idx]] !== 0) return true;
+  /** True when a cell's wall blocks fluids (Grates are permeable to both liquids & gases) */
+  private isBlockedForFluid(idx: number): boolean {
+    const wt = this.walls[idx];
+    if (wt === WallType.GRATE) return false;
+    return this.wallSolid[wt] !== 0;
+  }
+
+  /** True for walls, closed Magic Walls, and any solid material (keystone crusts, etc.) */
+  private isSolidCell(idx: number, forFluid = false): boolean {
+    if (forFluid ? this.isBlockedForFluid(idx) : this.wallSolid[this.walls[idx]] !== 0) {
+      return true;
+    }
     const mat = this.cells[idx];
     if (mat === 0) return false;
     return this.world.materials[mat]?.behavior === 'solid';
@@ -335,8 +345,16 @@ export class DustSimulation {
         refunded += curCost;
         changed = true;
       } else if (curCost > tgtCost) {
-        if (tgt === WallType.STONE && this.cells[i] !== 0) {
-          const existingMat = this.cells[i];
+        const existingMat = this.cells[i];
+        const existingBehavior =
+          existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
+        const displace =
+          existingMat !== 0 &&
+          (tgt === WallType.STONE ||
+            (tgt === WallType.GRATE &&
+              existingBehavior !== 'gas' &&
+              existingBehavior !== 'liquid'));
+        if (displace) {
           refunded += this.world.materials[existingMat].sellValue;
           this.setCell(i, 0);
           this.flash[i] = 0;
@@ -356,16 +374,24 @@ export class DustSimulation {
 
       const curCost = getWallCellCost(cur);
       const tgtCost = getWallCellCost(tgt);
-      const displaceStone = tgt === WallType.STONE && this.cells[i] !== 0;
-      const displaceRefund = displaceStone
-        ? this.world.materials[this.cells[i]].sellValue
+      const existingMat = this.cells[i];
+      const existingBehavior =
+        existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
+      const displaceCell =
+        existingMat !== 0 &&
+        (tgt === WallType.STONE ||
+          (tgt === WallType.GRATE &&
+            existingBehavior !== 'gas' &&
+            existingBehavior !== 'liquid'));
+      const displaceRefund = displaceCell
+        ? this.world.materials[existingMat].sellValue
         : 0;
 
       if (spent + tgtCost > availableFunds + refunded + curCost + displaceRefund) {
         continue;
       }
 
-      if (displaceStone) {
+      if (displaceCell) {
         this.setCell(i, 0);
         this.flash[i] = 0;
         refunded += displaceRefund;
@@ -766,7 +792,11 @@ export class DustSimulation {
         }
 
         const idx = y * this.width + x;
-        if (this.isBlockedWall(idx) || this.cells[idx] !== 0) continue;
+        const blocked =
+          def.behavior === 'gas' || def.behavior === 'liquid'
+            ? this.isBlockedForFluid(idx)
+            : this.isBlockedWall(idx);
+        if (blocked || this.cells[idx] !== 0) continue;
 
         if (unitCost > 0 && spent + unitCost > availableFunds) {
           return { placed, spent };
@@ -842,6 +872,9 @@ export class DustSimulation {
     if (wallType === WallType.STONE && !this.world.supportsStoneWalls) {
       return { placed: 0, spent: 0, refunded: 0 };
     }
+    if (wallType === WallType.GRATE && !this.world.supportsGrates) {
+      return { placed: 0, spent: 0, refunded: 0 };
+    }
     if (
       (wallType === WallType.MAGIC_RED ||
         wallType === WallType.MAGIC_BLUE ||
@@ -875,7 +908,14 @@ export class DustSimulation {
 
         const prevWallRefund = getWallCellCost(prevWall);
         const existingMat = this.cells[idx];
-        const displaceLoose = wallType === WallType.STONE && existingMat !== 0;
+        const existingBehavior =
+          existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
+        const displaceLoose =
+          existingMat !== 0 &&
+          (wallType === WallType.STONE ||
+            (wallType === WallType.GRATE &&
+              existingBehavior !== 'gas' &&
+              existingBehavior !== 'liquid'));
         const displaceRefund = displaceLoose
           ? this.world.materials[existingMat].sellValue
           : 0;
@@ -1484,6 +1524,30 @@ export class DustSimulation {
     return { node: spout, spent: nextTier.upgradeCost };
   }
 
+  upgradeAllSpoutsThroughput(
+    availableFunds: number
+  ): { upgraded: number; spent: number } | null {
+    const targets: Array<{ spout: SpoutNode; cost: number; nextLevel: number }> = [];
+    let totalCost = 0;
+    for (const spout of this.spouts) {
+      const nextTier = SPOUT_THROUGHPUT_TIERS[spout.throughputLevel + 1];
+      if (!nextTier) continue;
+      targets.push({
+        spout,
+        cost: nextTier.upgradeCost,
+        nextLevel: nextTier.level,
+      });
+      totalCost += nextTier.upgradeCost;
+    }
+    if (targets.length === 0 || availableFunds < totalCost) return null;
+
+    for (const t of targets) {
+      t.spout.throughputLevel = t.nextLevel;
+      t.spout.investedCost += t.cost;
+    }
+    return { upgraded: targets.length, spent: totalCost };
+  }
+
   downgradeSpoutThroughput(id: number): { node: SpoutNode; refunded: number } | null {
     const spout = this.spouts.find((s) => s.id === id);
     if (!spout || spout.throughputLevel <= 0) return null;
@@ -1705,14 +1769,16 @@ export class DustSimulation {
         const x = leftToRight ? i : w - 1 - i;
         const idx = rowOffset + x;
         if (this.updated[idx] === stamp) continue;
-        // Particles trapped inside a closed Magic Wall remain in lossless stasis
-        if (this.isBlockedWall(idx)) continue;
+        // Particles trapped inside a closed Magic Wall or Stone Wall remain in lossless stasis
+        if (this.isBlockedForFluid(idx)) continue;
 
         const mat = this.cells[idx];
         if (mat === 0) continue;
 
         const def = materials[mat];
         if (!def || def.behavior === 'gas') continue;
+        // Grates block powders/solids while letting liquids & gases pass through
+        if (this.walls[idx] === WallType.GRATE && def.behavior !== 'liquid') continue;
 
         // 1) Catalytic aura transmutation (e.g. Ley Rune attuning nearby Elixir)
         if (def.auraTransmute) {
@@ -1745,7 +1811,7 @@ export class DustSimulation {
         const x = leftToRight ? w - 1 - i : i;
         const idx = rowOffset + x;
         if (this.updated[idx] === stamp) continue;
-        if (this.isBlockedWall(idx)) continue;
+        if (this.isBlockedForFluid(idx)) continue;
 
         const mat = this.cells[idx];
         if (mat === 0) continue;
@@ -1994,6 +2060,9 @@ export class DustSimulation {
     const lookup = this.world.reactionIndexLookup;
     const matCount = this.world.materialCount;
     const reactions = this.world.reactions;
+    const materials = this.world.materials;
+    const matBehavior = materials[mat]?.behavior;
+    const matIsFluid = matBehavior === 'gas' || matBehavior === 'liquid';
     const startOffset = (Math.random() * 8) | 0;
     const w = this.width;
     const h = this.height;
@@ -2005,20 +2074,26 @@ export class DustSimulation {
       const ny = y + dy;
       if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
 
-      // Do not react across a sealed 1px diagonal solid barrier (walls, closed Magic Walls, Ice, solid crusts)
-      if (
-        dx !== 0 &&
-        dy !== 0 &&
-        this.isSolidCell(y * w + nx) &&
-        this.isSolidCell(ny * w + x)
-      ) {
+      const nIdx = ny * w + nx;
+      const nMat = this.cells[nIdx];
+      if (nMat === 0 || nMat === mat) continue;
+
+      const nBehavior = materials[nMat]?.behavior;
+      const nIsFluid = nBehavior === 'gas' || nBehavior === 'liquid';
+      if (nIsFluid ? this.isBlockedForFluid(nIdx) : this.isBlockedWall(nIdx)) {
         continue;
       }
 
-      const nIdx = ny * w + nx;
-      if (this.isBlockedWall(nIdx)) continue;
-      const nMat = this.cells[nIdx];
-      if (nMat === 0 || nMat === mat) continue;
+      // Do not react across a sealed 1px diagonal solid barrier (fluids can still react across Grates)
+      if (dx !== 0 && dy !== 0) {
+        const fluidCorner = matIsFluid || nIsFluid;
+        if (
+          this.isSolidCell(y * w + nx, fluidCorner) &&
+          this.isSolidCell(ny * w + x, fluidCorner)
+        ) {
+          continue;
+        }
+      }
 
       const ruleIdx = lookup[mat * matCount + nMat];
       if (ruleIdx < 0) continue;
@@ -2035,10 +2110,19 @@ export class DustSimulation {
           this.updated[nIdx] = stamp;
           product = to;
         } else {
-          this.setCell(idx, rule.product);
-          this.setCell(nIdx, 0);
-          this.flash[idx] = 255;
-          this.flash[nIdx] = 140;
+          // Keep non-fluid reaction products (powders & solids) out of Grate cells so Grates stay clear
+          const prodBehavior = materials[rule.product]?.behavior;
+          const prodIsFluid = prodBehavior === 'gas' || prodBehavior === 'liquid';
+          const spawnInNeighbor =
+            !prodIsFluid &&
+            this.walls[idx] === WallType.GRATE &&
+            this.walls[nIdx] !== WallType.GRATE;
+          const prodIdx = spawnInNeighbor ? nIdx : idx;
+          const clearIdx = spawnInNeighbor ? idx : nIdx;
+          this.setCell(prodIdx, rule.product);
+          this.setCell(clearIdx, 0);
+          this.flash[prodIdx] = 255;
+          this.flash[clearIdx] = 140;
           this.updated[idx] = stamp;
           this.updated[nIdx] = stamp;
           product = rule.product;
@@ -2058,8 +2142,15 @@ export class DustSimulation {
     return false;
   }
 
-  private canDisplace(targetIdx: number, moverDensity: number, stamp: number): boolean {
-    if (this.isBlockedWall(targetIdx)) return false;
+  private canDisplace(
+    targetIdx: number,
+    moverDensity: number,
+    stamp: number,
+    forFluid = false
+  ): boolean {
+    if (forFluid ? this.isBlockedForFluid(targetIdx) : this.isBlockedWall(targetIdx)) {
+      return false;
+    }
     const targetMat = this.cells[targetIdx];
     if (targetMat === 0) return true;
     if (this.displaced[targetIdx] === stamp) return false;
@@ -2260,7 +2351,7 @@ export class DustSimulation {
 
     if (y < h - 1) {
       const belowIdx = idx + w;
-      if (this.canDisplace(belowIdx, density, stamp)) {
+      if (this.canDisplace(belowIdx, density, stamp, true)) {
         const belowNonEmpty = this.cells[belowIdx] !== 0;
         this.swapCells(idx, belowIdx);
         if (belowNonEmpty) this.displaced[idx] = stamp;
@@ -2274,12 +2365,12 @@ export class DustSimulation {
         const d = s === 0 ? dir : -dir;
         const nx = x + d;
         if (nx >= 0 && nx < w) {
-          // Do not squeeze through a sealed 1px diagonal wall corner
-          if (this.isSolidCell(belowIdx) && this.isSolidCell(idx + d)) {
+          // Do not squeeze through a sealed 1px diagonal wall corner (Grates remain permeable)
+          if (this.isSolidCell(belowIdx, true) && this.isSolidCell(idx + d, true)) {
             continue;
           }
           const diagIdx = belowIdx + d;
-          if (this.canDisplace(diagIdx, density, stamp)) {
+          if (this.canDisplace(diagIdx, density, stamp, true)) {
             const diagNonEmpty = this.cells[diagIdx] !== 0;
             this.swapCells(idx, diagIdx);
             if (diagNonEmpty) this.displaced[idx] = stamp;
@@ -2300,7 +2391,7 @@ export class DustSimulation {
         const nx = x + d * dist;
         if (nx < 0 || nx >= w) break;
         const sideIdx = y * w + nx;
-        if (this.isBlockedWall(sideIdx)) break;
+        if (this.isBlockedForFluid(sideIdx)) break;
         const sideMat = this.cells[sideIdx];
         if (sideMat === 0) {
           bestIdx = sideIdx;
@@ -2418,7 +2509,7 @@ export class DustSimulation {
     // Standard buoyant gas (World 1: Steam, Ion Mist)
     if (y > 0 && Math.random() < 0.85) {
       const aboveIdx = idx - w;
-      if (!this.isBlockedWall(aboveIdx)) {
+      if (!this.isBlockedForFluid(aboveIdx)) {
         const aboveMat = this.cells[aboveIdx];
         if (
           aboveMat === 0 ||
@@ -2436,19 +2527,30 @@ export class DustSimulation {
       for (let s = 0; s < 2; s++) {
         const d = s === 0 ? dir : -dir;
         const nx = x + d;
-        if (nx >= 0 && nx < w && !(this.isSolidCell(aboveIdx) && this.isSolidCell(idx + d))) {
+        if (
+          nx >= 0 &&
+          nx < w &&
+          !(this.isSolidCell(aboveIdx, true) && this.isSolidCell(idx + d, true))
+        ) {
           const diagUp = aboveIdx + d;
-          if (!this.isBlockedWall(diagUp) && this.cells[diagUp] === 0) {
-            this.swapCells(idx, diagUp);
-            this.updated[diagUp] = stamp;
-            this.updated[idx] = stamp;
-            return;
+          if (!this.isBlockedForFluid(diagUp)) {
+            const diagMat = this.cells[diagUp];
+            if (
+              diagMat === 0 ||
+              (materials[diagMat].behavior === 'gas' &&
+                density < materials[diagMat].density)
+            ) {
+              this.swapCells(idx, diagUp);
+              this.updated[diagUp] = stamp;
+              this.updated[idx] = stamp;
+              return;
+            }
           }
         }
       }
     }
 
-    // Horizontal drift across the ceiling
+    // Horizontal drift across the ceiling (with 1-cell gas-on-gas diffusion so a 1px gas film never walls off reactants)
     const dir = Math.random() < 0.5 ? -1 : 1;
     const maxStep = 1 + ((Math.random() * dispersion) | 0);
     for (let s = 0; s < 2; s++) {
@@ -2458,8 +2560,17 @@ export class DustSimulation {
         const nx = x + d * dist;
         if (nx < 0 || nx >= w) break;
         const sideIdx = y * w + nx;
-        if (!this.isBlockedWall(sideIdx) && this.cells[sideIdx] === 0) {
+        if (this.isBlockedForFluid(sideIdx)) break;
+        const sideMat = this.cells[sideIdx];
+        if (sideMat === 0) {
           bestIdx = sideIdx;
+        } else if (
+          dist === 1 &&
+          materials[sideMat].behavior === 'gas' &&
+          sideMat !== def.id
+        ) {
+          bestIdx = sideIdx;
+          break;
         } else {
           break;
         }
@@ -2733,8 +2844,21 @@ export class DustSimulation {
           (rawW === WallType.MAGIC_RED ||
             rawW === WallType.MAGIC_BLUE ||
             rawW === WallType.MAGIC_GOLD);
+        const isGrate = this.world.supportsGrates && rawW === WallType.GRATE;
         if (isMagic) {
           this.setWallCell(i, rawW);
+        } else if (isGrate) {
+          this.setWallCell(i, WallType.GRATE);
+          const existingMat = this.cells[i];
+          const existingBehavior =
+            existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
+          if (
+            existingMat !== 0 &&
+            existingBehavior !== 'gas' &&
+            existingBehavior !== 'liquid'
+          ) {
+            this.setCell(i, 0);
+          }
         } else if (this.world.supportsStoneWalls) {
           this.setWallCell(i, WallType.STONE);
           if (this.cells[i] !== 0) {
@@ -2822,6 +2946,20 @@ export class DustSimulation {
           continue;
         }
 
+        // Fluid-permeable Industrial Grate (metallic mesh bars; open pores show liquids & gases passing through)
+        if (wt === WallType.GRATE) {
+          const isBar = ((x + y) & 1) === 0;
+          if (isBar) {
+            const hi = ((x & 2) === 0) ? 14 : 0;
+            const r = 126 + hi;
+            const g = 160 + hi;
+            const b = 176 + hi;
+            pixels[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
+            continue;
+          }
+          // Open pore pixel: fall through to render gas or dark pore background with subtle mesh tint
+        }
+
         // Closed Magic Wall (glowing colored barrier; bright core if particle in stasis)
         if (wt >= WallType.MAGIC_RED && wt <= WallType.MAGIC_GOLD && wallSolid[wt] !== 0) {
           const rgb = MAGIC_WALL_META[wt - 2].rgb;
@@ -2869,6 +3007,11 @@ export class DustSimulation {
             r = Math.min(255, (r + rgb[0] * alpha) | 0);
             g = Math.min(255, (g + rgb[1] * alpha) | 0);
             b = Math.min(255, (b + rgb[2] * alpha) | 0);
+          } else if (wt === WallType.GRATE) {
+            // Subtle dark steel pore tint so 1px horizontal/vertical grates stay visually continuous
+            r = Math.min(255, r + 26);
+            g = Math.min(255, g + 36);
+            b = Math.min(255, b + 42);
           }
 
           const f = flash[idx];

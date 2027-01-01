@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Eraser,
   Filter,
+  Grid3x3,
   Lock,
   MousePointerClick,
   Orbit,
@@ -14,6 +15,8 @@ import {
 import {
   DRAIN_BASE_COST,
   DRAIN_UNLOCK_PHASE,
+  GRATE_COST,
+  GRATE_UNLOCK_PHASE,
   HardwareEraseFilter,
   MAGIC_WALL_META,
   MagicWallChannel,
@@ -109,7 +112,8 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
   const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
-  const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
+  const grateUnlocked = world.supportsGrates && phase >= GRATE_UNLOCK_PHASE;
+  const anyWallUnlocked = stoneWallUnlocked || grateUnlocked || magicWallsUnlocked;
   const isSpecificEraserMode = eraserMaterialFilter !== undefined;
   const selectedEraserSpecific = eraserMaterialFilter ?? [];
   const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
@@ -284,26 +288,30 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
       )}
 
       {/* Always-visible Hardware quick selectors (only unlocked hardware) */}
-      {drainUnlocked && (
+      {(drainUnlocked || stoneWallUnlocked) && (
         <div className="hw-quick-row" role="group" aria-label="Hardware quick select">
-          <button
-            type="button"
-            className={`hw-quick-btn ${selectedTool === 'hw-select' ? 'selected' : ''}`}
-            onClick={() => onSelectTool('hw-select')}
-          >
-            <MousePointerClick size={13} className="hw-icon gold" />
-            <span>Inspect</span>
-          </button>
+          {drainUnlocked && (
+            <>
+              <button
+                type="button"
+                className={`hw-quick-btn ${selectedTool === 'hw-select' ? 'selected' : ''}`}
+                onClick={() => onSelectTool('hw-select')}
+              >
+                <MousePointerClick size={13} className="hw-icon gold" />
+                <span>Inspect</span>
+              </button>
 
-          <button
-            type="button"
-            className={`hw-quick-btn ${selectedTool === 'hw-drain' ? 'selected' : ''}`}
-            onClick={() => onSelectTool('hw-drain')}
-            title={`Place Drain (${formatMoney(DRAIN_BASE_COST, cur)})`}
-          >
-            <Filter size={13} className="hw-icon green" />
-            <span>Drain</span>
-          </button>
+              <button
+                type="button"
+                className={`hw-quick-btn ${selectedTool === 'hw-drain' ? 'selected' : ''}`}
+                onClick={() => onSelectTool('hw-drain')}
+                title={`Place Drain (${formatMoney(DRAIN_BASE_COST, cur)})`}
+              >
+                <Filter size={13} className="hw-icon green" />
+                <span>Drain</span>
+              </button>
+            </>
+          )}
 
           {spoutUnlocked && (
             <button
@@ -338,6 +346,18 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             >
               <Square size={13} className="hw-icon muted" />
               <span>Wall</span>
+            </button>
+          )}
+
+          {grateUnlocked && (
+            <button
+              type="button"
+              className={`hw-quick-btn ${selectedTool === 'hw-grate' ? 'selected' : ''}`}
+              onClick={() => onSelectTool('hw-grate')}
+              title={`Build Permeable Grate (${formatMoney(GRATE_COST, cur)}/cell)`}
+            >
+              <Grid3x3 size={13} className="hw-icon accent" />
+              <span>Grate</span>
             </button>
           )}
 
@@ -456,7 +476,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             />
           )}
 
-          {(drainUnlocked || magicWallsUnlocked) && (() => {
+          {(drainUnlocked || magicWallsUnlocked || stoneWallUnlocked) && (() => {
             const visibleHwCats = HW_ERASER_CATEGORIES.filter((cat) => {
               const locked =
                 (cat.key === 'drain' && !drainUnlocked) ||
@@ -488,8 +508,12 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                   {visibleHwCats.map((cat) => {
                     const active = hardwareEraseFilter[cat.key];
                     const label =
-                      cat.key === 'wall' && !world.supportsStoneWalls
-                        ? 'Magic Wall'
+                      cat.key === 'wall'
+                        ? !world.supportsStoneWalls
+                          ? 'Magic Wall'
+                          : grateUnlocked
+                            ? 'Wall/Grate'
+                            : 'Wall'
                         : cat.label;
                     return (
                       <button

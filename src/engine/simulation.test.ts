@@ -12,6 +12,8 @@ import {
   DEFAULT_RIFT_FILTER,
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
+  GRATE_COST,
+  GRATE_UNLOCK_PHASE,
   MAGIC_WALL_COST,
   MAGIC_WALL_META,
   RIFT_BASE_COST,
@@ -19,6 +21,7 @@ import {
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   WALL_COST,
+  WALL_UNLOCK_PHASE,
   WallType,
   getWallCellCost,
 } from './hardware';
@@ -225,74 +228,55 @@ describe('DustSimulation physics & reactions', () => {
     expect(sim.getSummary().totalParticles).toBe(0);
   });
 
-  it('keeps Ice stationary as a solid divider and lets Salt melt it into Water without losing value', () => {
-    const sim = new DustSimulation(12, 12);
-    // Horizontal Ice divider in the middle
-    sim.setCell(sim.index(4, 6), MaterialId.ICE);
-    sim.setCell(sim.index(5, 6), MaterialId.ICE);
-    sim.setCell(sim.index(6, 6), MaterialId.ICE);
-    sim.setCell(sim.index(5, 5), MaterialId.DUST);
+  it('buoys Ion Mist above Steam and diffuses standard gases horizontally past 1px films without clogging', () => {
+    expect(MATERIALS[MaterialId.MIST].density).toBeLessThan(
+      MATERIALS[MaterialId.STEAM].density
+    );
 
-    for (let i = 0; i < 20; i++) {
-      sim.step();
+    // 1) Ion Mist trapped beneath Steam rises above Steam cleanly
+    const buoySim = new DustSimulation(12, 12, WORLD_1_DEF);
+    buoySim.paintWallLine(4, 2, 8, 2, 0, WALL_COST * 10, WallType.STONE);
+    buoySim.paintWallLine(4, 2, 4, 8, 0, WALL_COST * 10, WallType.STONE);
+    buoySim.paintWallLine(8, 2, 8, 8, 0, WALL_COST * 10, WallType.STONE);
+    for (let x = 5; x <= 7; x++) {
+      buoySim.setCell(buoySim.index(x, 3), MaterialId.STEAM);
+      buoySim.setCell(buoySim.index(x, 4), MaterialId.MIST);
     }
-
-    // Ice stays put and blocks Dust from falling through
-    expect(sim.cells[sim.index(5, 6)]).toBe(MaterialId.ICE);
-    expect(sim.cells[sim.index(5, 5)]).toBe(MaterialId.DUST);
-
-    // Place Salt on an Ice shelf and check slow melting into Water
-    const meltSim = new DustSimulation(12, 12);
-    meltSim.setCell(meltSim.index(4, 6), MaterialId.ICE);
-    meltSim.setCell(meltSim.index(5, 6), MaterialId.ICE);
-    meltSim.setCell(meltSim.index(6, 6), MaterialId.ICE);
-    meltSim.setCell(meltSim.index(5, 5), MaterialId.SALT);
-    const valueBefore = meltSim.getSummary().totalValue;
-
-    let melted = false;
-    let sawMeltRecipe = false;
-    for (let i = 0; i < 600; i++) {
-      const res = meltSim.step();
-      if (res.triggeredRecipes.includes('melt-ice')) {
-        sawMeltRecipe = true;
-      }
-      if (meltSim.getCount(MaterialId.ICE) < 3) {
-        melted = true;
-        break;
+    for (let t = 0; t < 20; t++) {
+      buoySim.step(0);
+    }
+    let mistYSum = 0;
+    let steamYSum = 0;
+    for (let y = 0; y < buoySim.height; y++) {
+      for (let x = 0; x < buoySim.width; x++) {
+        const m = buoySim.cells[buoySim.index(x, y)];
+        if (m === MaterialId.MIST) mistYSum += y;
+        if (m === MaterialId.STEAM) steamYSum += y;
       }
     }
+    expect(mistYSum).toBeLessThan(steamYSum);
 
-    expect(melted).toBe(true);
-    expect(sawMeltRecipe).toBe(true);
-    expect(
-      meltSim.getCount(MaterialId.WATER) + meltSim.getCount(MaterialId.BRINE)
-    ).toBeGreaterThanOrEqual(1);
-    expect(meltSim.getSummary().totalValue).toBeGreaterThanOrEqual(valueBefore);
+    // 2) A 1px vertical film of Ion Mist between Steam and Salt does NOT wall off Steam
+    const diffSim = new DustSimulation(12, 10, WORLD_1_DEF);
+    // Horizontal tunnel sealed top & bottom: Salt on right, 1px Ion Mist curtain, Steam on left
+    diffSim.paintWallLine(1, 4, 10, 4, 0, WALL_COST * 20, WallType.STONE);
+    diffSim.paintWallLine(1, 6, 10, 6, 0, WALL_COST * 20, WallType.STONE);
+    diffSim.paintWallLine(1, 5, 1, 5, 0, WALL_COST * 2, WallType.STONE);
+    diffSim.paintWallLine(10, 5, 10, 5, 0, WALL_COST * 2, WallType.STONE);
+    diffSim.setCell(diffSim.index(2, 5), MaterialId.STEAM);
+    diffSim.setCell(diffSim.index(3, 5), MaterialId.STEAM);
+    diffSim.setCell(diffSim.index(4, 5), MaterialId.STEAM);
+    diffSim.setCell(diffSim.index(5, 5), MaterialId.MIST); // 1px film
+    diffSim.setCell(diffSim.index(6, 5), MaterialId.SALT);
+    diffSim.setCell(diffSim.index(7, 5), MaterialId.SALT);
+    diffSim.setCell(diffSim.index(8, 5), MaterialId.SALT);
 
-    // Magma also melts Ice faster than Salt without losing value (and can cascade into Steam)
-    const magmaMeltSim = new DustSimulation(12, 12);
-    magmaMeltSim.setCell(magmaMeltSim.index(4, 6), MaterialId.ICE);
-    magmaMeltSim.setCell(magmaMeltSim.index(5, 6), MaterialId.ICE);
-    magmaMeltSim.setCell(magmaMeltSim.index(6, 6), MaterialId.ICE);
-    magmaMeltSim.setCell(magmaMeltSim.index(4, 5), MaterialId.ICE);
-    magmaMeltSim.setCell(magmaMeltSim.index(6, 5), MaterialId.ICE);
-    magmaMeltSim.setCell(magmaMeltSim.index(5, 5), MaterialId.MAGMA);
-    const magmaValueBefore = magmaMeltSim.getSummary().totalValue;
-
-    let magmaMelted = false;
-    for (let i = 0; i < 160; i++) {
-      magmaMeltSim.step();
-      if (magmaMeltSim.getCount(MaterialId.ICE) < 5) {
-        magmaMelted = true;
-        break;
-      }
+    for (let t = 0; t < 80; t++) {
+      diffSim.step(0);
     }
-
-    expect(magmaMelted).toBe(true);
-    expect(
-      magmaMeltSim.getCount(MaterialId.WATER) + magmaMeltSim.getCount(MaterialId.STEAM)
-    ).toBeGreaterThanOrEqual(1);
-    expect(magmaMeltSim.getSummary().totalValue).toBeGreaterThanOrEqual(magmaValueBefore);
+    // Steam must diffuse past the 1px Ion Mist film and react with Salt
+    expect(diffSim.getCount(MaterialId.MIST)).toBeGreaterThan(1);
+    expect(diffSim.getCount(MaterialId.SALT)).toBeLessThan(3);
   });
 });
 
@@ -326,8 +310,11 @@ describe('Phase 0–4 progression & gating', () => {
 
     const phase2 = getUnlockedMaterialsForPhase(2);
     expect(phase2.has(MaterialId.MAGMA)).toBe(true);
-    expect(phase2.has(MaterialId.ICE)).toBe(true);
     expect(phase2.has(MaterialId.SALT)).toBe(false);
+    expect(WALL_UNLOCK_PHASE).toBe(2);
+    expect(WALL_COST).toBe(100);
+    expect(GRATE_UNLOCK_PHASE).toBe(3);
+    expect(GRATE_COST).toBe(100);
 
     expect(getUnlockedMaterialsForPhase(3).has(MaterialId.SALT)).toBe(true);
     expect(getUnlockedMaterialsForPhase(3).has(MaterialId.CARBON)).toBe(false);
@@ -512,6 +499,30 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
     const refunded = sim.removeSpout(spoutId);
     expect(refunded).toBe(SPOUT_BASE_COST + nextRate.upgradeCost);
     expect(sim.spouts.length).toBe(0);
+
+    // upgradeAllSpoutsThroughput upgrades all non-maxed spouts by 1 tier atomically with exact investedCost
+    const s1 = sim.placeSpout(6, 4, MaterialId.DUST, SPOUT_BASE_COST)!.node;
+    const s2 = sim.placeSpout(12, 4, MaterialId.WATER, SPOUT_BASE_COST)!.node;
+    sim.upgradeSpoutThroughput(s1.id, SPOUT_THROUGHPUT_TIERS[1].upgradeCost); // s1 lv1, s2 lv0
+    const expectedAllCost =
+      SPOUT_THROUGHPUT_TIERS[2].upgradeCost + SPOUT_THROUGHPUT_TIERS[1].upgradeCost;
+    // Insufficient funds -> no partial mutation
+    expect(sim.upgradeAllSpoutsThroughput(expectedAllCost - 1)).toBeNull();
+    expect(s1.throughputLevel).toBe(1);
+    expect(s2.throughputLevel).toBe(0);
+    // Sufficient funds -> both advance by 1 tier with exact investedCost
+    const allRes = sim.upgradeAllSpoutsThroughput(expectedAllCost);
+    expect(allRes).toEqual({ upgraded: 2, spent: expectedAllCost });
+    expect(s1.throughputLevel).toBe(2);
+    expect(s2.throughputLevel).toBe(1);
+    expect(s1.investedCost).toBe(
+      SPOUT_BASE_COST +
+        SPOUT_THROUGHPUT_TIERS[1].upgradeCost +
+        SPOUT_THROUGHPUT_TIERS[2].upgradeCost
+    );
+    expect(s2.investedCost).toBe(
+      SPOUT_BASE_COST + SPOUT_THROUGHPUT_TIERS[1].upgradeCost
+    );
   });
 
   it('filters hardware erasing by Drain / Spout / Wall and supports moving placed devices', () => {
@@ -617,7 +628,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     const sim = new DustSimulation(56, 56);
     sim.paintWallDisc(10, 20, 0, WALL_COST);
     sim.paintWallDisc(11, 20, 0, WALL_COST);
-    sim.setCell(sim.index(20, 20), MaterialId.ICE);
+    sim.setCell(sim.index(20, 20), MaterialId.WATER);
     sim.setCell(sim.index(21, 20), MaterialId.DIAMOND);
     sim.setCell(sim.index(22, 20), MaterialId.DUST);
 
@@ -645,7 +656,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(bp.spouts[0].materialId).toBe(MaterialId.CARBON);
 
     const expectedCellValue =
-      MATERIALS[MaterialId.ICE].sellValue +
+      MATERIALS[MaterialId.WATER].sellValue +
       MATERIALS[MaterialId.DIAMOND].sellValue +
       MATERIALS[MaterialId.DUST].sellValue;
     expect(bp.cellValue).toBe(expectedCellValue);
@@ -663,7 +674,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     const target = new DustSimulation(56, 56);
     const startingMoney = expectedCost + 1000;
     const applied = applyBlueprint(target, bp);
-    expect(target.getCount(MaterialId.ICE)).toBe(1);
+    expect(target.getCount(MaterialId.WATER)).toBe(1);
     expect(target.getCount(MaterialId.DIAMOND)).toBe(1);
     expect(target.getCount(MaterialId.DUST)).toBe(1);
     expect(
@@ -674,7 +685,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     ).toBe(startingMoney);
   });
 
-  it('keeps legacy iceBase64-only blueprints backwards-compatible on load', () => {
+  it('handles legacy iceBase64-only blueprints safely after Ice retirement', () => {
     const ws0Len = WORKSPACE_TIERS[0].size * WORKSPACE_TIERS[0].size;
     const iceMask = new Uint8Array(ws0Len);
     iceMask[5] = 1;
@@ -686,23 +697,23 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
       wallsBase64: '',
       iceBase64: encodeUint8Base64(iceMask),
       wallCount: 0,
-      iceCount: 1,
+      iceCount: 0,
       drains: [],
       spouts: [],
-      totalCost: MATERIALS[MaterialId.ICE].buyCost!,
+      totalCost: 0,
       savedAt: 0,
     };
 
     const target = new DustSimulation(WORKSPACE_TIERS[0].size, WORKSPACE_TIERS[0].size);
     const applied = applyBlueprint(target, legacyBp);
-    expect(applied.blueprintCost).toBe(MATERIALS[MaterialId.ICE].buyCost!);
-    expect(target.getCount(MaterialId.ICE)).toBe(1);
+    expect(applied.blueprintCost).toBe(0);
+    expect(target.getSummary().totalParticles).toBe(0);
   });
 
   it('validates phase, workspace size, and funds and conserves exact net worth on load', () => {
     const source = new DustSimulation(56, 56);
     source.paintWallDisc(10, 20, 0, WALL_COST);
-    source.setCell(source.index(20, 20), MaterialId.ICE);
+    source.setCell(source.index(20, 20), MaterialId.WATER);
     const drain = source.placeDrain(
       15,
       15,
@@ -726,10 +737,10 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
       }).ok
     ).toBe(false);
 
-    // Blocked if phase too low for Walls (Phase 4)
+    // Blocked if phase too low for Drains (Phase 3)
     expect(
       canLoadBlueprint(bp, {
-        phase: 3,
+        phase: 2,
         maxWorkspaceLevel: 1,
         money: bp.totalCost,
         sim: target,
@@ -773,7 +784,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(netWorthAfter).toBe(netWorthBefore);
     expect(target.width).toBe(WORKSPACE_TIERS[1].size);
     expect(target.getWallCount()).toBe(1);
-    expect(target.getCount(MaterialId.ICE)).toBe(1);
+    expect(target.getCount(MaterialId.WATER)).toBe(1);
     expect(target.getCount(MaterialId.DIAMOND)).toBe(0);
     expect(target.drains.length).toBe(1);
     expect(target.drains[0].sizeLevel).toBe(1);
@@ -1023,9 +1034,10 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
       const wallMask = new Uint8Array(ws0Len);
       wallMask[0] = 1;
       wallMask[1] = 1;
-      const iceMask = new Uint8Array(ws0Len);
-      iceMask[1] = 1; // overlaps wall -> must NOT be counted
-      iceMask[2] = 1; // valid ice cell
+      const legacyGrid = new Uint8Array(ws0Len);
+      legacyGrid[4] = 17; // retired legacy Ice cell -> refunded $30 and cleared
+      legacyGrid[5] = 17; // retired legacy Ice cell -> refunded $30 and cleared
+      legacyGrid[6] = MaterialId.DUST;
 
       store.set(
         'dust_game_save_v1',
@@ -1034,6 +1046,8 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
           money: 1000,
           phase: 4,
           workspaceLevel: 0,
+          gridBase64: encodeUint8Base64(legacyGrid),
+          discoveredRecipes: ['clay', 'melt-ice', 'melt-ice-magma'],
           drains: [
             {
               id: 1,
@@ -1049,7 +1063,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
               id: 1,
               x: 10,
               y: 5,
-              materialId: MaterialId.ICE, // invalid for spout
+              materialId: 17, // retired legacy Ice -> falls back to Dust
               throughputLevel: 0,
               investedCost: 1,
             },
@@ -1060,9 +1074,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
               name: 'Tampered',
               workspaceLevel: 0,
               wallsBase64: encodeUint8Base64(wallMask),
-              iceBase64: encodeUint8Base64(iceMask),
               wallCount: 0, // lied in JSON
-              iceCount: 0, // lied in JSON
               drains: [],
               spouts: [
                 { id: 1, x: 10, y: 5, materialId: MaterialId.DIAMOND, throughputLevel: 0 },
@@ -1076,6 +1088,12 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
 
       const loaded = loadGame();
       expect(loaded).not.toBeNull();
+      expect(loaded!.money).toBe(1000 + 2 * 30);
+      expect(loaded!.discoveredRecipes).toEqual(['clay']);
+      const decodedGrid = decodeUint8Base64(loaded!.gridBase64);
+      expect(decodedGrid[4]).toBe(0);
+      expect(decodedGrid[5]).toBe(0);
+      expect(decodedGrid[6]).toBe(MaterialId.DUST);
       expect(loaded!.drains[0].investedCost).toBe(
         DRAIN_BASE_COST + DRAIN_SIZE_TIERS[1].upgradeCost
       );
@@ -1084,11 +1102,9 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
 
       const bp = loaded!.blueprints[0]!;
       expect(bp.wallCount).toBe(2);
-      expect(bp.iceCount).toBe(1);
+      expect(bp.iceCount).toBe(0);
       expect(bp.spouts[0].materialId).toBe(MaterialId.DUST);
-      expect(bp.totalCost).toBe(
-        2 * WALL_COST + MATERIALS[MaterialId.ICE].buyCost! + SPOUT_BASE_COST
-      );
+      expect(bp.totalCost).toBe(2 * WALL_COST + SPOUT_BASE_COST);
     } finally {
       if (prevDesc) {
         Object.defineProperty(globalThis, 'localStorage', prevDesc);
@@ -1815,9 +1831,9 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     }
     expect(gasLeaked).toBe(0);
 
-    // Solid materials (e.g., Ice & Obsidian keystone crust) also block 1px diagonal leaks
+    // Solid materials (e.g., Obsidian keystone crust) also block 1px diagonal leaks
     const solidSim = new DustSimulation(16, 16, WORLD_1_DEF);
-    solidSim.paintLine(4, 10, 10, 4, 0, MaterialId.ICE, 10_000);
+    solidSim.paintLine(4, 10, 10, 4, 0, MaterialId.OBSIDIAN, 100_000);
     solidSim.paintLine(4, 4, 4, 10, 0, MaterialId.OBSIDIAN, 100_000);
     solidSim.paintLine(4, 4, 10, 4, 0, MaterialId.OBSIDIAN, 100_000);
     solidSim.setCell(solidSim.index(5, 8), MaterialId.WATER);
@@ -2001,18 +2017,91 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       solidSim.step(0);
     }
     expect(solidSim.getCount(MaterialId.CLAY)).toBe(0);
+  });
 
-    // 3) Salt sitting orthogonally atop a diagonal Ice wall still melts Ice cleanly
-    const meltSim = new DustSimulation(12, 12, WORLD_1_DEF);
-    for (let i = 0; i < 12; i++) {
-      meltSim.setCell(meltSim.index(i, i), MaterialId.ICE);
+  it('supports World 1 Permeable Grates blocking powders while passing liquids & gases cleanly', () => {
+    expect(WORLD_1_DEF.supportsGrates).toBe(true);
+    expect(WORLD_2_DEF.supportsGrates).toBe(false);
+
+    // World 2 rejects Grates
+    const w2Sim = new DustSimulation(16, 16, WORLD_2_DEF);
+    expect(w2Sim.paintWallDisc(8, 8, 0, GRATE_COST * 5, WallType.GRATE).placed).toBe(0);
+
+    // 1) Grate blocks powders (Salt) while letting liquids (Water) fall straight through
+    const sim = new DustSimulation(16, 16, WORLD_1_DEF);
+    const painted = sim.paintWallLine(4, 8, 12, 8, 0, GRATE_COST * 20, WallType.GRATE);
+    expect(painted.placed).toBe(9);
+    expect(painted.spent).toBe(9 * GRATE_COST);
+    expect(sim.getWallValue()).toBe(9 * GRATE_COST);
+    // Side walls (above the Grate row) so Water hits the Grate
+    sim.paintWallLine(4, 4, 4, 7, 0, WALL_COST * 10, WallType.STONE);
+    sim.paintWallLine(12, 4, 12, 7, 0, WALL_COST * 10, WallType.STONE);
+
+    sim.setCell(sim.index(6, 7), MaterialId.SALT);
+    sim.setCell(sim.index(10, 7), MaterialId.WATER);
+    for (let t = 0; t < 20; t++) {
+      sim.step(0);
     }
-    meltSim.setCell(meltSim.index(5, 4), MaterialId.SALT);
-    const initialIce = meltSim.getCount(MaterialId.ICE);
-    for (let t = 0; t < 40; t++) {
-      meltSim.step(0);
+    // Salt must stay strictly above y=8; Water must pass through to the floor (y=15)
+    let waterBelow = false;
+    for (let y = 9; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const m = sim.cells[sim.index(x, y)];
+        expect(m).not.toBe(MaterialId.SALT);
+        if (m === MaterialId.WATER) waterBelow = true;
+      }
     }
-    expect(meltSim.getCount(MaterialId.ICE)).toBeLessThan(initialIce);
+    expect(waterBelow).toBe(true);
+    expect(sim.getCount(MaterialId.SALT)).toBe(1);
+
+    // 2) Rising Steam passes straight UP through the Grate to react with Salt sitting atop it
+    const mistSim = new DustSimulation(16, 16, WORLD_1_DEF);
+    mistSim.paintWallLine(4, 8, 10, 8, 0, GRATE_COST * 20, WallType.GRATE);
+    mistSim.paintWallLine(4, 2, 4, 7, 0, WALL_COST * 20, WallType.STONE);
+    mistSim.paintWallLine(4, 9, 4, 14, 0, WALL_COST * 20, WallType.STONE);
+    mistSim.paintWallLine(10, 2, 10, 7, 0, WALL_COST * 20, WallType.STONE);
+    mistSim.paintWallLine(10, 9, 10, 14, 0, WALL_COST * 20, WallType.STONE);
+    mistSim.paintWallLine(4, 2, 10, 2, 0, WALL_COST * 20, WallType.STONE);
+    for (let x = 5; x <= 9; x++) {
+      mistSim.setCell(mistSim.index(x, 7), MaterialId.SALT);
+      mistSim.setCell(mistSim.index(x, 12), MaterialId.STEAM);
+    }
+    for (let t = 0; t < 60; t++) {
+      mistSim.step(0);
+    }
+    expect(mistSim.getCount(MaterialId.MIST)).toBeGreaterThan(0);
+
+    // 3) Solid keystone (Geode) formed across a Grate spawns OUTSIDE the Grate cell so gas keeps flowing
+    const geodeSim = new DustSimulation(12, 12, WORLD_1_DEF);
+    geodeSim.paintWallLine(3, 6, 8, 6, 0, GRATE_COST * 20, WallType.GRATE);
+    geodeSim.paintWallLine(3, 2, 3, 5, 0, WALL_COST * 20, WallType.STONE);
+    geodeSim.paintWallLine(3, 7, 3, 10, 0, WALL_COST * 20, WallType.STONE);
+    geodeSim.paintWallLine(8, 2, 8, 5, 0, WALL_COST * 20, WallType.STONE);
+    geodeSim.paintWallLine(8, 7, 8, 10, 0, WALL_COST * 20, WallType.STONE);
+    for (let x = 4; x <= 7; x++) {
+      geodeSim.setCell(geodeSim.index(x, 5), MaterialId.SLAG);
+      geodeSim.setCell(geodeSim.index(x, 9), MaterialId.MIST);
+    }
+    for (let t = 0; t < 60; t++) {
+      geodeSim.step(0);
+    }
+    expect(geodeSim.getCount(MaterialId.GEODE)).toBeGreaterThan(0);
+    for (let x = 4; x <= 7; x++) {
+      expect(geodeSim.cells[geodeSim.index(x, 6)]).not.toBe(MaterialId.GEODE);
+    }
+
+    // 4) Blueprint capture/load validates Phase 3 Grate gating and exact cost refund
+    const bp = captureBlueprint(sim, 0, 0, 'Grate Tray');
+    expect(bp.grateWallCount).toBe(9);
+    expect(
+      canLoadBlueprint(bp, { phase: 2, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(false);
+    expect(
+      canLoadBlueprint(bp, { phase: 3, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(true);
+    const expectedRefund = 9 * GRATE_COST + 8 * WALL_COST;
+    expect(sim.getWallValue()).toBe(expectedRefund);
+    expect(sim.clearHardware()).toBe(expectedRefund);
   });
 
   it('exports and imports v2 and legacy v1 save JSON safely', () => {
