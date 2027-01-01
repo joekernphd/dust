@@ -14,12 +14,15 @@ import {
   Lock,
   MousePointerClick,
   Orbit,
+  Package,
   Pause,
   Play,
   Redo2,
   Sparkles,
   Square,
+  Sun,
   Trash2,
+  Trees,
   Undo2,
   Workflow,
   X,
@@ -28,7 +31,10 @@ import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
+  DrainMode,
   DrainNode,
+  GLASS_UNLOCK_PHASE,
+  GLASS_WALL_COST,
   GRATE_COST,
   GRATE_UNLOCK_PHASE,
   HardwareFilter,
@@ -42,6 +48,8 @@ import {
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
   SpoutNode,
+  TIMBER_UNLOCK_PHASE,
+  TIMBER_WALL_COST,
   WALL_COST,
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
@@ -73,6 +81,8 @@ interface HardwarePanelProps {
   onSelectHardware: (target: SelectedHardware) => void;
   placementDrainFilter: HardwareFilter;
   onTogglePlacementDrainFilter: (category: MaterialCategory) => void;
+  placementDrainMode: DrainMode;
+  onSetPlacementDrainMode: (mode: DrainMode) => void;
   placementSpoutMaterial: CellMaterialId;
   onSelectPlacementSpoutMaterial: (matId: CellMaterialId) => void;
   placementRiftFilter: HardwareFilter;
@@ -83,7 +93,9 @@ interface HardwarePanelProps {
   onDowngradeDrain: (id: number) => void;
   onToggleDrainFilter: (id: number, category: MaterialCategory) => void;
   onSetDrainMaterialFilter: (id: number, mats: CellMaterialId[] | undefined) => void;
+  onSetDrainMode: (id: number, mode: DrainMode) => void;
   onRemoveDrain: (id: number) => void;
+  stockpile: Record<number, number>;
   onUpgradeSpout: (id: number) => void;
   onUpgradeAllSpouts: () => void;
   onDowngradeSpout: (id: number) => void;
@@ -133,6 +145,8 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onSelectHardware,
   placementDrainFilter,
   onTogglePlacementDrainFilter,
+  placementDrainMode,
+  onSetPlacementDrainMode,
   placementSpoutMaterial,
   onSelectPlacementSpoutMaterial,
   placementRiftFilter,
@@ -143,7 +157,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onDowngradeDrain,
   onToggleDrainFilter,
   onSetDrainMaterialFilter,
+  onSetDrainMode,
   onRemoveDrain,
+  stockpile,
   onUpgradeSpout,
   onUpgradeAllSpouts,
   onDowngradeSpout,
@@ -174,9 +190,16 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const grateUnlocked = world.supportsGrates && phase >= GRATE_UNLOCK_PHASE;
+  const timberUnlocked = world.supportsTimberWalls && phase >= TIMBER_UNLOCK_PHASE;
+  const glassUnlocked = world.supportsGlassWalls && phase >= GLASS_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
   const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
-  const anyWallUnlocked = stoneWallUnlocked || grateUnlocked || magicWallsUnlocked;
+  const anyWallUnlocked =
+    stoneWallUnlocked ||
+    grateUnlocked ||
+    timberUnlocked ||
+    glassUnlocked ||
+    magicWallsUnlocked;
 
   const selectedDrain =
     selectedHardware?.kind === 'drain'
@@ -231,9 +254,17 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   }, [selectedHardware?.kind, selectedHardware?.id]);
 
   const validSpoutMats = getWorldValidSpoutMaterials(world);
-  const spoutMaterialOptions = world.baseMaterialIds.filter(
+  const spoutBaseOptions = world.baseMaterialIds.filter(
     (id) => validSpoutMats.has(id) && unlockedMaterials.has(id)
   );
+  const spoutStockpileOptions = world.supportsStockpile
+    ? world.stockpileMaterialIds.filter(
+        (id) =>
+          validSpoutMats.has(id) &&
+          (discoveredMaterials.has(id) || (stockpile[id] ?? 0) > 0)
+      )
+    : [];
+  const spoutMaterialOptions = [...spoutBaseOptions, ...spoutStockpileOptions];
   const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
     discoveredMaterials.has(m.id)
   );
@@ -316,6 +347,33 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {world.supportsStockpile && (
+                  <div className="drain-mode-header">
+                    <span className="hw-config-label">Drain Action</span>
+                    <div className="drain-mode-toggle" role="group" aria-label="Drain output mode">
+                      <button
+                        type="button"
+                        className={`drain-mode-btn ${
+                          selectedDrain.mode !== 'stockpile' ? 'active' : ''
+                        }`}
+                        onClick={() => onSetDrainMode(selectedDrain.id, 'sell')}
+                      >
+                        Sell
+                      </button>
+                      <button
+                        type="button"
+                        className={`drain-mode-btn ${
+                          selectedDrain.mode === 'stockpile' ? 'active' : ''
+                        }`}
+                        onClick={() => onSetDrainMode(selectedDrain.id, 'stockpile')}
+                        title="Harvester mode: collects Layer-1 crops into Stockpile instead of selling"
+                      >
+                        <Package size={11} /> Stockpile
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="drain-mode-header">
                   <button
@@ -540,13 +598,25 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                   {spoutMaterialOptions.map((matId) => {
                     const mat = world.materials[matId];
                     const active = selectedSpout.materialId === matId;
+                    const isCrop =
+                      world.supportsStockpile &&
+                      world.stockpileMaterialIds.includes(matId);
                     return (
                       <button
                         key={matId}
                         type="button"
-                        className={`spout-mat-pill ${active ? 'active' : ''}`}
+                        className={`spout-mat-pill ${active ? 'active' : ''} ${
+                          isCrop ? 'stockpile-pill' : ''
+                        }`}
                         onClick={() =>
                           onChangeSpoutMaterial(selectedSpout.id, matId)
+                        }
+                        title={
+                          isCrop
+                            ? `Dispense ${mat.name} from Stockpile (${
+                                stockpile[matId] ?? 0
+                              } stored)`
+                            : `Emit ${mat.name}`
                         }
                       >
                         <span
@@ -554,6 +624,11 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                           style={{ backgroundColor: mat.hex }}
                         />
                         <span>{mat.name}</span>
+                        {isCrop && (
+                          <span className="spout-stock-tag">
+                            ×{stockpile[matId] ?? 0}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -957,6 +1032,54 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         </div>
 
         <div className="hw-tools-grid cols-2">
+          {world.supportsTimberWalls && (
+            <button
+              type="button"
+              disabled={!timberUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-timber' ? 'selected' : ''} ${
+                !timberUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => timberUnlocked && onSelectTool('hw-timber')}
+              title="Opaque solid wall that blocks particles and casts Shade below"
+            >
+              {timberUnlocked ? (
+                <Trees size={16} className="hw-icon amber" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Timber</span>
+              <span className="hw-tool-cost">
+                {timberUnlocked
+                  ? `${formatMoney(TIMBER_WALL_COST, cur)}/cell`
+                  : `Phase ${TIMBER_UNLOCK_PHASE}`}
+              </span>
+            </button>
+          )}
+
+          {world.supportsGlassWalls && (
+            <button
+              type="button"
+              disabled={!glassUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-glass' ? 'selected' : ''} ${
+                !glassUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => glassUnlocked && onSelectTool('hw-glass')}
+              title="Solid wall that lets Sunlight pass straight through for multi-tier farms"
+            >
+              {glassUnlocked ? (
+                <Sun size={16} className="hw-icon accent" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Glass</span>
+              <span className="hw-tool-cost">
+                {glassUnlocked
+                  ? `${formatMoney(GLASS_WALL_COST, cur)}/cell`
+                  : `Phase ${GLASS_UNLOCK_PHASE}`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={!drainUnlocked}
@@ -1065,6 +1188,54 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             </button>
           )}
 
+          {world.supportsTimberWalls && (
+            <button
+              type="button"
+              disabled={!timberUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-timber' ? 'selected' : ''} ${
+                !timberUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => timberUnlocked && onSelectTool('hw-timber')}
+              title="Opaque solid wall that blocks particles and casts Shade below"
+            >
+              {timberUnlocked ? (
+                <Trees size={16} className="hw-icon amber" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Timber</span>
+              <span className="hw-tool-cost">
+                {timberUnlocked
+                  ? `${formatMoney(TIMBER_WALL_COST, cur)}/cell`
+                  : `Phase ${TIMBER_UNLOCK_PHASE}`}
+              </span>
+            </button>
+          )}
+
+          {world.supportsGlassWalls && (
+            <button
+              type="button"
+              disabled={!glassUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-glass' ? 'selected' : ''} ${
+                !glassUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => glassUnlocked && onSelectTool('hw-glass')}
+              title="Solid wall that lets Sunlight pass straight through for multi-tier farms"
+            >
+              {glassUnlocked ? (
+                <Sun size={16} className="hw-icon accent" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Glass</span>
+              <span className="hw-tool-cost">
+                {glassUnlocked
+                  ? `${formatMoney(GLASS_WALL_COST, cur)}/cell`
+                  : `Phase ${GLASS_UNLOCK_PHASE}`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={!drainUnlocked}
@@ -1129,8 +1300,33 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         {selectedTool === 'hw-drain' && drainUnlocked && (
           <div className="upgrade-card hw-config-box">
             <div className="hw-config-label">
-              New Drain Filter — tap canvas to place ({formatMoney(DRAIN_BASE_COST, cur)})
+              New Drain — tap canvas to place ({formatMoney(DRAIN_BASE_COST, cur)})
             </div>
+            {world.supportsStockpile && (
+              <div className="drain-mode-header">
+                <span className="hw-config-label">Action</span>
+                <div className="drain-mode-toggle" role="group" aria-label="New drain action">
+                  <button
+                    type="button"
+                    className={`drain-mode-btn ${
+                      placementDrainMode !== 'stockpile' ? 'active' : ''
+                    }`}
+                    onClick={() => onSetPlacementDrainMode('sell')}
+                  >
+                    Sell
+                  </button>
+                  <button
+                    type="button"
+                    className={`drain-mode-btn ${
+                      placementDrainMode === 'stockpile' ? 'active' : ''
+                    }`}
+                    onClick={() => onSetPlacementDrainMode('stockpile')}
+                  >
+                    <Package size={11} /> Stockpile
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="eraser-filter-pills">
               {FILTER_CATEGORIES.map((cat) => {
                 const active = placementDrainFilter[cat.key];
@@ -1159,11 +1355,16 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               {spoutMaterialOptions.map((matId) => {
                 const mat = world.materials[matId];
                 const active = placementSpoutMaterial === matId;
+                const isCrop =
+                  world.supportsStockpile &&
+                  world.stockpileMaterialIds.includes(matId);
                 return (
                   <button
                     key={matId}
                     type="button"
-                    className={`spout-mat-pill ${active ? 'active' : ''}`}
+                    className={`spout-mat-pill ${active ? 'active' : ''} ${
+                      isCrop ? 'stockpile-pill' : ''
+                    }`}
                     onClick={() => onSelectPlacementSpoutMaterial(matId)}
                   >
                     <span
@@ -1171,6 +1372,11 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                       style={{ backgroundColor: mat.hex }}
                     />
                     <span>{mat.name}</span>
+                    {isCrop && (
+                      <span className="spout-stock-tag">
+                        ×{stockpile[matId] ?? 0}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1281,7 +1487,9 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 >
                   <span className="hw-device-left">
                     <Filter size={13} className="hw-icon green" />
-                    <strong>Drain #{d.id}</strong>
+                    <strong>
+                      {d.mode === 'stockpile' ? `Harvester #${d.id}` : `Drain #${d.id}`}
+                    </strong>
                     <span className="tier-pill">{tier.label}</span>
                   </span>
                   <span className="hw-device-right">

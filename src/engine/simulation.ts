@@ -1,6 +1,7 @@
 import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
+  DrainMode,
   DrainNode,
   HardwareEraseFilter,
   HardwareFilter,
@@ -22,7 +23,12 @@ import {
 import { MaterialCategory } from './materials';
 import { SoundBits } from './soundEvents';
 import { WORLD_1_DEF } from './world1';
-import { CellMaterialId, WorldDef, WorldMaterialDef } from './worlds';
+import {
+  CellMaterialId,
+  PlantGrowthRule,
+  WorldDef,
+  WorldMaterialDef,
+} from './worlds';
 
 export type EraserFilter = Record<MaterialCategory, boolean>;
 
@@ -50,9 +56,16 @@ export interface StepResult {
   triggeredRecipes: string[];
   autoSoldValue: number;
   autoSoldParticles: number;
+  autoStockpiledParticles: number;
   autoSpentValue: number;
   /** Bitmask of active physical actions and phase changes on this tick (SoundBits) */
   soundMask: number;
+}
+
+export interface HarvestResult {
+  collected: number;
+  totalValue: number;
+  breakdown: Array<{ materialId: CellMaterialId; count: number; value: number }>;
 }
 
 export interface PaintResult {
@@ -124,12 +137,22 @@ const DY = [-1, 0, 1, 0, -1, -1, 1, 1];
 const SPOUT_DX = [0, -1, 1, 0, -1, 1, -1, 1, 0];
 const SPOUT_DY = [1, 1, 1, 0, 0, 0, -1, -1, -1];
 
+function isDisplacingWall(wallType: number): boolean {
+  return (
+    wallType === WallType.STONE ||
+    wallType === WallType.TIMBER ||
+    wallType === WallType.GLASS
+  );
+}
+
 export class DustSimulation {
   readonly world: WorldDef;
   width: number;
   height: number;
   cells: Uint8Array;
   walls: Uint8Array;
+  sunlight: Uint8Array;
+  stockpile: Uint32Array;
   colorVar: Uint8Array;
   flash: Uint8Array;
   dropDist: Uint8Array;
@@ -137,7 +160,13 @@ export class DustSimulation {
   spouts: SpoutNode[] = [];
   rifts: RiftNode[] = [];
   magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
-  private wallSolid = new Uint8Array(6);
+  private wallSolid = new Uint8Array(8);
+  private stockpileMask: Uint8Array;
+  private plantFamilyMask: Uint8Array;
+  private sunlightDirty = true;
+  private bfsQueue = new Int32Array(256);
+  private bfsVisited: Uint32Array;
+  private bfsStamp = 0;
   private wallCount = 0;
   private wallValue = 0;
   private wallVersion = 0;
@@ -165,6 +194,7 @@ export class DustSimulation {
     triggeredRecipes: [],
     autoSoldValue: 0,
     autoSoldParticles: 0,
+    autoStockpiledParticles: 0,
     autoSpentValue: 0,
     soundMask: 0,
   };
@@ -179,6 +209,18 @@ export class DustSimulation {
     const len = width * height;
     this.cells = new Uint8Array(len);
     this.walls = new Uint8Array(len);
+    this.sunlight = new Uint8Array(len);
+    this.stockpile = new Uint32Array(worldDef.materialCount);
+    this.stockpileMask = new Uint8Array(worldDef.materialCount);
+    if (worldDef.supportsStockpile) {
+      for (const id of worldDef.stockpileMaterialIds) {
+        if (id > 0 && id < worldDef.materialCount) {
+          this.stockpileMask[id] = 1;
+        }
+      }
+    }
+    this.plantFamilyMask = new Uint8Array(worldDef.materialCount);
+    this.bfsVisited = new Uint32Array(len);
     this.colorVar = new Uint8Array(len);
     this.flash = new Uint8Array(len);
     this.dropDist = new Uint8Array(len);
@@ -195,6 +237,9 @@ export class DustSimulation {
     }
     this.magicGates = createDefaultMagicGates();
     this.refreshWallSolid();
+    if (worldDef.supportsSunlight) {
+      this.recomputeSunlight();
+    }
     this._renderVersion++;
   }
 
@@ -205,6 +250,168 @@ export class DustSimulation {
     this.wallSolid[WallType.MAGIC_BLUE] = isMagicGateClosed(this.magicGates[1]) ? 1 : 0;
     this.wallSolid[WallType.MAGIC_GOLD] = isMagicGateClosed(this.magicGates[2]) ? 1 : 0;
     this.wallSolid[WallType.GRATE] = 1;
+    this.wallSolid[WallType.TIMBER] = 1;
+    this.wallSolid[WallType.GLASS] = 1;
+  }
+
+  /**
+   * Recomputes top-down sunlight rays column by column (zero allocations).
+   * Empty cells, Greenhouse Glass, Grates, and sunlightTransparent liquids pass rays through;
+   * opaque walls (Timber/Stone) and opaque particles absorb the ray and cast shade below.
+   */
+  recomputeSunlight(): void {
+    if (!this.world.supportsSunlight) return;
+    const w = this.width;
+    const h = this.height;
+    const cells = this.cells;
+    const walls = this.walls;
+    const wallSolid = this.wallSolid;
+    const sun = this.sunlight;
+    const materials = this.world.materials;
+    for (let x = 0; x < w; x++) {
+      let lit = 1;
+      for (let y = 0; y < h; y++) {
+        const idx = y * w + x;
+        const wt = walls[idx];
+        if (
+          wt !== WallType.NONE &&
+          wt !== WallType.GLASS &&
+          wt !== WallType.GRATE &&
+          wallSolid[wt] !== 0
+        ) {
+          sun[idx] = 0;
+          lit = 0;
+          continue;
+        }
+        sun[idx] = lit;
+        if (lit !== 0) {
+          const mat = cells[idx];
+          if (mat !== 0 && !materials[mat]?.sunlightTransparent) {
+            lit = 0;
+          }
+        }
+      }
+    }
+    this.sunlightDirty = false;
+  }
+
+  isStockpileMaterial(mat: CellMaterialId): boolean {
+    return mat > 0 && mat < this.stockpileMask.length && this.stockpileMask[mat] !== 0;
+  }
+
+  getStockpileCount(mat: CellMaterialId): number {
+    if (!this.isStockpileMaterial(mat)) return 0;
+    return this.stockpile[mat];
+  }
+
+  getStockpileSnapshot(): Record<number, number> {
+    const out: Record<number, number> = {};
+    if (!this.world.supportsStockpile) return out;
+    for (const id of this.world.stockpileMaterialIds) {
+      const count = this.stockpile[id];
+      if (count > 0) {
+        out[id] = count;
+      }
+    }
+    return out;
+  }
+
+  getTotalStockpileCount(): number {
+    if (!this.world.supportsStockpile) return 0;
+    let total = 0;
+    for (const id of this.world.stockpileMaterialIds) {
+      total += this.stockpile[id];
+    }
+    return total;
+  }
+
+  getTotalStockpileValue(): number {
+    if (!this.world.supportsStockpile) return 0;
+    let total = 0;
+    for (const id of this.world.stockpileMaterialIds) {
+      const count = this.stockpile[id];
+      if (count > 0) {
+        total += count * (this.world.materials[id]?.sellValue ?? 0);
+      }
+    }
+    return total;
+  }
+
+  loadStockpile(raw: Record<number, number> | null | undefined): void {
+    this.stockpile.fill(0);
+    if (!this.world.supportsStockpile || !raw) return;
+    for (const id of this.world.stockpileMaterialIds) {
+      const val = Math.floor(Number(raw[id]) || 0);
+      if (val > 0) {
+        this.stockpile[id] = val;
+      }
+    }
+  }
+
+  /**
+   * Sweeps ripe Layer-1 Keystone crops from the grid directly into the Stockpile
+   * (100% net-worth conserving: grid value drops by V, stockpile value rises by V).
+   */
+  harvestStockpile(materialId?: CellMaterialId): HarvestResult {
+    const breakdown: HarvestResult['breakdown'] = [];
+    if (!this.world.supportsStockpile) {
+      return { collected: 0, totalValue: 0, breakdown };
+    }
+    const matCount = this.world.materialCount;
+    const materials = this.world.materials;
+    const harvestedByMat = new Uint32Array(matCount);
+    let collected = 0;
+    let totalValue = 0;
+
+    for (let i = 0; i < this.cells.length; i++) {
+      const mat = this.cells[i];
+      if (mat === 0 || !this.isStockpileMaterial(mat)) continue;
+      if (materialId !== undefined && mat !== materialId) continue;
+
+      this.setCell(i, 0);
+      this.flash[i] = 140;
+      this.stockpile[mat]++;
+      harvestedByMat[mat]++;
+      collected++;
+      totalValue += materials[mat]?.sellValue ?? 0;
+    }
+
+    for (const id of this.world.stockpileMaterialIds) {
+      const count = harvestedByMat[id];
+      if (count > 0) {
+        breakdown.push({
+          materialId: id,
+          count,
+          value: count * (materials[id]?.sellValue ?? 0),
+        });
+      }
+    }
+    return { collected, totalValue, breakdown };
+  }
+
+  /**
+   * Liquidates stockpiled crops at exact `sellValue` into currency (zero soft-lock guarantee).
+   */
+  sellStockpile(materialId?: CellMaterialId): SellResult {
+    const breakdown: SellResult['breakdown'] = [];
+    if (!this.world.supportsStockpile) {
+      return { totalValue: 0, particlesSold: 0, breakdown };
+    }
+    let totalValue = 0;
+    let particlesSold = 0;
+    const materials = this.world.materials;
+
+    for (const id of this.world.stockpileMaterialIds) {
+      if (materialId !== undefined && id !== materialId) continue;
+      const count = this.stockpile[id];
+      if (count <= 0) continue;
+      const value = count * (materials[id]?.sellValue ?? 0);
+      this.stockpile[id] = 0;
+      totalValue += value;
+      particlesSold += count;
+      breakdown.push({ materialId: id, count, value });
+    }
+    return { totalValue, particlesSold, breakdown };
   }
 
   private isBlockedWall(idx: number): boolean {
@@ -241,6 +448,7 @@ export class DustSimulation {
     }
     this.walls[idx] = nextType;
     this.wallVersion++;
+    this.sunlightDirty = true;
     this._renderVersion++;
   }
 
@@ -355,7 +563,7 @@ export class DustSimulation {
           existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
         const displace =
           existingMat !== 0 &&
-          (tgt === WallType.STONE ||
+          (isDisplacingWall(tgt) ||
             (tgt === WallType.GRATE &&
               existingBehavior !== 'gas' &&
               existingBehavior !== 'liquid'));
@@ -384,7 +592,7 @@ export class DustSimulation {
         existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
       const displaceCell =
         existingMat !== 0 &&
-        (tgt === WallType.STONE ||
+        (isDisplacingWall(tgt) ||
           (tgt === WallType.GRATE &&
             existingBehavior !== 'gas' &&
             existingBehavior !== 'liquid'));
@@ -739,6 +947,7 @@ export class DustSimulation {
     } else {
       this.colorVar[idx] = (Math.random() * 256) | 0;
     }
+    this.sunlightDirty = true;
     this._renderVersion++;
   }
 
@@ -773,7 +982,8 @@ export class DustSimulation {
   ): PaintResult {
     const def = this.world.materials[mat];
     if (!def) return { placed: 0, spent: 0 };
-    const unitCost = def.buyCost ?? 0;
+    const fromStockpile = this.isStockpileMaterial(mat);
+    const unitCost = fromStockpile ? 0 : (def.buyCost ?? 0);
     let placed = 0;
     let spent = 0;
 
@@ -803,7 +1013,12 @@ export class DustSimulation {
             : this.isBlockedWall(idx);
         if (blocked || this.cells[idx] !== 0) continue;
 
-        if (unitCost > 0 && spent + unitCost > availableFunds) {
+        if (fromStockpile) {
+          if (this.stockpile[mat] === 0) {
+            return { placed, spent };
+          }
+          this.stockpile[mat]--;
+        } else if (unitCost > 0 && spent + unitCost > availableFunds) {
           return { placed, spent };
         }
 
@@ -880,6 +1095,12 @@ export class DustSimulation {
     if (wallType === WallType.GRATE && !this.world.supportsGrates) {
       return { placed: 0, spent: 0, refunded: 0 };
     }
+    if (wallType === WallType.TIMBER && !this.world.supportsTimberWalls) {
+      return { placed: 0, spent: 0, refunded: 0 };
+    }
+    if (wallType === WallType.GLASS && !this.world.supportsGlassWalls) {
+      return { placed: 0, spent: 0, refunded: 0 };
+    }
     if (
       (wallType === WallType.MAGIC_RED ||
         wallType === WallType.MAGIC_BLUE ||
@@ -917,7 +1138,7 @@ export class DustSimulation {
           existingMat !== 0 ? this.world.materials[existingMat]?.behavior : undefined;
         const displaceLoose =
           existingMat !== 0 &&
-          (wallType === WallType.STONE ||
+          (isDisplacingWall(wallType) ||
             (wallType === WallType.GRATE &&
               existingBehavior !== 'gas' &&
               existingBehavior !== 'liquid'));
@@ -1431,18 +1652,22 @@ export class DustSimulation {
     x: number,
     y: number,
     filter: HardwareFilter,
-    availableFunds: number
+    availableFunds: number,
+    mode: DrainMode = 'sell'
   ): { node: DrainNode; spent: number } | null {
     if (!this.inBounds(x, y)) return null;
     if (availableFunds < DRAIN_BASE_COST) return null;
     if (this.hasNodeNear(x, y, 2)) return null;
 
+    const effectiveMode: DrainMode =
+      mode === 'stockpile' && this.world.supportsStockpile ? 'stockpile' : 'sell';
     const node: DrainNode = {
       id: this.getLowestAvailableId(this.drains),
       x,
       y,
       sizeLevel: 0,
       filter: { ...filter },
+      mode: effectiveMode,
       investedCost: DRAIN_BASE_COST,
     };
     this.drains.push(node);
@@ -1512,6 +1737,14 @@ export class DustSimulation {
     const drain = this.drains.find((d) => d.id === id);
     if (!drain) return false;
     drain.materialFilter = materialFilter ? Array.from(new Set(materialFilter)) : undefined;
+    return true;
+  }
+
+  setDrainMode(id: number, mode: DrainMode): boolean {
+    if (mode === 'stockpile' && !this.world.supportsStockpile) return false;
+    const drain = this.drains.find((d) => d.id === id);
+    if (!drain) return false;
+    drain.mode = mode;
     return true;
   }
 
@@ -1735,6 +1968,9 @@ export class DustSimulation {
     this.tickCount++;
     this._renderVersion++;
     this.refreshWallSolid();
+    if (this.world.supportsSunlight) {
+      this.recomputeSunlight();
+    }
     const stamp = (this.tickCount % 255) + 1;
     if (stamp === 1) {
       this.updated.fill(0);
@@ -1793,6 +2029,21 @@ export class DustSimulation {
           }
         }
 
+        // 1.25) Living plant capillary growth & fruit blossoming (World 3)
+        if (def.plantGrowth) {
+          if (this.tryPlantGrowth(x, y, idx, def.plantGrowth, stamp)) {
+            reactionsCount++;
+          }
+        }
+
+        // 1.5) Sunlight/shade 1-input germination (e.g. Wild Seed -> Sprout in Sunlight)
+        if (def.sunlightTransform && this.world.supportsSunlight) {
+          if (this.trySunlightTransform(x, y, idx, def.sunlightTransform, stamp)) {
+            reactionsCount++;
+            continue;
+          }
+        }
+
         // 2) Check pairwise chemical/thermal reactions with neighbors
         if (this.tryReact(x, y, idx, mat, stamp)) {
           reactionsCount++;
@@ -1834,12 +2085,15 @@ export class DustSimulation {
       }
     }
 
-    // Pass 3: Filtered Drains (instant collection every tick)
+    // Pass 3: Filtered Drains (instant collection every tick: Sell or Harvester Stockpile)
     let autoSoldValue = 0;
     let autoSoldParticles = 0;
+    let autoStockpiledParticles = 0;
     const drains = this.drains;
     for (let dIdx = 0; dIdx < drains.length; dIdx++) {
       const drain = drains[dIdx];
+      const isHarvester =
+        drain.mode === 'stockpile' && this.world.supportsStockpile;
       const tier = DRAIN_SIZE_TIERS[drain.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
       const r = tier.radius;
       const rSq = (r + 0.35) * (r + 0.35);
@@ -1859,6 +2113,8 @@ export class DustSimulation {
           const mat = this.cells[idx];
           if (mat === 0) continue;
 
+          if (isHarvester && !this.isStockpileMaterial(mat)) continue;
+
           const def = materials[mat];
           if (!def) continue;
           if (mf !== undefined) {
@@ -1874,8 +2130,13 @@ export class DustSimulation {
             continue;
           }
 
-          autoSoldValue += def.sellValue;
-          autoSoldParticles++;
+          if (isHarvester) {
+            this.stockpile[mat]++;
+            autoStockpiledParticles++;
+          } else {
+            autoSoldValue += def.sellValue;
+            autoSoldParticles++;
+          }
           this.setCell(idx, 0);
           this.flash[idx] = 180;
         }
@@ -1993,11 +2254,16 @@ export class DustSimulation {
 
       const matDef = materials[spout.materialId];
       if (!matDef) continue;
-      const unitCost = matDef.buyCost ?? 0;
+      const fromStockpile = this.isStockpileMaterial(spout.materialId);
+      const unitCost = fromStockpile ? 0 : (matDef.buyCost ?? 0);
       let emitted = 0;
 
       for (let k = 0; k < SPOUT_DX.length && emitted < tier.cellsPerBurst; k++) {
-        if (unitCost > 0 && remainingFunds < unitCost) break;
+        if (fromStockpile) {
+          if (this.stockpile[spout.materialId] === 0) break;
+        } else if (unitCost > 0 && remainingFunds < unitCost) {
+          break;
+        }
 
         const nx = spout.x + SPOUT_DX[k];
         const ny = spout.y + SPOUT_DY[k];
@@ -2006,10 +2272,14 @@ export class DustSimulation {
         const nIdx = ny * w + nx;
         if (this.isBlockedWall(nIdx) || this.cells[nIdx] !== 0) continue;
 
+        if (fromStockpile) {
+          this.stockpile[spout.materialId]--;
+        } else {
+          remainingFunds -= unitCost;
+          autoSpentValue += unitCost;
+        }
         this.setCell(nIdx, spout.materialId);
         this.flash[nIdx] = 140;
-        remainingFunds -= unitCost;
-        autoSpentValue += unitCost;
         emitted++;
       }
     }
@@ -2020,9 +2290,270 @@ export class DustSimulation {
     out.triggeredRecipes = this.triggeredRecipesBuf;
     out.autoSoldValue = autoSoldValue;
     out.autoSoldParticles = autoSoldParticles;
+    out.autoStockpiledParticles = autoStockpiledParticles;
     out.autoSpentValue = autoSpentValue;
     out.soundMask = this.soundMask;
     return out;
+  }
+
+  private trySunlightTransform(
+    x: number,
+    y: number,
+    idx: number,
+    rule: NonNullable<WorldMaterialDef['sunlightTransform']>,
+    stamp: number
+  ): boolean {
+    const lit = this.sunlight[idx] !== 0;
+    if (rule.requires === 'sun' ? !lit : lit) return false;
+    if (rule.requireSupported) {
+      if (this.dropDist[idx] > 0) return false;
+      if (y < this.height - 1) {
+        const belowIdx = (y + 1) * this.width + x;
+        if (this.cells[belowIdx] === 0 && !this.isBlockedWall(belowIdx)) {
+          return false;
+        }
+      }
+    }
+    if (Math.random() >= rule.chance) return false;
+    this.setCell(idx, rule.into);
+    this.flash[idx] = 240;
+    this.updated[idx] = stamp;
+    this.soundMask |= SoundBits.PLANT_GROW;
+    this.recordFormed(rule.into, rule.recipeId);
+    return true;
+  }
+
+  private tryPlantGrowth(
+    x: number,
+    y: number,
+    idx: number,
+    rules: PlantGrowthRule[],
+    stamp: number
+  ): boolean {
+    const w = this.width;
+    const h = this.height;
+    const cells = this.cells;
+    const startOffset = (Math.random() * 8) | 0;
+
+    for (let k = 0; k < 8; k++) {
+      const dir = (startOffset + k) & 7;
+      const dx = DX[dir];
+      const dy = DY[dir];
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+      const nIdx = ny * w + nx;
+      const nMat = cells[nIdx];
+      if (nMat === 0) continue;
+
+      let matchedRule: PlantGrowthRule | null = null;
+      for (let r = 0; r < rules.length; r++) {
+        if (rules[r].nutrientId === nMat) {
+          matchedRule = rules[r];
+          break;
+        }
+      }
+      if (!matchedRule) continue;
+
+      // Diagonal solid corner check (never absorb nutrients through sealed diagonal walls)
+      if (dx !== 0 && dy !== 0) {
+        if (this.isSolidCell(y * w + nx, true) && this.isSolidCell(ny * w + x, true)) {
+          continue;
+        }
+      }
+
+      if (Math.random() >= matchedRule.chance) continue;
+
+      // Bounded zero-allocation BFS over connected plant cells in `matchedRule.plantFamilyIds`
+      const famMask = this.plantFamilyMask;
+      famMask.fill(0);
+      for (let f = 0; f < matchedRule.plantFamilyIds.length; f++) {
+        famMask[matchedRule.plantFamilyIds[f]] = 1;
+      }
+
+      this.bfsStamp++;
+      if (this.bfsStamp === 0xffffffff) {
+        this.bfsVisited.fill(0);
+        this.bfsStamp = 1;
+      }
+      const bStamp = this.bfsStamp;
+      const queue = this.bfsQueue;
+      const visited = this.bfsVisited;
+      let qHead = 0;
+      let qTail = 0;
+      queue[qTail++] = idx;
+      visited[idx] = bStamp;
+
+      let minY = y;
+      let maxY = y;
+      let hasRequiredMat = matchedRule.requireMaterialInFamily === undefined;
+      const reqMat = matchedRule.requireMaterialInFamily ?? -1;
+      const MAX_PLANT_TRACE = 48;
+
+      while (qHead < qTail) {
+        const cur = queue[qHead++];
+        const curMat = cells[cur];
+        if (!hasRequiredMat && curMat === reqMat) {
+          hasRequiredMat = true;
+        }
+        const cy = (cur / w) | 0;
+        const cx = cur - cy * w;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+
+        if (qTail >= MAX_PLANT_TRACE) continue;
+        for (let d = 0; d < 8 && qTail < MAX_PLANT_TRACE; d++) {
+          const tx = cx + DX[d];
+          const ty = cy + DY[d];
+          if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
+          const tIdx = ty * w + tx;
+          if (visited[tIdx] === bStamp) continue;
+          const tMat = cells[tIdx];
+          if (tMat !== 0 && famMask[tMat] !== 0) {
+            visited[tIdx] = bStamp;
+            queue[qTail++] = tIdx;
+          }
+        }
+      }
+
+      const height = maxY - minY + 1;
+      const needsSun = matchedRule.requiresLight === 'sun';
+      const sun = this.sunlight;
+
+      // Decide whether to attempt stem growth or fruit blossoming
+      const canGrowStem =
+        matchedRule.stemId !== undefined &&
+        (height < matchedRule.minHeightForFruit ||
+          (matchedRule.maxStemHeight !== undefined &&
+            height < matchedRule.maxStemHeight &&
+            (matchedRule.fruitId === undefined ||
+              Math.random() < (matchedRule.stemChanceBetween ?? 0.45))));
+
+      if (canGrowStem && matchedRule.stemId !== undefined) {
+        let bestStemSpot = -1;
+        let bestStemPri = -1;
+        let stemTies = 0;
+        const branchBias = Math.random() < 0.28;
+
+        for (let q = 0; q < qTail; q++) {
+          const pIdx = queue[q];
+          const py = (pIdx / w) | 0;
+          if (py > minY + 1) continue;
+          const px = pIdx - py * w;
+          const pLit = sun[pIdx] !== 0;
+
+          for (let s = 0; s < 3; s++) {
+            const sdx = s === 0 ? 0 : s === 1 ? -1 : 1;
+            const sx = px + sdx;
+            const sy = py - 1;
+            if (sx < 0 || sx >= w || sy < 0) continue;
+            const sIdx = sy * w + sx;
+            if (cells[sIdx] !== 0 || this.isBlockedWall(sIdx)) continue;
+            const sLit = sun[sIdx] !== 0;
+            if (needsSun ? !pLit && !sLit : pLit || sLit) continue;
+
+            // Prefer top-most tips, mostly upright with occasional 1px organic branching
+            const topBonus = py === minY ? 4 : 0;
+            const dirBonus = sdx === 0 ? (branchBias ? 1 : 2) : branchBias ? 2 : 1;
+            const pri = topBonus + dirBonus;
+            if (pri > bestStemPri) {
+              bestStemPri = pri;
+              bestStemSpot = sIdx;
+              stemTies = 1;
+            } else if (pri === bestStemPri) {
+              stemTies++;
+              if (Math.random() * stemTies < 1) {
+                bestStemSpot = sIdx;
+              }
+            }
+          }
+        }
+
+        if (bestStemSpot !== -1) {
+          this.setCell(nIdx, 0);
+          this.flash[nIdx] = 120;
+          this.updated[nIdx] = stamp;
+          this.setCell(bestStemSpot, matchedRule.stemId);
+          this.flash[bestStemSpot] = 240;
+          this.updated[bestStemSpot] = stamp;
+          this.soundMask |= SoundBits.PLANT_GROW;
+          if (matchedRule.stemRecipeId) {
+            this.recordFormed(matchedRule.stemId, matchedRule.stemRecipeId);
+          }
+          return true;
+        }
+      }
+
+      // Attempt fruit blossoming if plant is mature
+      if (
+        matchedRule.fruitId !== undefined &&
+        height >= matchedRule.minHeightForFruit &&
+        hasRequiredMat
+      ) {
+        let bestFruitSpot = -1;
+        let bestFruitPri = -1;
+        let fruitTies = 0;
+
+        for (let q = 0; q < qTail; q++) {
+          const pIdx = queue[q];
+          const py = (pIdx / w) | 0;
+          if (needsSun && py > minY + 2) continue;
+          const px = pIdx - py * w;
+          const pLit = sun[pIdx] !== 0;
+          if (!needsSun && pLit) continue;
+
+          for (let d = 0; d < 8; d++) {
+            const fdx = DX[d];
+            const fdy = DY[d];
+            const fx = px + fdx;
+            const fy = py + fdy;
+            if (fx < 0 || fx >= w || fy < 0 || fy >= h) continue;
+            const fIdx = fy * w + fx;
+            if (cells[fIdx] !== 0 || this.isBlockedWall(fIdx)) continue;
+            const fLit = sun[fIdx] !== 0;
+            if (needsSun ? !pLit && !fLit : fLit) continue;
+
+            // Sunlit fruits prefer side/shoulder cells so ripe berries immediately tumble off;
+            // Shaded mushrooms prefer upper/side cells above the mycelium mat.
+            let pri = 1;
+            if (needsSun) {
+              if (fdy === 0 || (fdy === -1 && fdx !== 0)) pri = 3;
+              else if (fdy === -1) pri = 2;
+            } else {
+              if (fdy === -1) pri = 3;
+              else if (fdy === 0) pri = 2;
+            }
+
+            if (pri > bestFruitPri) {
+              bestFruitPri = pri;
+              bestFruitSpot = fIdx;
+              fruitTies = 1;
+            } else if (pri === bestFruitPri) {
+              fruitTies++;
+              if (Math.random() * fruitTies < 1) {
+                bestFruitSpot = fIdx;
+              }
+            }
+          }
+        }
+
+        if (bestFruitSpot !== -1) {
+          this.setCell(nIdx, 0);
+          this.flash[nIdx] = 120;
+          this.updated[nIdx] = stamp;
+          this.setCell(bestFruitSpot, matchedRule.fruitId);
+          this.flash[bestFruitSpot] = 255;
+          this.updated[bestFruitSpot] = stamp;
+          this.soundMask |= SoundBits.PLANT_GROW;
+          if (matchedRule.fruitRecipeId) {
+            this.recordFormed(matchedRule.fruitId, matchedRule.fruitRecipeId);
+          }
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 
   private tryAuraTransmute(
@@ -2107,6 +2638,14 @@ export class DustSimulation {
       const ruleIdx = lookup[mat * matCount + nMat];
       if (ruleIdx < 0) continue;
       const rule = reactions[ruleIdx];
+
+      if (rule.requiresLight && this.world.supportsSunlight) {
+        if (rule.requiresLight === 'sun') {
+          if (this.sunlight[idx] === 0 && this.sunlight[nIdx] === 0) continue;
+        } else {
+          if (this.sunlight[idx] !== 0 || this.sunlight[nIdx] !== 0) continue;
+        }
+      }
 
       if (Math.random() < rule.chance) {
         let product: CellMaterialId;
@@ -2824,6 +3363,10 @@ export class DustSimulation {
     this.height = newHeight;
     this.cells = new Uint8Array(newLen);
     this.walls = new Uint8Array(newLen);
+    this.sunlight = new Uint8Array(newLen);
+    this.bfsVisited = new Uint32Array(newLen);
+    this.bfsStamp = 0;
+    this.sunlightDirty = true;
     this.wallCount = 0;
     this.wallValue = 0;
     this.wallVersion++;
@@ -2854,7 +3397,7 @@ export class DustSimulation {
         if (wt !== WallType.NONE) {
           this.setWallCell(newIdx, wt);
         }
-        if (wt !== WallType.STONE) {
+        if (!isDisplacingWall(wt)) {
           const mat = oldCells[oldIdx];
           if (mat !== 0) {
             this.setCell(newIdx, mat, oldVar[oldIdx]);
@@ -2895,6 +3438,10 @@ export class DustSimulation {
     this.height = height;
     this.cells = new Uint8Array(len);
     this.walls = new Uint8Array(len);
+    this.sunlight = new Uint8Array(len);
+    this.bfsVisited = new Uint32Array(len);
+    this.bfsStamp = 0;
+    this.sunlightDirty = true;
     this.wallCount = 0;
     this.wallValue = 0;
     this.wallVersion++;
@@ -2955,6 +3502,8 @@ export class DustSimulation {
             rawW === WallType.MAGIC_BLUE ||
             rawW === WallType.MAGIC_GOLD);
         const isGrate = this.world.supportsGrates && rawW === WallType.GRATE;
+        const isTimber = this.world.supportsTimberWalls && rawW === WallType.TIMBER;
+        const isGlass = this.world.supportsGlassWalls && rawW === WallType.GLASS;
         if (isMagic) {
           this.setWallCell(i, rawW);
         } else if (isGrate) {
@@ -2967,6 +3516,16 @@ export class DustSimulation {
             existingBehavior !== 'gas' &&
             existingBehavior !== 'liquid'
           ) {
+            this.setCell(i, 0);
+          }
+        } else if (isTimber) {
+          this.setWallCell(i, WallType.TIMBER);
+          if (this.cells[i] !== 0) {
+            this.setCell(i, 0);
+          }
+        } else if (isGlass) {
+          this.setWallCell(i, WallType.GLASS);
+          if (this.cells[i] !== 0) {
             this.setCell(i, 0);
           }
         } else if (this.world.supportsStoneWalls) {
@@ -2985,6 +3544,10 @@ export class DustSimulation {
         sizeLevel: Math.max(0, Math.min(DRAIN_SIZE_TIERS.length - 1, d.sizeLevel)),
         filter: { ...d.filter },
         materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
+        mode:
+          d.mode === 'stockpile' && this.world.supportsStockpile
+            ? 'stockpile'
+            : 'sell',
       }));
 
     this.spouts = spouts
@@ -3016,6 +3579,9 @@ export class DustSimulation {
    * Renders the current simulation grid into an RGBA ImageData buffer (little-endian ABGR Uint32Array).
    */
   renderToImageData(imageData: ImageData, showGrid = true): void {
+    if (this.world.supportsSunlight && this.sunlightDirty) {
+      this.recomputeSunlight();
+    }
     if (this.lastImageData !== imageData || !this.lastPixelView) {
       this.lastImageData = imageData;
       this.lastPixelView = new Uint32Array(imageData.data.buffer);
@@ -3025,6 +3591,8 @@ export class DustSimulation {
     const h = this.height;
     const cells = this.cells;
     const walls = this.walls;
+    const sun = this.sunlight;
+    const hasSunlight = this.world.supportsSunlight;
     const wallSolid = this.wallSolid;
     const colorVar = this.colorVar;
     const flash = this.flash;
@@ -3052,6 +3620,28 @@ export class DustSimulation {
           const r = brick ? 96 : 74;
           const g = brick ? 112 : 88;
           const b = brick ? 136 : 110;
+          pixels[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
+          continue;
+        }
+
+        // Opaque Timber Wall (casts Shade below in World 3)
+        if (wt === WallType.TIMBER) {
+          const grain = ((x + (y * 3)) & 3) === 0;
+          const plank = (y & 3) === 0;
+          const r = plank ? 114 : grain ? 148 : 132;
+          const g = plank ? 76 : grain ? 102 : 88;
+          const b = plank ? 46 : grain ? 64 : 52;
+          pixels[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
+          continue;
+        }
+
+        // Sunlight-transparent Greenhouse Glass (solid to particles, lets Sunlight straight through)
+        if (wt === WallType.GLASS) {
+          const pane = ((x + y) & 3) === 0;
+          const litBoost = hasSunlight && sun[idx] !== 0 ? 22 : 0;
+          const r = Math.min(255, (pane ? 158 : 108) + litBoost);
+          const g = Math.min(255, (pane ? 226 : 186) + litBoost);
+          const b = Math.min(255, (pane ? 236 : 206) + (litBoost >> 1));
           pixels[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
           continue;
         }
@@ -3107,6 +3697,14 @@ export class DustSimulation {
             r = bgOdd[0];
             g = bgOdd[1];
             b = bgOdd[2];
+          }
+
+          // Subtle warm top-down Sunlight beam tint on sunlit empty cells (makes Sun vs. Shade readable)
+          if (hasSunlight && sun[idx] !== 0) {
+            const rayShimmer = ((x + (y >> 2)) & 3) === 0 ? 4 : 0;
+            r = Math.min(255, r + 15 + rayShimmer);
+            g = Math.min(255, g + 16 + rayShimmer);
+            b = Math.min(255, b + 5);
           }
 
           // Open Magic Wall: faint translucent dashed tint so gate layout stays visible

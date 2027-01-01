@@ -1,7 +1,7 @@
 ---
 title: dust — Audio & Sound Design Guidelines
 scope: procedural-audio, physics-sound-events, ui-cues, anti-clutter-mix
-implementation: src/engine/soundEvents.ts, src/audio/soundEngine.ts
+implementation: src/engine/soundEvents.ts, src/audio/soundEngine.ts, src/components/SoundDebugPanel.tsx
 ---
 
 # Audio & Sound Design Guidelines
@@ -23,11 +23,13 @@ Use this reference whenever adding new world physics mechanics (World 3+), react
    - Powder and liquid landing bits (`*_LAND_*`) only fire when a moving particle (`dropDist[idx] > 0`) comes to rest or impacts another material — never on already-settled layers.
 
 3. **Zero Audio Clutter in Busy Factories**
-   - **Frequency-band separation:** Assign each continuous bed its own distinct filter band (low-mid thumps/rumbles, mid liquid/sift textures, upper-mid hiss/fizz, gentle low fifth drone) so simultaneous sounds blend into an ambient factory texture instead of clashing.
+   - **Frequency-band separation:** Assign each continuous bed its own distinct filter band (low-mid liquid/wind textures, mid granular/crumble textures, upper-mid hiss/crackle) so simultaneous sounds blend into an ambient factory texture instead of clashing.
    - **Automatic RMS bus normalization:** `bedBus` scales by `1 / Math.sqrt(activeBeds)` whenever multiple beds run concurrently so total loudness stays level from Phase 0 through Phase 4.
    - **Smooth envelopes:** Continuous beds fade in smoothly (`~50 ms` time constant) and release gently (`~140 ms`) — never hard-cut on 1-tick gaps.
    - **Fall-bed ducking:** `POWDER_FALL` and `LIQUID_FALL` beds automatically duck (`-6 dB`, `×0.48`) whenever impacts or reactions are active so state transitions remain the star.
-   - **Master warmth & safety:** All physics beds and accents route through a `7200 Hz` warmth lowpass and a soft `DynamicsCompressorNode` before `masterGain`. Never emit harsh, unfiltered white noise or piercing highs (`> 4 kHz` pure tones).
+   - **Organic textures over machine drones:** Prefer filtered noise beds (and slow LFO wind sweeps like `RIFT_TELEPORT`) over static pitched oscillator drones for ambient/world effects.
+   - **Modulate before adding a layer:** When a mechanic is an intensified state of an existing action (e.g., `DROP_CHARGE` on falling powder), modulate that existing bed's gain/filter instead of adding a separate competing sound.
+   - **Master warmth & safety:** All physics beds route through `bedBus` → `7200 Hz` warmth lowpass → soft `DynamicsCompressorNode` → `masterGain`. Never emit harsh, unfiltered white noise or piercing highs (`> 4 kHz` pure tones).
 
 4. **Unified Continuous-Bed Architecture (No Clashing Accents)**
    - Every physics & reaction sound is a continuous, frequency-separated bed routed through the single RMS-normalized `bedBus` (`1 / sqrt(activeBeds)`) so simultaneous factory layers blend cleanly without jarring accent spikes.
@@ -79,6 +81,7 @@ UI sounds must stay subservient to the physics soundscape and be scaled strictly
 - **Lazy user-gesture unlock:** Never construct/resume `AudioContext` at module import time; unlock lazily on `pointerdown` / `keydown` so desktop and mobile WebView autoplay policies are respected and Vitest/Node runs safely as a no-op.
 - **Pause & background hygiene:** Always call `soundEngine.silencePhysics()` on Pause, world switch, reset, or save import, and `soundEngine.setPageHidden(true/false)` on `visibilitychange` so audio never lingers in backgrounded mobile tabs.
 - **User controls:** Keep both the **1-tap Mute icon** in the top header bar and the **Sound On/Off + Volume slider** inside Settings in sync and persisted in `SavedAppState` (`soundEnabled: true`, `soundVolume: 0.7` defaults for legacy saves).
+- **Sound Debug Panel & partial mutes:** Settings → **Sound Debug Panel** lets you hold-to-loop each continuous bed, tap each UI cue, and mute/unmute individual sounds (`mutedBits` / `mutedUiBits`). Global Mute/Unmute preserves partial per-sound mutes and only clears individual toggles when all sounds are muted (`unmuteAllIfAllMuted()`).
 
 ---
 

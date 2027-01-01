@@ -62,6 +62,8 @@ export interface SavedWorldState {
   spouts: SpoutNode[];
   rifts?: RiftNode[];
   magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
+  /** Harvested Layer-1 crop stockpile counts (World 3; safe empty default for legacy saves) */
+  stockpile?: Record<number, number>;
   blueprints: Array<ReactorBlueprint | null>;
 }
 
@@ -230,6 +232,7 @@ export function createEmptyWorldState(world: WorldDef): SavedWorldState {
     spouts: [],
     rifts: [],
     magicGates: createDefaultMagicGates(),
+    stockpile: {},
     blueprints: Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null),
   };
 }
@@ -358,6 +361,10 @@ export function sanitizeWorldState(
                   )
                 )
               : undefined,
+            mode:
+              d.mode === 'stockpile' && world.supportsStockpile
+                ? 'stockpile'
+                : 'sell',
             investedCost: computeDrainInvestedCost(sizeLevel),
           };
         })
@@ -439,6 +446,10 @@ export function sanitizeWorldState(
                       )
                     )
                   : undefined,
+                mode:
+                  d.mode === 'stockpile' && world.supportsStockpile
+                    ? 'stockpile'
+                    : 'sell',
                 investedCost: computeDrainInvestedCost(sizeLevel),
               };
             })
@@ -479,7 +490,7 @@ export function sanitizeWorldState(
       const iceBase64 = typeof rawBp.iceBase64 === 'string' ? rawBp.iceBase64 : '';
 
       const rawWalls = wallsBase64 ? decodeUint8Base64(wallsBase64) : null;
-      if (rawWalls && (!world.supportsStoneWalls || !world.supportsGrates)) {
+      if (rawWalls) {
         let stripped = false;
         const wLen = Math.min(bpLen, rawWalls.length);
         for (let i = 0; i < wLen; i++) {
@@ -492,7 +503,9 @@ export function sanitizeWorldState(
               rw === WallType.MAGIC_GOLD);
           const keepGrate = world.supportsGrates && rw === WallType.GRATE;
           const keepStone = world.supportsStoneWalls && rw === WallType.STONE;
-          if (!keepMagic && !keepGrate && !keepStone) {
+          const keepTimber = world.supportsTimberWalls && rw === WallType.TIMBER;
+          const keepGlass = world.supportsGlassWalls && rw === WallType.GLASS;
+          if (!keepMagic && !keepGrate && !keepStone && !keepTimber && !keepGlass) {
             rawWalls[i] = 0;
             stripped = true;
           }
@@ -506,7 +519,9 @@ export function sanitizeWorldState(
         bpLen,
         world.supportsMagicWalls,
         world.supportsStoneWalls,
-        world.supportsGrates
+        world.supportsGrates,
+        world.supportsTimberWalls,
+        world.supportsGlassWalls
       );
 
       const hasGridField = typeof rawBp.gridBase64 === 'string';
@@ -552,6 +567,8 @@ export function sanitizeWorldState(
         stoneWallCount: wallStats.stoneWallCount,
         grateWallCount: wallStats.grateWallCount,
         magicWallCount: wallStats.magicWallCount,
+        timberWallCount: wallStats.timberWallCount,
+        glassWallCount: wallStats.glassWallCount,
         wallValue: wallStats.wallValue,
         iceCount: hasGridField ? 0 : iceCount,
         drains: bpDrains,
@@ -578,7 +595,7 @@ export function sanitizeWorldState(
   let sanitizedWallsBase64 =
     typeof parsed.wallsBase64 === 'string' ? parsed.wallsBase64 : '';
   let refundedLegacyHardware = 0;
-  if (sanitizedWallsBase64 && (!world.supportsStoneWalls || !world.supportsGrates)) {
+  if (sanitizedWallsBase64) {
     const decodedWalls = decodeUint8Base64(sanitizedWallsBase64);
     let stripped = false;
     for (let i = 0; i < decodedWalls.length; i++) {
@@ -591,7 +608,9 @@ export function sanitizeWorldState(
           rw === WallType.MAGIC_GOLD);
       const keepGrate = world.supportsGrates && rw === WallType.GRATE;
       const keepStone = world.supportsStoneWalls && rw === WallType.STONE;
-      if (!keepMagic && !keepGrate && !keepStone) {
+      const keepTimber = world.supportsTimberWalls && rw === WallType.TIMBER;
+      const keepGlass = world.supportsGlassWalls && rw === WallType.GLASS;
+      if (!keepMagic && !keepGrate && !keepStone && !keepTimber && !keepGlass) {
         decodedWalls[i] = 0;
         refundedLegacyHardware += WALL_COST;
         stripped = true;
@@ -599,6 +618,21 @@ export function sanitizeWorldState(
     }
     if (stripped) {
       sanitizedWallsBase64 = encodeUint8Base64(decodedWalls);
+    }
+  }
+
+  const stockpile: Record<number, number> = {};
+  if (
+    world.supportsStockpile &&
+    parsed.stockpile &&
+    typeof parsed.stockpile === 'object'
+  ) {
+    const rawSp = parsed.stockpile as Record<string, unknown>;
+    for (const cropId of world.stockpileMaterialIds) {
+      const val = Math.floor(Number(rawSp[cropId] ?? rawSp[String(cropId)]) || 0);
+      if (val > 0) {
+        stockpile[cropId] = val;
+      }
     }
   }
 
@@ -681,6 +715,7 @@ export function sanitizeWorldState(
     spouts,
     rifts,
     magicGates: sanitizeMagicGates(parsed.magicGates),
+    stockpile,
     blueprints,
   };
 }

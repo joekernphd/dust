@@ -1,5 +1,14 @@
 import React from 'react';
-import { ArrowDown, FlaskConical, Lock, Pin, Sparkles } from 'lucide-react';
+import {
+  ArrowDown,
+  FlaskConical,
+  Lock,
+  Moon,
+  Pin,
+  Sparkles,
+  Sprout,
+  Sun,
+} from 'lucide-react';
 import { WorldDef, WorldReactionDef } from '../engine/worlds';
 import { formatMoney } from '../utils/format';
 
@@ -23,6 +32,10 @@ const RecipeCard: React.FC<{
   const cur = world.currencySymbol;
   const isDropCharge = rule.kind === 'drop-charge';
   const isAura = rule.kind === 'aura';
+  const isSunlight = rule.kind === 'sunlight';
+  const isGrowth = rule.kind === 'growth';
+  const needsSun = rule.requiresLight === 'sun';
+  const needsShade = rule.requiresLight === 'shade';
 
   return (
     <div
@@ -35,16 +48,25 @@ const RecipeCard: React.FC<{
           <span className="mat-chip">
             <span className="swatch-dot" style={{ backgroundColor: matA.hex }} />
             {matA.name}
-            <span className="chip-val">{formatMoney(matA.costSum, cur)}</span>
+            {!isGrowth && (
+              <span className="chip-val">{formatMoney(matA.costSum, cur)}</span>
+            )}
           </span>
           {isDropCharge ? (
             <span className="mechanic-inline-badge">
               <ArrowDown size={10} />
               {rule.mechanicBadge ?? 'Drop'}
             </span>
+          ) : isSunlight ? (
+            <span className="mechanic-inline-badge">
+              <Sun size={10} />
+              {rule.mechanicBadge ?? 'Sunlight'}
+            </span>
           ) : (
             <>
-              <span className="op">{isAura ? 'near' : '+'}</span>
+              <span className="op">
+                {isAura ? 'near' : isGrowth ? 'fed' : '+'}
+              </span>
               <span className="mat-chip">
                 <span className="swatch-dot" style={{ backgroundColor: matB.hex }} />
                 {matB.name}
@@ -52,6 +74,12 @@ const RecipeCard: React.FC<{
                   <span className="chip-val">{formatMoney(matB.costSum, cur)}</span>
                 )}
               </span>
+              {(needsSun || needsShade) && (
+                <span className="mechanic-inline-badge">
+                  {needsSun ? <Sun size={10} /> : <Moon size={10} />}
+                  {rule.mechanicBadge ?? (needsSun ? 'Sunlight' : 'Shade')}
+                </span>
+              )}
             </>
           )}
           <span className="op">→</span>
@@ -76,7 +104,7 @@ const RecipeCard: React.FC<{
       <div className="recipe-footer">
         <span
           className={`role-tag ${
-            rule.transformOnly || isDropCharge || isAura
+            rule.transformOnly || isDropCharge || isAura || isSunlight
               ? 'intermediate'
               : prod.category === 'keystone'
                 ? 'keystone'
@@ -89,6 +117,18 @@ const RecipeCard: React.FC<{
             'Drop-Charge (Kinetic)'
           ) : isAura ? (
             'Catalytic Aura (Preserves Rune)'
+          ) : isSunlight ? (
+            <>
+              <Sun size={11} /> Germination (Sunlight)
+            </>
+          ) : isGrowth && prod.category === 'keystone' ? (
+            <>
+              <Sprout size={11} /> Crop ×{prod.multiplier}
+            </>
+          ) : isGrowth ? (
+            <>
+              <Sprout size={11} /> Living Growth (Sum)
+            </>
           ) : prod.category === 'keystone' ? (
             <>
               <Sparkles size={11} /> Keystone ×{prod.multiplier}
@@ -122,6 +162,10 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
   const prod = world.materials[rule.product];
   const isDropCharge = rule.kind === 'drop-charge';
   const isAura = rule.kind === 'aura';
+  const isSunlight = rule.kind === 'sunlight';
+  const isGrowth = rule.kind === 'growth';
+  const needsSun = rule.requiresLight === 'sun';
+  const needsShade = rule.requiresLight === 'shade';
 
   return (
     <div
@@ -137,10 +181,23 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
               <ArrowDown size={10} />
               Drop
             </span>
+          ) : isSunlight ? (
+            <span className="mechanic-inline-badge">
+              <Sun size={10} />
+              Sunlight
+            </span>
           ) : (
             <>
-              <span className="op">{isAura ? 'near' : '+'}</span>
+              <span className="op">
+                {isAura ? 'near' : isGrowth ? 'fed' : '+'}
+              </span>
               <span className="mat-chip unknown-chip">?</span>
+              {(needsSun || needsShade) && (
+                <span className="mechanic-inline-badge">
+                  {needsSun ? <Sun size={10} /> : <Moon size={10} />}
+                  {needsSun ? 'Sunlight' : 'Shade'}
+                </span>
+              )}
             </>
           )}
           <span className="op">→</span>
@@ -154,7 +211,7 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
       <div className="recipe-footer">
         <span
           className={`role-tag ${
-            rule.transformOnly || isDropCharge || isAura
+            rule.transformOnly || isDropCharge || isAura || isSunlight
               ? 'intermediate'
               : prod.category === 'keystone'
                 ? 'keystone'
@@ -167,6 +224,14 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
             'Drop-Charge (Kinetic)'
           ) : isAura ? (
             'Catalytic Aura'
+          ) : isSunlight ? (
+            'Germination (Sunlight)'
+          ) : isGrowth && prod.category === 'keystone' ? (
+            <>
+              <Sprout size={11} /> Crop ×{prod.multiplier}
+            </>
+          ) : isGrowth ? (
+            'Living Growth'
           ) : prod.category === 'keystone' ? (
             <>
               <Sparkles size={11} /> Keystone ×{prod.multiplier}
@@ -183,7 +248,15 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
           ? 'Try dropping heavy magical ore from high up through open air.'
           : isAura
             ? 'Try flowing liquid near a solid rune crystal.'
-            : 'Experiment with materials to reveal this recipe.'}
+            : isSunlight
+              ? 'Try letting seeds settle under open Sunlight.'
+              : isGrowth
+                ? needsShade
+                  ? 'Try feeding living fungi inside Shade.'
+                  : 'Try irrigating sunlit living plants.'
+                : needsShade
+                  ? 'Try combining these materials inside Shade.'
+                  : 'Experiment with materials to reveal this recipe.'}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   DRAIN_SIZE_TIERS,
   DrainNode,
+  GLASS_WALL_COST,
   GRATE_COST,
   HardwareEraseFilter,
   HardwareFilter,
@@ -9,6 +10,7 @@ import {
   RIFT_SIZE_TIERS,
   RiftNode,
   SpoutNode,
+  TIMBER_WALL_COST,
   WALL_COST,
   WallType,
 } from '../engine/hardware';
@@ -27,6 +29,8 @@ export type BrushTool =
   | 'hw-rift'
   | 'hw-wall'
   | 'hw-grate'
+  | 'hw-timber'
+  | 'hw-glass'
   | 'hw-mwall-0'
   | 'hw-mwall-1'
   | 'hw-mwall-2';
@@ -39,6 +43,7 @@ export interface HoverInspectInfo {
   materialId: CellMaterialId;
   wallType: number;
   isWall: boolean;
+  sunlit?: boolean;
   hardware: SelectedHardware;
 }
 
@@ -454,6 +459,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       materialId: sim.cells[idx],
       wallType: wt,
       isWall: wt !== 0,
+      sunlit: sim.world.supportsSunlight ? sim.sunlight[idx] !== 0 : undefined,
       hardware: hwHit,
     });
   };
@@ -496,6 +502,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     if (
       tool === 'hw-wall' ||
       tool === 'hw-grate' ||
+      tool === 'hw-timber' ||
+      tool === 'hw-glass' ||
       tool === 'hw-mwall-0' ||
       tool === 'hw-mwall-1' ||
       tool === 'hw-mwall-2'
@@ -507,13 +515,17 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       const wallType: WallType =
         tool === 'hw-grate'
           ? WallType.GRATE
-          : tool === 'hw-mwall-0'
-            ? WallType.MAGIC_RED
-            : tool === 'hw-mwall-1'
-              ? WallType.MAGIC_BLUE
-              : tool === 'hw-mwall-2'
-                ? WallType.MAGIC_GOLD
-                : WallType.STONE;
+          : tool === 'hw-timber'
+            ? WallType.TIMBER
+            : tool === 'hw-glass'
+              ? WallType.GLASS
+              : tool === 'hw-mwall-0'
+                ? WallType.MAGIC_RED
+                : tool === 'hw-mwall-1'
+                  ? WallType.MAGIC_BLUE
+                  : tool === 'hw-mwall-2'
+                    ? WallType.MAGIC_GOLD
+                    : WallType.STONE;
       const res = sim.paintWallLine(x0, y0, x1, y1, r, moneyRef.current, wallType);
       if (res.refunded > 0) {
         onRefundRef.current(res.refunded);
@@ -1109,6 +1121,10 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     previewColor = '#94a3b8';
   } else if (selectedTool === 'hw-grate') {
     previewColor = '#7dd3fc';
+  } else if (selectedTool === 'hw-timber') {
+    previewColor = '#c08448';
+  } else if (selectedTool === 'hw-glass') {
+    previewColor = '#67e8f9';
   } else if (selectedTool === 'hw-mwall-0') {
     previewColor = MAGIC_WALL_META[0].hex;
   } else if (selectedTool === 'hw-mwall-1') {
@@ -1143,6 +1159,10 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       unitCost = WALL_COST;
     } else if (selectedTool === 'hw-grate') {
       unitCost = GRATE_COST;
+    } else if (selectedTool === 'hw-timber') {
+      unitCost = TIMBER_WALL_COST;
+    } else if (selectedTool === 'hw-glass') {
+      unitCost = GLASS_WALL_COST;
     } else if (
       selectedTool === 'hw-mwall-0' ||
       selectedTool === 'hw-mwall-1' ||
@@ -1314,7 +1334,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                       color: palette.badgeText,
                     }}
                   >
-                    D{d.id}
+                    {d.mode === 'stockpile' ? `H${d.id}` : `D${d.id}`}
                   </div>
                 </React.Fragment>
               );

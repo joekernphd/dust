@@ -6,15 +6,20 @@ import {
   Lock,
   MousePointerClick,
   Orbit,
+  Package,
   Redo2,
   Slash,
   Square,
+  Sun,
+  Trees,
   Undo2,
   Workflow,
 } from 'lucide-react';
 import {
   DRAIN_BASE_COST,
   DRAIN_UNLOCK_PHASE,
+  GLASS_UNLOCK_PHASE,
+  GLASS_WALL_COST,
   GRATE_COST,
   GRATE_UNLOCK_PHASE,
   HardwareEraseFilter,
@@ -24,6 +29,8 @@ import {
   RIFT_UNLOCK_PHASE,
   SPOUT_BASE_COST,
   SPOUT_UNLOCK_PHASE,
+  TIMBER_UNLOCK_PHASE,
+  TIMBER_WALL_COST,
   WALL_COST,
   WALL_UNLOCK_PHASE,
 } from '../engine/hardware';
@@ -73,6 +80,10 @@ interface MaterialPaletteProps {
   onRedoWalls: () => void;
   magicGateClosed: [boolean, boolean, boolean];
   onToggleMagicGate: (channel: MagicWallChannel) => void;
+  stockpile: Record<number, number>;
+  gridCropCount: number;
+  onHarvestStockpile: () => void;
+  onSellStockpileCrop: (matId: CellMaterialId) => void;
 }
 
 export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
@@ -101,6 +112,10 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   onRedoWalls,
   magicGateClosed,
   onToggleMagicGate,
+  stockpile,
+  gridCropCount,
+  onHarvestStockpile,
+  onSellStockpileCrop,
 }) => {
   const cur = world.currencySymbol;
   const unlockedBaseMaterials = world.baseMaterialIds.filter((id) =>
@@ -113,7 +128,19 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const grateUnlocked = world.supportsGrates && phase >= GRATE_UNLOCK_PHASE;
-  const anyWallUnlocked = stoneWallUnlocked || grateUnlocked || magicWallsUnlocked;
+  const timberUnlocked = world.supportsTimberWalls && phase >= TIMBER_UNLOCK_PHASE;
+  const glassUnlocked = world.supportsGlassWalls && phase >= GLASS_UNLOCK_PHASE;
+  const anyWallUnlocked =
+    stoneWallUnlocked ||
+    grateUnlocked ||
+    timberUnlocked ||
+    glassUnlocked ||
+    magicWallsUnlocked;
+  const discoveredStockpileCrops = world.supportsStockpile
+    ? world.stockpileMaterialIds.filter(
+        (id) => discoveredMaterials.has(id) || (stockpile[id] ?? 0) > 0
+      )
+    : [];
   const isSpecificEraserMode = eraserMaterialFilter !== undefined;
   const selectedEraserSpecific = eraserMaterialFilter ?? [];
   const discoveredMaterialList = world.allNonEmptyMaterials.filter((m) =>
@@ -287,8 +314,72 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         </div>
       )}
 
+      {/* World 3 Stockpile strip: Harvest ripe Layer-1 crops & dispense or liquidate anytime */}
+      {world.supportsStockpile &&
+        (discoveredStockpileCrops.length > 0 || gridCropCount > 0) && (
+          <div className="stockpile-strip" role="group" aria-label="Crop Stockpile">
+            <button
+              type="button"
+              className={`stockpile-harvest-btn ${gridCropCount > 0 ? 'has-crops' : ''}`}
+              disabled={gridCropCount === 0}
+              onClick={onHarvestStockpile}
+              title="Harvest all ripe Layer-1 crops on the grid into your Stockpile (Hotkey: H)"
+            >
+              <Package size={13} />
+              <span>Harvest{gridCropCount > 0 ? ` (${gridCropCount})` : ''}</span>
+            </button>
+
+            <div className="stockpile-crops">
+              {discoveredStockpileCrops.map((cropId) => {
+                const mat = world.materials[cropId];
+                if (!mat) return null;
+                const count = stockpile[cropId] ?? 0;
+                const isSelected = selectedTool === cropId;
+                return (
+                  <div
+                    key={cropId}
+                    className={`stockpile-chip ${isSelected ? 'selected' : ''} ${
+                      count === 0 ? 'empty' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="stockpile-paint-btn"
+                      onClick={() => onSelectTool(cropId)}
+                      title={`Paint ${mat.name} from Stockpile (Free from Stockpile · ${count} stored · Sells ${formatMoney(
+                        mat.sellValue,
+                        cur
+                      )} each)`}
+                    >
+                      <span
+                        className="swatch-dot"
+                        style={{ backgroundColor: mat.hex }}
+                      />
+                      <span className="stockpile-name">{mat.name}</span>
+                      <span className="stockpile-count">×{count}</span>
+                    </button>
+                    {count > 0 && (
+                      <button
+                        type="button"
+                        className="stockpile-sell-btn"
+                        onClick={() => onSellStockpileCrop(cropId)}
+                        title={`Sell all ${count} stockpiled ${mat.name} for ${formatMoney(
+                          count * mat.sellValue,
+                          cur
+                        )}`}
+                      >
+                        Sell
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
       {/* Always-visible Hardware quick selectors (only unlocked hardware) */}
-      {(drainUnlocked || stoneWallUnlocked) && (
+      {(drainUnlocked || stoneWallUnlocked || timberUnlocked) && (
         <div className="hw-quick-row" role="group" aria-label="Hardware quick select">
           {drainUnlocked && (
             <>
@@ -358,6 +449,36 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             >
               <Grid3x3 size={13} className="hw-icon accent" />
               <span>Grate</span>
+            </button>
+          )}
+
+          {timberUnlocked && (
+            <button
+              type="button"
+              className={`hw-quick-btn ${selectedTool === 'hw-timber' ? 'selected' : ''}`}
+              onClick={() => onSelectTool('hw-timber')}
+              title={`Build Opaque Timber Wall — casts Shade below (${formatMoney(
+                TIMBER_WALL_COST,
+                cur
+              )}/cell)`}
+            >
+              <Trees size={13} className="hw-icon amber" />
+              <span>Timber</span>
+            </button>
+          )}
+
+          {glassUnlocked && (
+            <button
+              type="button"
+              className={`hw-quick-btn ${selectedTool === 'hw-glass' ? 'selected' : ''}`}
+              onClick={() => onSelectTool('hw-glass')}
+              title={`Build Greenhouse Glass — solid to particles, lets Sunlight pass (${formatMoney(
+                GLASS_WALL_COST,
+                cur
+              )}/cell)`}
+            >
+              <Sun size={13} className="hw-icon accent" />
+              <span>Glass</span>
             </button>
           )}
 
@@ -476,7 +597,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             />
           )}
 
-          {(drainUnlocked || magicWallsUnlocked || stoneWallUnlocked) && (() => {
+          {(drainUnlocked || magicWallsUnlocked || stoneWallUnlocked || timberUnlocked) && (() => {
             const visibleHwCats = HW_ERASER_CATEGORIES.filter((cat) => {
               const locked =
                 (cat.key === 'drain' && !drainUnlocked) ||
@@ -509,11 +630,15 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                     const active = hardwareEraseFilter[cat.key];
                     const label =
                       cat.key === 'wall'
-                        ? !world.supportsStoneWalls
-                          ? 'Magic Wall'
-                          : grateUnlocked
-                            ? 'Wall/Grate'
-                            : 'Wall'
+                        ? world.supportsTimberWalls
+                          ? glassUnlocked
+                            ? 'Timber/Glass'
+                            : 'Timber'
+                          : !world.supportsStoneWalls
+                            ? 'Magic Wall'
+                            : grateUnlocked
+                              ? 'Wall/Grate'
+                              : 'Wall'
                         : cat.label;
                     return (
                       <button

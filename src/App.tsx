@@ -4,6 +4,7 @@ import {
   Cpu,
   Download,
   FlaskConical,
+  Flower2,
   Layers,
   Maximize2,
   Minimize2,
@@ -35,7 +36,10 @@ import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
+  DrainMode,
   DrainNode,
+  GLASS_UNLOCK_PHASE,
+  GLASS_WALL_COST,
   GRATE_COST,
   GRATE_UNLOCK_PHASE,
   HardwareEraseFilter,
@@ -50,6 +54,8 @@ import {
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
   SpoutNode,
+  TIMBER_UNLOCK_PHASE,
+  TIMBER_WALL_COST,
   WALL_COST,
   WALL_UNLOCK_PHASE,
   WallType,
@@ -134,6 +140,7 @@ function buildSimFromWorldSave(
   if (sim.width !== tier.size || sim.height !== tier.size) {
     sim.resize(tier.size, tier.size);
   }
+  sim.loadStockpile(saved.stockpile);
   return sim;
 }
 
@@ -347,6 +354,10 @@ export const App: React.FC = () => {
       materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
     }))
   );
+  const [stockpile, setStockpile] = useState<Record<number, number>>(() =>
+    simRef.current.getStockpileSnapshot()
+  );
+  const [placementDrainMode, setPlacementDrainMode] = useState<DrainMode>('sell');
   const [magicGateClosed, setMagicGateClosed] = useState<[boolean, boolean, boolean]>(
     () => [
       simRef.current.isMagicGateClosed(0),
@@ -516,6 +527,7 @@ export const App: React.FC = () => {
           { ...sim.magicGates[1] },
           { ...sim.magicGates[2] },
         ],
+        stockpile: sim.getStockpileSnapshot(),
         blueprints: overrides?.blueprints ?? blueprints,
       };
     },
@@ -636,6 +648,7 @@ export const App: React.FC = () => {
     ]);
     setCanUndoWalls(sim.canUndoWalls);
     setCanRedoWalls(sim.canRedoWalls);
+    setStockpile(sim.getStockpileSnapshot());
     setSummary(sim.getSummary());
     setSelectedHardware((prev) => {
       if (!prev) return null;
@@ -723,6 +736,7 @@ export const App: React.FC = () => {
       };
       setSellFilterOpen(false);
       setSelectedTool(nextWorldDef.starterMaterialId);
+      setPlacementDrainMode('sell');
       setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
       setPendingRiftIn(null);
       setSelectedHardware(null);
@@ -910,7 +924,8 @@ export const App: React.FC = () => {
         x,
         y,
         placementDrainFilter,
-        moneyRef.current
+        moneyRef.current,
+        placementDrainMode
       );
       if (!res) {
         showToast('Too close to another device', '#fb923c');
@@ -926,7 +941,73 @@ export const App: React.FC = () => {
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
-    [placementDrainFilter, cur, showToast, syncHardwareSnapshots, persistNow]
+    [
+      placementDrainFilter,
+      placementDrainMode,
+      cur,
+      showToast,
+      syncHardwareSnapshots,
+      persistNow,
+    ]
+  );
+
+  const handleSetDrainMode = useCallback(
+    (id: number, mode: DrainMode) => {
+      if (!simRef.current.setDrainMode(id, mode)) return;
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleHarvestStockpile = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim.world.supportsStockpile) return;
+    const res = sim.harvestStockpile();
+    if (res.collected === 0) return;
+    soundEngine.playHardwarePlace();
+    setStockpile(sim.getStockpileSnapshot());
+    setSummary(sim.getSummary());
+    showToast(
+      `Harvested ${res.collected.toLocaleString()} crops into Stockpile`,
+      sim.world.accentColor
+    );
+    persistNow();
+  }, [showToast, persistNow]);
+
+  const handleSellStockpileCrop = useCallback(
+    (matId: CellMaterialId) => {
+      const sim = simRef.current;
+      if (!sim.world.supportsStockpile) return;
+      const res = sim.sellStockpile(matId);
+      if (res.particlesSold === 0) return;
+      const nextMoney = moneyRef.current + res.totalValue;
+      const nextLifetime = lifetimeEarnedRef.current + res.totalValue;
+      const nextSold = totalSoldParticlesRef.current + res.particlesSold;
+      moneyRef.current = nextMoney;
+      lifetimeEarnedRef.current = nextLifetime;
+      totalSoldParticlesRef.current = nextSold;
+      setMoney(nextMoney);
+      setLifetimeEarned(nextLifetime);
+      setTotalSoldParticles(nextSold);
+      setSellPop({ id: Date.now() + Math.random(), amount: res.totalValue });
+      soundEngine.playSell();
+      setStockpile(sim.getStockpileSnapshot());
+      const matName = sim.world.materials[matId]?.name ?? 'crops';
+      showToast(
+        `Sold ${res.particlesSold.toLocaleString()} stockpiled ${matName} for ${formatMoney(
+          res.totalValue,
+          sim.world.currencySymbol
+        )}`,
+        '#4ade80'
+      );
+      persistNow({
+        money: nextMoney,
+        lifetimeEarned: nextLifetime,
+        totalSoldParticles: nextSold,
+      });
+    },
+    [showToast, persistNow]
   );
 
   const handlePlaceSpout = useCallback(
@@ -1335,6 +1416,19 @@ export const App: React.FC = () => {
         );
       }
 
+      if (wDef.supportsStockpile) {
+        setStockpile((prev) => {
+          let changed = false;
+          for (const cropId of wDef.stockpileMaterialIds) {
+            if ((prev[cropId] ?? 0) !== sim.getStockpileCount(cropId)) {
+              changed = true;
+              break;
+            }
+          }
+          return changed ? sim.getStockpileSnapshot() : prev;
+        });
+      }
+
       let discoveredNew = false;
 
       if (formedMaterials.length > 0) {
@@ -1399,8 +1493,25 @@ export const App: React.FC = () => {
   const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const grateUnlocked = world.supportsGrates && phase >= GRATE_UNLOCK_PHASE;
-  const anyWallUnlocked = stoneWallUnlocked || grateUnlocked || magicWallsUnlocked;
-  const hardwareTabUnlocked = drainUnlocked || magicWallsUnlocked || stoneWallUnlocked;
+  const timberUnlocked = world.supportsTimberWalls && phase >= TIMBER_UNLOCK_PHASE;
+  const glassUnlocked = world.supportsGlassWalls && phase >= GLASS_UNLOCK_PHASE;
+  const anyWallUnlocked =
+    stoneWallUnlocked ||
+    grateUnlocked ||
+    timberUnlocked ||
+    glassUnlocked ||
+    magicWallsUnlocked;
+  const hardwareTabUnlocked =
+    drainUnlocked || magicWallsUnlocked || stoneWallUnlocked || timberUnlocked;
+
+  const gridCropCount = useMemo(() => {
+    if (!world.supportsStockpile) return 0;
+    let total = 0;
+    for (const cropId of world.stockpileMaterialIds) {
+      total += summary.counts[cropId] ?? 0;
+    }
+    return total;
+  }, [world, summary]);
 
   const effectiveSellHardwareFilter = useMemo<HardwareEraseFilter>(
     () => ({
@@ -1892,6 +2003,7 @@ export const App: React.FC = () => {
     setSellHardwareFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilterOpen(false);
     setPlacementDrainFilter({ ...DEFAULT_DRAIN_FILTER });
+    setPlacementDrainMode('sell');
     setPlacementRiftFilter({ ...DEFAULT_RIFT_FILTER });
     setPendingRiftIn(null);
     setPlacementSpoutMaterial(defaultWorldDef.starterMaterialId);
@@ -1899,6 +2011,7 @@ export const App: React.FC = () => {
     setDrains([]);
     setSpouts([]);
     setRifts([]);
+    setStockpile({});
     setMagicGateClosed([true, true, true]);
     setCanUndoWalls(false);
     setCanRedoWalls(false);
@@ -2047,6 +2160,7 @@ export const App: React.FC = () => {
         setSettingsOpen(false);
         setResetTaps(0);
         setSelectedTool(nextWorldDef.starterMaterialId);
+        setPlacementDrainMode('sell');
         setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
         setPendingRiftIn(null);
         setSelectedHardware(null);
@@ -2158,6 +2272,12 @@ export const App: React.FC = () => {
         e.preventDefault();
         handleSellWorkspace();
       } else if (
+        world.supportsStockpile &&
+        (e.key === 'h' || e.key === 'H')
+      ) {
+        e.preventDefault();
+        handleHarvestStockpile();
+      } else if (
         magicWallsUnlocked &&
         phase >= MAGIC_WALL_META[0].unlockPhase &&
         (e.key === 'z' || e.key === 'Z')
@@ -2198,6 +2318,7 @@ export const App: React.FC = () => {
     handleRedoWalls,
     handleNudgeHardware,
     handleSellWorkspace,
+    handleHarvestStockpile,
     handleToggleMagicGate,
   ]);
 
@@ -2296,7 +2417,9 @@ export const App: React.FC = () => {
 
   const hoverReadout = (() => {
     if (!hoverInspect) return null;
-    const { x, y, materialId, wallType, hardware } = hoverInspect;
+    const { x, y, materialId, wallType, sunlit, hardware } = hoverInspect;
+    const lightTag =
+      sunlit !== undefined ? (sunlit ? ' · Sun' : ' · Shade') : '';
     if (hardware) {
       if (hardware.kind === 'drain') {
         const d = drains.find((item) => item.id === hardware.id);
@@ -2316,7 +2439,8 @@ export const App: React.FC = () => {
                 ]
                   .filter(Boolean)
                   .join('/') || 'Off';
-          return `Drain #${d.id} · ${f} · ${tier.label} @ (${d.x},${d.y})`;
+          const prefix = d.mode === 'stockpile' ? `Harvester #${d.id}` : `Drain #${d.id}`;
+          return `${prefix} · ${f} · ${tier.label} @ (${d.x},${d.y})`;
         }
       } else if (hardware.kind === 'spout') {
         const s = spouts.find((item) => item.id === hardware.id);
@@ -2345,6 +2469,12 @@ export const App: React.FC = () => {
     if (wallType === WallType.STONE) {
       return `Wall (${formatMoney(WALL_COST, cur)}) @ (${x},${y})`;
     }
+    if (wallType === WallType.TIMBER) {
+      return `Timber Wall (${formatMoney(TIMBER_WALL_COST, cur)}) · Casts Shade @ (${x},${y})`;
+    }
+    if (wallType === WallType.GLASS) {
+      return `Greenhouse Glass (${formatMoney(GLASS_WALL_COST, cur)})${lightTag} @ (${x},${y})`;
+    }
     if (wallType === WallType.GRATE) {
       const matSuffix =
         materialId !== 0 && world.materials[materialId]
@@ -2367,7 +2497,10 @@ export const App: React.FC = () => {
     }
     if (materialId !== 0 && world.materials[materialId]) {
       const m = world.materials[materialId];
-      return `${m.name} (${formatMoney(m.sellValue, cur)}) @ (${x},${y})`;
+      return `${m.name} (${formatMoney(m.sellValue, cur)})${lightTag} @ (${x},${y})`;
+    }
+    if (sunlit !== undefined) {
+      return `${sunlit ? 'Sunlight' : 'Shade'} @ (${x},${y})`;
     }
     return null;
   })();
@@ -2406,6 +2539,18 @@ export const App: React.FC = () => {
         cur
       )}/cell): blocks powders, lets liquids & gases pass`;
     }
+    if (selectedTool === 'hw-timber') {
+      return `Timber Wall (${formatMoney(
+        TIMBER_WALL_COST,
+        cur
+      )}/cell): opaque solid barrier that casts Shade below`;
+    }
+    if (selectedTool === 'hw-glass') {
+      return `Greenhouse Glass (${formatMoney(
+        GLASS_WALL_COST,
+        cur
+      )}/cell): solid barrier that lets Sunlight pass through`;
+    }
     if (
       selectedTool === 'hw-mwall-0' ||
       selectedTool === 'hw-mwall-1' ||
@@ -2419,6 +2564,13 @@ export const App: React.FC = () => {
       )}/cell): press ${meta.hotkey} to toggle Open/Closed`;
     }
     const mat = world.materials[selectedTool] ?? world.materials[world.starterMaterialId];
+    if (world.supportsStockpile && world.stockpileMaterialIds.includes(mat.id)) {
+      const stored = stockpile[mat.id] ?? 0;
+      return `${mat.name} (Stockpile: ×${stored}): dispenses free · sells ${formatMoney(
+        mat.sellValue,
+        cur
+      )}`;
+    }
     return `${mat.name}: ${
       mat.buyCost === 0
         ? `Free (sells ${cur}1)`
@@ -2469,6 +2621,8 @@ export const App: React.FC = () => {
           <div className="wallet-pill" title={`Available ${world.currencyName}`}>
             {world.currencyIcon === 'sparkles' ? (
               <Sparkles size={16} className="arcane-icon" />
+            ) : world.currencyIcon === 'flower' ? (
+              <Flower2 size={16} className="botany-icon" />
             ) : (
               <Coins size={16} className="gold-icon" />
             )}
@@ -2967,11 +3121,15 @@ export const App: React.FC = () => {
                               ? 'Spout'
                               : key === 'rift'
                                 ? 'Rift'
-                                : world.supportsStoneWalls
-                                  ? grateUnlocked
-                                    ? 'Wall/Grate'
-                                    : 'Wall'
-                                  : 'Magic Wall';
+                                : world.supportsTimberWalls
+                                  ? glassUnlocked
+                                    ? 'Timber/Glass'
+                                    : 'Timber'
+                                  : world.supportsStoneWalls
+                                    ? grateUnlocked
+                                      ? 'Wall/Grate'
+                                      : 'Wall'
+                                    : 'Magic Wall';
                         const active = sellHardwareFilter[key];
                         return (
                           <button
@@ -3066,16 +3224,30 @@ export const App: React.FC = () => {
                           style={{ backgroundColor: matA.hex }}
                         />
                         <span>{matA.name}</span>
-                        {rule.kind === 'drop-charge' ? (
-                          <span className="op">{rule.mechanicBadge ?? 'Drop'}</span>
+                        {rule.kind === 'drop-charge' || rule.kind === 'sunlight' ? (
+                          <span className="op">
+                            {rule.mechanicBadge ??
+                              (rule.kind === 'sunlight' ? 'Sun' : 'Drop')}
+                          </span>
                         ) : (
                           <>
-                            <span className="op">{rule.kind === 'aura' ? 'near' : '+'}</span>
+                            <span className="op">
+                              {rule.kind === 'aura'
+                                ? 'near'
+                                : rule.kind === 'growth'
+                                  ? 'fed'
+                                  : '+'}
+                            </span>
                             <span
                               className="swatch-dot"
                               style={{ backgroundColor: matB.hex }}
                             />
                             <span>{matB.name}</span>
+                            {rule.requiresLight && (
+                              <span className="op">
+                                ({rule.requiresLight === 'sun' ? 'Sun' : 'Shade'})
+                              </span>
+                            )}
                           </>
                         )}
                         <span className="op">→</span>
@@ -3155,6 +3327,10 @@ export const App: React.FC = () => {
               onRedoWalls={handleRedoWalls}
               magicGateClosed={magicGateClosed}
               onToggleMagicGate={handleToggleMagicGate}
+              stockpile={stockpile}
+              gridCropCount={gridCropCount}
+              onHarvestStockpile={handleHarvestStockpile}
+              onSellStockpileCrop={handleSellStockpileCrop}
             />
           </div>
         </section>
@@ -3248,6 +3424,8 @@ export const App: React.FC = () => {
                 onSelectHardware={setSelectedHardware}
                 placementDrainFilter={placementDrainFilter}
                 onTogglePlacementDrainFilter={handleTogglePlacementDrainFilter}
+                placementDrainMode={placementDrainMode}
+                onSetPlacementDrainMode={setPlacementDrainMode}
                 placementSpoutMaterial={placementSpoutMaterial}
                 onSelectPlacementSpoutMaterial={setPlacementSpoutMaterial}
                 placementRiftFilter={placementRiftFilter}
@@ -3258,7 +3436,9 @@ export const App: React.FC = () => {
                 onDowngradeDrain={handleDowngradeDrain}
                 onToggleDrainFilter={handleToggleDrainFilter}
                 onSetDrainMaterialFilter={handleSetDrainMaterialFilter}
+                onSetDrainMode={handleSetDrainMode}
                 onRemoveDrain={handleRemoveDrain}
+                stockpile={stockpile}
                 onUpgradeSpout={handleUpgradeSpout}
                 onUpgradeAllSpouts={handleUpgradeAllSpouts}
                 onDowngradeSpout={handleDowngradeSpout}

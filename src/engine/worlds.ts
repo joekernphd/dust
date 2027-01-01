@@ -2,11 +2,12 @@ import { MaterialCategory, MaterialDef, MaterialId } from './materials';
 import { ReactionDef } from './reactions';
 import { BrushTier, PhaseTier, WorkspaceTier } from './upgrades';
 
-export type WorldId = 'world1' | 'world2';
+export type WorldId = 'world1' | 'world2' | 'world3';
 /** World-agnostic flat grid cell material ID (0 = empty, 1..N = world materials) */
 export type CellMaterialId = number;
 
 export const WORLD_2_PORTAL_COST = 1_000_000_000_000;
+export const WORLD_3_PORTAL_COST = 1_000_000_000_000;
 
 export interface WorldPortalDef {
   targetWorldId: WorldId;
@@ -22,9 +23,39 @@ export interface WorldCanvasBg {
   odd: [number, number, number];
 }
 
+export type LightCondition = 'sun' | 'shade';
+
+export interface PlantGrowthRule {
+  /** Nutrient material absorbed by this living plant */
+  nutrientId: number;
+  /** Light condition required at the growing/fruiting tip */
+  requiresLight: LightCondition;
+  /** Optional stem material to grow upward until minHeightForFruit is reached */
+  stemId?: number;
+  /** Minimum connected plant height (in cells) required before fruiting */
+  minHeightForFruit: number;
+  /** Maximum stem height before stem growth stops and fruiting takes over */
+  maxStemHeight?: number;
+  /** Probability (0..1) of growing stem instead of fruiting between minHeightForFruit and maxStemHeight */
+  stemChanceBetween?: number;
+  /** Optional fruit material produced when mature */
+  fruitId?: number;
+  /** Material IDs belonging to the same connected plant structure (for capillary tracing) */
+  plantFamilyIds: number[];
+  /** Optional material ID that must be present in the connected plant before fruiting */
+  requireMaterialInFamily?: number;
+  /** Probability per tick check when nutrient touches the plant (0..1) */
+  chance: number;
+  /** Recipe ID recorded when growing stem */
+  stemRecipeId?: string;
+  /** Recipe ID recorded when blossoming fruit */
+  fruitRecipeId?: string;
+}
+
 /**
  * Extended material definition supporting World 2+ cellular automata primitives
- * (kinetic drop-charging, directional leyline currents, and catalytic rune auras).
+ * (kinetic drop-charging, directional leyline currents, catalytic rune auras,
+ * sunlight germination, and capillary plant growth).
  */
 export interface WorldMaterialDef extends Omit<MaterialDef, 'id'> {
   id: number;
@@ -48,16 +79,38 @@ export interface WorldMaterialDef extends Omit<MaterialDef, 'id'> {
     chance: number;
     recipeId: string;
   };
+  /** Whether top-down sunlight passes through this material without being blocked */
+  sunlightTransparent?: boolean;
+  /** 1-input light-driven transform (e.g., Wild Seed resting in Sunlight -> Sprout) */
+  sunlightTransform?: {
+    requires: LightCondition;
+    into: number;
+    chance: number;
+    recipeId: string;
+    requireSupported?: boolean;
+  };
+  /** Capillary growth & fruiting rules when a nutrient contacts this living plant */
+  plantGrowth?: PlantGrowthRule[];
+  /** Whether this material is a curated Layer-1 crop eligible for the Stockpile */
+  stockpileCrop?: boolean;
 }
 
-export type WorldRecipeKind = 'reaction' | 'cascade' | 'drop-charge' | 'aura';
+export type WorldRecipeKind =
+  | 'reaction'
+  | 'cascade'
+  | 'drop-charge'
+  | 'aura'
+  | 'sunlight'
+  | 'growth';
 
 export interface WorldReactionDef extends Omit<ReactionDef, 'a' | 'b' | 'product' | 'transformOnly'> {
   a: number;
   b: number;
   product: number;
   kind?: WorldRecipeKind;
-  /** Optional secondary label for special 1-input/aura mechanics (e.g. "Drop 14+ cells", "Near Ley Rune") */
+  /** Optional light requirement for pairwise reactions ('sun' or 'shade') */
+  requiresLight?: LightCondition;
+  /** Optional secondary label for special mechanics (e.g. "Drop 14+ cells", "Sunlight", "Shade") */
   mechanicBadge?: string;
   transformOnly?: { from: number; to: number };
 }
@@ -77,13 +130,15 @@ export interface WorldDef {
   accentColor: string;
   currencySymbol: string;
   currencyName: string;
-  currencyIcon: 'coins' | 'sparkles';
+  currencyIcon: 'coins' | 'sparkles' | 'flower';
   canvasBg: WorldCanvasBg;
   portalTo?: WorldPortalDef;
   starterMaterialId: CellMaterialId;
   materialCount: number;
   materials: Record<number, WorldMaterialDef>;
   baseMaterialIds: CellMaterialId[];
+  /** Curated Layer-1 Keystone crops eligible for Collect & Replace Stockpile */
+  stockpileMaterialIds: CellMaterialId[];
   /** Base materials excluded from Material Spouts (e.g. Ice in World 1) */
   spoutExcludedMaterialIds: CellMaterialId[];
   /** Solid divider material saved inside Blueprints, if any (Ice in World 1) */
@@ -100,6 +155,10 @@ export interface WorldDef {
   supportsGrates: boolean;
   supportsMagicWalls: boolean;
   supportsRifts: boolean;
+  supportsSunlight: boolean;
+  supportsTimberWalls: boolean;
+  supportsGlassWalls: boolean;
+  supportsStockpile: boolean;
   magicWallUnlockPhase: number;
   tierLabels: Record<number, string>;
 }
@@ -111,8 +170,15 @@ export function buildReactionIndexLookup(
   const lookup = new Int16Array(materialCount * materialCount).fill(-1);
   for (let i = 0; i < reactions.length; i++) {
     const rule = reactions[i];
-    // Drop-charge and aura-transmute rules are NOT pairwise contact reactions
-    if (rule.kind === 'drop-charge' || rule.kind === 'aura') continue;
+    // Drop-charge, aura, sunlight-germination, and plant-growth rules are NOT pairwise contact reactions
+    if (
+      rule.kind === 'drop-charge' ||
+      rule.kind === 'aura' ||
+      rule.kind === 'sunlight' ||
+      rule.kind === 'growth'
+    ) {
+      continue;
+    }
     lookup[rule.a * materialCount + rule.b] = i;
     lookup[rule.b * materialCount + rule.a] = i;
   }
@@ -136,7 +202,13 @@ export function getWorldUnlockedMaterialsForPhase(
 
 export function getWorldValidSpoutMaterials(world: WorldDef): Set<number> {
   const excluded = new Set(world.spoutExcludedMaterialIds);
-  return new Set(world.baseMaterialIds.filter((id) => !excluded.has(id)));
+  const valid = new Set(world.baseMaterialIds.filter((id) => !excluded.has(id)));
+  if (world.supportsStockpile) {
+    for (const cropId of world.stockpileMaterialIds) {
+      valid.add(cropId);
+    }
+  }
+  return valid;
 }
 
 export type WorldCategoryFilter = Record<MaterialCategory, boolean>;

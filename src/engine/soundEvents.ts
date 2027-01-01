@@ -26,4 +26,5 @@ export const SoundBits = {
   DROP_CHARGE: 1 << 14,
   AURA_TRANSMUTE: 1 << 15,
   RIFT_TELEPORT: 1 << 16,
+  PLANT_GROW: 1 << 17,
 } as const;

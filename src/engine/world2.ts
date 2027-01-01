@@ -1,6 +1,7 @@
 import { MAGIC_WALL_UNLOCK_PHASE } from './hardware';
 import { BRUSH_TIERS, HARDWARE_UNLOCK_PHASE, WORKSPACE_TIERS } from './upgrades';
 import {
+  WORLD_3_PORTAL_COST,
   WorldDef,
   WorldMaterialDef,
   WorldPhaseTier,
@@ -600,10 +601,19 @@ export const WORLD_2_DEF: WorldDef = {
     even: [20, 18, 38],
     odd: [15, 13, 30],
   },
+  portalTo: {
+    targetWorldId: 'world3',
+    cost: WORLD_3_PORTAL_COST,
+    requiredPhase: 4,
+    previewPhase: 3,
+    title: 'Verdant Conservatory',
+    badge: 'World 3',
+  },
   starterMaterialId: W2MaterialId.MOONSTONE,
   materialCount: W2_MATERIAL_COUNT,
   materials: W2_MATERIALS,
   baseMaterialIds: [...W2_BASE_MATERIAL_IDS],
+  stockpileMaterialIds: [],
   spoutExcludedMaterialIds: [],
   blueprintDividerMaterialId: null,
   allNonEmptyMaterials: Object.values(W2_MATERIALS).filter(
@@ -619,6 +629,10 @@ export const WORLD_2_DEF: WorldDef = {
   supportsGrates: false,
   supportsMagicWalls: true,
   supportsRifts: true,
+  supportsSunlight: false,
+  supportsTimberWalls: false,
+  supportsGlassWalls: false,
+  supportsStockpile: false,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,
   tierLabels: {
     0: 'Phase 0 — Lunar Drop',

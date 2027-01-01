@@ -36,7 +36,8 @@ const ALL_PHYSICS_BITS =
   SoundBits.REACT_TO_SOLID |
   SoundBits.DROP_CHARGE |
   SoundBits.AURA_TRANSMUTE |
-  SoundBits.RIFT_TELEPORT;
+  SoundBits.RIFT_TELEPORT |
+  SoundBits.PLANT_GROW;
 
 interface BedChannel {
   bit: number;
@@ -378,9 +379,10 @@ export class SoundEngine {
       this.addNoiseBed(ctx, granularBuf, SoundBits.REACT_TO_POWDER, 'bandpass', 1450, 2.2, 0.075);
       this.addNoiseBed(ctx, crackleBuf, SoundBits.REACT_TO_SOLID, 'bandpass', 4200, 2.8, 0.052);
 
-      // World 2 special beds (aura crinkle + distant-wind rift)
+      // World 2 & 3 special beds (aura crinkle, distant-wind rift, leafy plant growth)
       this.addNoiseBed(ctx, crackleBuf, SoundBits.AURA_TRANSMUTE, 'bandpass', 2850, 2.0, 0.038);
       this.addRiftWindBed(ctx, pinkBuf);
+      this.addNoiseBed(ctx, pinkBuf, SoundBits.PLANT_GROW, 'bandpass', 2100, 3.0, 0.036);
 
       this.initialized = true;
       return true;

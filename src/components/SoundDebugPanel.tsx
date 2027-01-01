@@ -40,11 +40,12 @@ const SOUND_GROUPS: Array<{ title: string; items: SoundTestItem[] }> = [
     ],
   },
   {
-    title: 'World 2 Specials',
+    title: 'World 2 & 3 Specials',
     items: [
       { label: 'Drop Charge', bit: SoundBits.DROP_CHARGE, hint: 'Intensifies Falling Powder (×1.85, 5800 Hz)' },
       { label: 'Aura Transmute', bit: SoundBits.AURA_TRANSMUTE, hint: '2850 Hz BP foil crinkle bed' },
       { label: 'Rift Wind', bit: SoundBits.RIFT_TELEPORT, hint: 'Slow LFO distant-wind whoosh · 0.026' },
+      { label: 'Plant Growth', bit: SoundBits.PLANT_GROW, hint: '2100 Hz BP leafy rustle · 0.036' },
     ],
   },
 ];

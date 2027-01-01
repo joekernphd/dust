@@ -59,6 +59,7 @@ export const WORLD_1_DEF: WorldDef = {
   materialCount: MATERIAL_COUNT,
   materials: world1Materials,
   baseMaterialIds: [...BASE_MATERIAL_IDS],
+  stockpileMaterialIds: [],
   spoutExcludedMaterialIds: [],
   blueprintDividerMaterialId: null,
   allNonEmptyMaterials: ALL_NON_EMPTY_MATERIALS.map((m) => world1Materials[m.id]),
@@ -75,6 +76,10 @@ export const WORLD_1_DEF: WorldDef = {
   supportsGrates: true,
   supportsMagicWalls: false,
   supportsRifts: false,
+  supportsSunlight: false,
+  supportsTimberWalls: false,
+  supportsGlassWalls: false,
+  supportsStockpile: false,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,
   tierLabels: {
     1: 'Phase 1 — Starter Reaction',

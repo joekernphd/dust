@@ -12,6 +12,7 @@ import {
   DEFAULT_RIFT_FILTER,
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
+  GLASS_WALL_COST,
   GRATE_COST,
   GRATE_UNLOCK_PHASE,
   MAGIC_WALL_COST,
@@ -20,6 +21,7 @@ import {
   RIFT_SIZE_TIERS,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
+  TIMBER_WALL_COST,
   WALL_COST,
   WALL_UNLOCK_PHASE,
   WallType,
@@ -46,8 +48,9 @@ import {
 } from './upgrades';
 import { WORLD_1_DEF } from './world1';
 import { W2MaterialId, WORLD_2_DEF } from './world2';
+import { W3MaterialId, WORLD_3_DEF } from './world3';
 import { DEFAULT_WORLD_ID, WORLDS, WORLD_ORDER, isWorldId } from './worldRegistry';
-import { WORLD_2_PORTAL_COST } from './worlds';
+import { WORLD_2_PORTAL_COST, WORLD_3_PORTAL_COST } from './worlds';
 import {
   createAllEmptyWorldStates,
   exportSavedGameJson,
@@ -2563,5 +2566,361 @@ describe('Sound event bitmask and sound settings persistence', () => {
       JSON.stringify({ ...legacy, soundEnabled: true, soundVolume: 2.5 })
     );
     expect(clamped!.soundVolume).toBe(1);
+  });
+});
+
+describe('World 3 — Verdant Conservatory (Botany)', () => {
+  it('upholds all GEMINI.md economy invariants and portal configuration', () => {
+    expect(WORLD_ORDER).toContain('world3');
+    expect(isWorldId('world3')).toBe(true);
+    expect(WORLD_2_DEF.portalTo).toBeDefined();
+    expect(WORLD_2_DEF.portalTo!.targetWorldId).toBe('world3');
+    expect(WORLD_2_DEF.portalTo!.cost).toBe(WORLD_3_PORTAL_COST);
+
+    // Free starter Wild Seed
+    const starter = WORLD_3_DEF.materials[WORLD_3_DEF.starterMaterialId];
+    expect(starter.buyCost).toBe(0);
+    expect(starter.costSum).toBe(1);
+    expect(starter.sellValue).toBe(1);
+
+    // Buyables, intermediates, and keystones
+    for (const mat of WORLD_3_DEF.allNonEmptyMaterials) {
+      if (mat.category === 'base') {
+        if (mat.id === WORLD_3_DEF.starterMaterialId) continue;
+        expect(mat.buyCost).toBeGreaterThan(0);
+        expect(mat.sellValue).toBe(mat.buyCost);
+        expect(mat.costSum).toBe(mat.buyCost);
+        expect(mat.multiplier).toBe(1);
+      } else if (mat.category === 'intermediate') {
+        expect(mat.multiplier).toBe(1);
+        expect(mat.sellValue).toBe(mat.costSum);
+      } else if (mat.category === 'keystone') {
+        expect(mat.multiplier).toBeGreaterThan(1);
+        expect(mat.sellValue).toBeCloseTo(mat.costSum * mat.multiplier, 6);
+      }
+    }
+
+    // All pairwise, sunlight, and living growth rules are strictly non-negative
+    for (const rule of WORLD_3_DEF.reactions) {
+      const a = WORLD_3_DEF.materials[rule.a];
+      const b = WORLD_3_DEF.materials[rule.b];
+      const prod = WORLD_3_DEF.materials[rule.product];
+      if (rule.kind === 'sunlight') {
+        expect(prod.costSum).toBe(a.costSum);
+        expect(prod.sellValue).toBeGreaterThanOrEqual(a.sellValue);
+      } else if (rule.kind === 'growth') {
+        // Living plant cell is preserved; nutrient b is consumed to produce prod
+        expect(prod.costSum).toBe(b.costSum);
+        expect(prod.sellValue).toBeGreaterThanOrEqual(b.sellValue);
+      } else {
+        expect(prod.costSum).toBe(a.costSum + b.costSum);
+        expect(prod.sellValue).toBeGreaterThanOrEqual(a.sellValue + b.sellValue);
+      }
+    }
+
+    // Strict 2-layer M1 x M2 compounding: Ambrosia combines all 5 base materials at 35x
+    const ambrosia = WORLD_3_DEF.materials[W3MaterialId.AMBROSIA];
+    expect(ambrosia.multiplier).toBe(35);
+    expect(ambrosia.costSum).toBe(
+      WORLD_3_DEF.materials[W3MaterialId.WORLDFRUIT].costSum +
+        WORLD_3_DEF.materials[W3MaterialId.STARFRUIT].costSum
+    );
+    expect(ambrosia.sellValue).toBe(ambrosia.costSum * 35);
+  });
+
+  it('propagates top-down Sunlight through Glass & Rainwater while Timber & solids cast Shade', () => {
+    const sim = new DustSimulation(12, 14, WORLD_3_DEF);
+
+    // Timber wall at (3, 4) casts shade on (3, 5..13)
+    const timberRes = sim.paintWallDisc(3, 4, 0, 1_000, WallType.TIMBER);
+    expect(timberRes.placed).toBe(1);
+    expect(timberRes.spent).toBe(TIMBER_WALL_COST);
+
+    // Glass wall at (7, 4) lets Sunlight straight through to (7, 5..13)
+    const glassRes = sim.paintWallDisc(7, 4, 0, 1_000, WallType.GLASS);
+    expect(glassRes.placed).toBe(1);
+    expect(glassRes.spent).toBe(GLASS_WALL_COST);
+
+    // Transparent Rainwater at (7, 6) keeps Sunlight passing below
+    sim.setCell(sim.index(7, 6), W3MaterialId.RAINWATER);
+    // Opaque Sun Vine at (9, 6) receives Sunlight at (9, 6) and casts Shade at (9, 7..13)
+    sim.setCell(sim.index(9, 6), W3MaterialId.SUN_VINE);
+
+    sim.recomputeSunlight();
+    expect(sim.sunlight[sim.index(3, 3)]).toBe(1);
+    expect(sim.sunlight[sim.index(3, 4)]).toBe(0);
+    expect(sim.sunlight[sim.index(3, 8)]).toBe(0);
+
+    expect(sim.sunlight[sim.index(7, 4)]).toBe(1);
+    expect(sim.sunlight[sim.index(7, 6)]).toBe(1);
+    expect(sim.sunlight[sim.index(7, 10)]).toBe(1);
+
+    expect(sim.sunlight[sim.index(9, 6)]).toBe(1);
+    expect(sim.sunlight[sim.index(9, 7)]).toBe(0);
+
+    // Timber & Glass walls are rejected in Worlds 1 & 2
+    const w1 = new DustSimulation(10, 10, WORLD_1_DEF);
+    expect(w1.paintWallDisc(5, 5, 0, 1_000, WallType.TIMBER).placed).toBe(0);
+    expect(w1.paintWallDisc(5, 5, 0, 1_000, WallType.GLASS).placed).toBe(0);
+    const w2 = new DustSimulation(10, 10, WORLD_2_DEF);
+    expect(w2.paintWallDisc(5, 5, 0, 1_000, WallType.TIMBER).placed).toBe(0);
+    expect(w2.paintWallDisc(5, 5, 0, 1_000, WallType.GLASS).placed).toBe(0);
+  });
+
+  it('germinates sunlit Wild Seed into Sprout and grows Sun Vine & Sunberry via capillary irrigation', () => {
+    const sim = new DustSimulation(16, 16, WORLD_3_DEF);
+    // Shaded Wild Seed under Timber roof must NOT germinate
+    sim.paintWallLine(1, 3, 5, 3, 0, 10_000, WallType.TIMBER);
+    sim.setCell(sim.index(3, 15), W3MaterialId.WILD_SEED);
+    // Sunlit Wild Seed in open column (11, 15) germinates into Sprout
+    sim.setCell(sim.index(11, 15), W3MaterialId.WILD_SEED);
+
+    let sawGrowBit = false;
+    for (let t = 0; t < 60; t++) {
+      const res = sim.step(0);
+      if ((res.soundMask & SoundBits.PLANT_GROW) !== 0) sawGrowBit = true;
+    }
+    expect(sim.cells[sim.index(3, 15)]).toBe(W3MaterialId.WILD_SEED);
+    expect(sim.cells[sim.index(11, 15)]).toBe(W3MaterialId.SPROUT);
+    expect(sawGrowBit).toBe(true);
+
+    // Resting Sprout with no nutrients emits silent soundMask === 0
+    const restRes = sim.step(0);
+    expect(restRes.soundMask).toBe(SoundBits.NONE);
+
+    // Irrigate the sunlit Sprout with Rainwater -> grows Sun Vine upward and blossoms Sunberries
+    for (let x = 9; x <= 13; x++) {
+      for (let y = 13; y <= 15; y++) {
+        if (sim.cells[sim.index(x, y)] === 0) {
+          sim.setCell(sim.index(x, y), W3MaterialId.RAINWATER);
+        }
+      }
+    }
+    for (let t = 0; t < 160; t++) {
+      sim.step(0);
+    }
+    expect(sim.getCount(W3MaterialId.SUN_VINE)).toBeGreaterThanOrEqual(2);
+    expect(sim.getCount(W3MaterialId.SUNBERRY)).toBeGreaterThan(0);
+  });
+
+  it('grows shaded Mulch -> Mycelium -> Mooncap and gates Royal Wine & Ambrosia to Shade', () => {
+    const sim = new DustSimulation(20, 16, WORLD_3_DEF);
+    // Build an opaque Timber roof across left half (x = 1..8, y = 2)
+    sim.paintWallLine(1, 2, 8, 2, 0, 10_000, WallType.TIMBER);
+
+    // Shaded Wild Seed + Rainwater -> Mulch
+    sim.setCell(sim.index(4, 15), W3MaterialId.WILD_SEED);
+    sim.setCell(sim.index(4, 14), W3MaterialId.RAINWATER);
+    for (let t = 0; t < 40; t++) sim.step(0);
+    expect(sim.getCount(W3MaterialId.MULCH)).toBe(1);
+
+    // Shaded Mulch + Humus -> Mycelium, then Humus -> Mooncap
+    sim.setCell(sim.index(4, 13), W3MaterialId.HUMUS);
+    for (let t = 0; t < 50; t++) sim.step(0);
+    expect(sim.getCount(W3MaterialId.MYCELIUM)).toBe(1);
+
+    sim.setCell(sim.index(4, 13), W3MaterialId.HUMUS);
+    sim.setCell(sim.index(5, 15), W3MaterialId.HUMUS);
+    for (let t = 0; t < 60; t++) sim.step(0);
+    expect(sim.getCount(W3MaterialId.MOONCAP)).toBeGreaterThan(0);
+
+    // Shade-gated Royal Wine & Ambrosia: do NOT react in Sunlight, DO react in Shade
+    const brewSim = new DustSimulation(20, 12, WORLD_3_DEF);
+    brewSim.paintWallLine(1, 2, 8, 2, 0, 10_000, WallType.TIMBER);
+    // Sunlit right side: Starfruit + Mooncap and Worldfruit + Starfruit must stay unreacted
+    brewSim.setCell(brewSim.index(13, 11), W3MaterialId.STARFRUIT);
+    brewSim.setCell(brewSim.index(13, 10), W3MaterialId.MOONCAP);
+    brewSim.setCell(brewSim.index(16, 11), W3MaterialId.WORLDFRUIT);
+    brewSim.setCell(brewSim.index(16, 10), W3MaterialId.STARFRUIT);
+    // Shaded left side: Starfruit + Mooncap -> Royal Wine, Worldfruit + Starfruit -> Ambrosia
+    brewSim.setCell(brewSim.index(3, 11), W3MaterialId.STARFRUIT);
+    brewSim.setCell(brewSim.index(3, 10), W3MaterialId.MOONCAP);
+    brewSim.setCell(brewSim.index(6, 11), W3MaterialId.WORLDFRUIT);
+    brewSim.setCell(brewSim.index(6, 10), W3MaterialId.STARFRUIT);
+
+    for (let t = 0; t < 40; t++) brewSim.step(0);
+    expect(brewSim.getCount(W3MaterialId.ROYAL_WINE)).toBe(1);
+    expect(brewSim.getCount(W3MaterialId.AMBROSIA)).toBe(1);
+    // Sunlit pairs remain unreacted
+    expect(brewSim.getCount(W3MaterialId.MOONCAP)).toBe(1);
+    expect(brewSim.getCount(W3MaterialId.WORLDFRUIT)).toBe(1);
+  });
+
+  it('requires tall sunlit Sun Vines (height >= 5) for Vital Sap -> Worldfruit', () => {
+    const sim = new DustSimulation(20, 16, WORLD_3_DEF);
+    // Separate left (short vine) and right (tall vine) chambers so liquid Vital Sap stays contained
+    sim.paintWallLine(9, 10, 9, 15, 0, 10_000, WallType.TIMBER);
+
+    // Short Sun Vine (height 3) at x = 4
+    sim.setCell(sim.index(4, 15), W3MaterialId.SPROUT);
+    sim.setCell(sim.index(4, 14), W3MaterialId.SUN_VINE);
+    sim.setCell(sim.index(4, 13), W3MaterialId.SUN_VINE);
+    sim.setCell(sim.index(5, 15), W3MaterialId.VITAL_SAP);
+
+    for (let t = 0; t < 40; t++) sim.step(0);
+    expect(sim.getCount(W3MaterialId.WORLDFRUIT)).toBe(0);
+
+    // Tall Sun Vine (height 5) at x = 14
+    sim.setCell(sim.index(14, 15), W3MaterialId.SPROUT);
+    sim.setCell(sim.index(14, 14), W3MaterialId.SUN_VINE);
+    sim.setCell(sim.index(14, 13), W3MaterialId.SUN_VINE);
+    sim.setCell(sim.index(14, 12), W3MaterialId.SUN_VINE);
+    sim.setCell(sim.index(14, 11), W3MaterialId.SUN_VINE);
+    sim.setCell(sim.index(15, 15), W3MaterialId.VITAL_SAP);
+
+    for (let t = 0; t < 50; t++) sim.step(0);
+    expect(sim.getCount(W3MaterialId.WORLDFRUIT)).toBe(1);
+  });
+
+  it('conserves exact net worth across Stockpile Harvest, Paint, Erase, Sell, Harvester Drains & Dispenser Spouts', () => {
+    const sim = new DustSimulation(24, 24, WORLD_3_DEF);
+    sim.setCell(sim.index(4, 23), W3MaterialId.SUNBERRY);
+    sim.setCell(sim.index(5, 23), W3MaterialId.STARFRUIT);
+    sim.setCell(sim.index(6, 23), W3MaterialId.AMBROSIA); // Layer-2 keystone: NOT a stockpile crop
+
+    const initialNetWorth = sim.getSummary().totalValue + sim.getTotalStockpileValue();
+    const harvestRes = sim.harvestStockpile();
+    expect(harvestRes.collected).toBe(2);
+    expect(sim.getStockpileCount(W3MaterialId.SUNBERRY)).toBe(1);
+    expect(sim.getStockpileCount(W3MaterialId.STARFRUIT)).toBe(1);
+    expect(sim.getCount(W3MaterialId.AMBROSIA)).toBe(1);
+    expect(sim.getSummary().totalValue + sim.getTotalStockpileValue()).toBe(initialNetWorth);
+
+    // Painting from Stockpile spends 0 wallet currency and decrements Stockpile
+    const paintRes = sim.paintDisc(10, 23, 0, W3MaterialId.STARFRUIT, 0);
+    expect(paintRes.placed).toBe(1);
+    expect(paintRes.spent).toBe(0);
+    expect(sim.getStockpileCount(W3MaterialId.STARFRUIT)).toBe(0);
+    expect(sim.getSummary().totalValue + sim.getTotalStockpileValue()).toBe(initialNetWorth);
+
+    // Erasing the dispensed crop refunds exact sellValue to wallet (net worth conserved)
+    const eraseRes = sim.eraseDisc(10, 23, 0, ALL_ERASER_FILTER);
+    expect(eraseRes.removed).toBe(1);
+    expect(eraseRes.refunded).toBe(WORLD_3_DEF.materials[W3MaterialId.STARFRUIT].sellValue);
+    expect(
+      eraseRes.refunded + sim.getSummary().totalValue + sim.getTotalStockpileValue()
+    ).toBe(initialNetWorth);
+
+    // Liquidating remaining Stockpile yields exact sellValue
+    const sellStockRes = sim.sellStockpile();
+    expect(sellStockRes.particlesSold).toBe(1);
+    expect(sellStockRes.totalValue).toBe(WORLD_3_DEF.materials[W3MaterialId.SUNBERRY].sellValue);
+    expect(sim.getTotalStockpileCount()).toBe(0);
+
+    // Automated Harvester Drain -> Stockpile -> Dispenser Spout
+    const autoSim = new DustSimulation(24, 24, WORLD_3_DEF);
+    const drainPlaced = autoSim.placeDrain(
+      5,
+      12,
+      DEFAULT_DRAIN_FILTER,
+      DRAIN_BASE_COST,
+      'stockpile'
+    );
+    expect(drainPlaced).not.toBeNull();
+    expect(drainPlaced!.node.mode).toBe('stockpile');
+
+    const spoutPlaced = autoSim.placeSpout(
+      16,
+      10,
+      W3MaterialId.STARFRUIT,
+      SPOUT_BASE_COST
+    );
+    expect(spoutPlaced).not.toBeNull();
+
+    // Place 1 Starfruit (eligible) and 1 Ambrosia (non-stockpile) in Harvester Drain footprint
+    autoSim.setCell(autoSim.index(5, 12), W3MaterialId.STARFRUIT);
+    autoSim.setCell(autoSim.index(6, 12), W3MaterialId.AMBROSIA);
+    const step1 = autoSim.step(0);
+    expect(step1.autoSoldParticles).toBe(0);
+    expect(step1.autoStockpiledParticles).toBe(1);
+    expect(autoSim.getStockpileCount(W3MaterialId.STARFRUIT)).toBe(1);
+    expect(autoSim.getCount(W3MaterialId.AMBROSIA)).toBe(1);
+
+    // Step until Dispenser Spout fires (interval = 4 ticks) with 0 wallet funds -> emits free from Stockpile
+    let spentTotal = 0;
+    for (let t = 0; t < 4; t++) {
+      spentTotal += autoSim.step(0).autoSpentValue;
+    }
+    expect(spentTotal).toBe(0);
+    expect(autoSim.getStockpileCount(W3MaterialId.STARFRUIT)).toBe(0);
+    expect(autoSim.getCount(W3MaterialId.STARFRUIT)).toBe(1);
+  });
+
+  it('persists World 3 Blueprints, Timber/Glass walls, Harvester Drains & Stockpile backwards-compatibly', () => {
+    const sim = new DustSimulation(41, 41, WORLD_3_DEF);
+    sim.paintWallLine(5, 10, 12, 10, 0, 100_000, WallType.TIMBER);
+    sim.paintWallLine(15, 10, 22, 10, 0, 100_000, WallType.GLASS);
+    sim.setCell(sim.index(18, 40), W3MaterialId.SUN_VINE);
+    sim.placeDrain(8, 20, DEFAULT_DRAIN_FILTER, DRAIN_BASE_COST, 'stockpile');
+    sim.placeSpout(20, 20, W3MaterialId.STARFRUIT, SPOUT_BASE_COST);
+
+    const bp = captureBlueprint(sim, 0, 0, 'Botany Test');
+    expect(bp.timberWallCount).toBe(8);
+    expect(bp.glassWallCount).toBe(8);
+    expect(bp.drains[0].mode).toBe('stockpile');
+
+    const check = canLoadBlueprint(bp, {
+      phase: 4,
+      maxWorkspaceLevel: 0,
+      money: 1_000_000_000,
+      sim,
+    });
+    expect(check.ok).toBe(true);
+
+    const target = new DustSimulation(41, 41, WORLD_3_DEF);
+    const startMoney = 2_000_000_000;
+    const applied = applyBlueprint(target, bp);
+    const endMoney = startMoney + applied.netMoneyDelta;
+    const endAssets = target.getSummary().totalValue + computeHardwareRefundValue(target);
+    expect(endMoney + endAssets).toBe(startMoney);
+    expect(target.drains[0].mode).toBe('stockpile');
+    expect(target.spouts[0].materialId).toBe(W3MaterialId.STARFRUIT);
+    expect(target.cells[target.index(18, 40)]).toBe(W3MaterialId.SUN_VINE);
+
+    // Save export/import preserves World 3 stockpile, Timber/Glass, and legacy migration
+    const worlds = createAllEmptyWorldStates();
+    worlds.world3.phase = 4;
+    worlds.world3.wallsBase64 = encodeUint8Base64(target.walls);
+    worlds.world3.drains = target.drains;
+    worlds.world3.spouts = target.spouts;
+    worlds.world3.stockpile = {
+      [W3MaterialId.SUNBERRY]: 12,
+      [W3MaterialId.STARFRUIT]: 5,
+    };
+    const exported = exportSavedGameJson({
+      version: 2,
+      activeWorld: 'world3',
+      unlockedWorlds: ['world1', 'world2', 'world3'],
+      wideMode: true,
+      worlds,
+    });
+    const parsed = parseSavedAppStateJson(exported);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.activeWorld).toBe('world3');
+    expect(parsed!.worlds.world3.stockpile).toEqual({
+      [W3MaterialId.SUNBERRY]: 12,
+      [W3MaterialId.STARFRUIT]: 5,
+    });
+    expect(parsed!.worlds.world3.drains[0].mode).toBe('stockpile');
+    const decodedW3Walls = decodeUint8Base64(parsed!.worlds.world3.wallsBase64);
+    expect(decodedW3Walls[target.index(6, 10)]).toBe(WallType.TIMBER);
+    expect(decodedW3Walls[target.index(16, 10)]).toBe(WallType.GLASS);
+
+    // Legacy 2-world save without `world3` migrates cleanly with empty World 3 state
+    const legacy2World = {
+      version: 2,
+      activeWorld: 'world2',
+      unlockedWorlds: ['world1', 'world2'],
+      wideMode: true,
+      worlds: {
+        world1: worlds.world1,
+        world2: worlds.world2,
+      },
+    };
+    const migrated = parseSavedAppStateJson(JSON.stringify(legacy2World));
+    expect(migrated).not.toBeNull();
+    expect(migrated!.worlds.world3.money).toBe(0);
+    expect(migrated!.worlds.world3.phase).toBe(0);
+    expect(migrated!.worlds.world3.stockpile).toEqual({});
   });
 });

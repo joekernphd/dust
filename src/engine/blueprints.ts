@@ -3,6 +3,7 @@ import {
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
   DrainNode,
+  GLASS_UNLOCK_PHASE,
   GRATE_UNLOCK_PHASE,
   MAGIC_WALL_META,
   MAGIC_WALL_UNLOCK_PHASE,
@@ -15,6 +16,7 @@ import {
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
   SpoutNode,
+  TIMBER_UNLOCK_PHASE,
   WALL_COST,
   WALL_UNLOCK_PHASE,
   WallType,
@@ -42,6 +44,8 @@ export interface ReactorBlueprint {
   stoneWallCount?: number;
   grateWallCount?: number;
   magicWallCount?: number;
+  timberWallCount?: number;
+  glassWallCount?: number;
   wallValue?: number;
   iceCount: number;
   drains: DrainNode[];
@@ -125,21 +129,35 @@ export function inspectWallMask(
   maxLen: number,
   supportsMagicWalls: boolean,
   supportsStoneWalls = true,
-  supportsGrates = false
+  supportsGrates = false,
+  supportsTimberWalls = false,
+  supportsGlassWalls = false
 ): {
   wallCount: number;
   stoneWallCount: number;
   grateWallCount: number;
   magicWallCount: number;
+  timberWallCount: number;
+  glassWallCount: number;
   wallValue: number;
 } {
   let wallCount = 0;
   let stoneWallCount = 0;
   let grateWallCount = 0;
   let magicWallCount = 0;
+  let timberWallCount = 0;
+  let glassWallCount = 0;
   let wallValue = 0;
   if (!rawWalls) {
-    return { wallCount, stoneWallCount, grateWallCount, magicWallCount, wallValue };
+    return {
+      wallCount,
+      stoneWallCount,
+      grateWallCount,
+      magicWallCount,
+      timberWallCount,
+      glassWallCount,
+      wallValue,
+    };
   }
   const len = Math.min(maxLen, rawWalls.length);
   for (let i = 0; i < len; i++) {
@@ -151,6 +169,8 @@ export function inspectWallMask(
         rawW === WallType.MAGIC_BLUE ||
         rawW === WallType.MAGIC_GOLD);
     const isGrate = supportsGrates && rawW === WallType.GRATE;
+    const isTimber = supportsTimberWalls && rawW === WallType.TIMBER;
+    const isGlass = supportsGlassWalls && rawW === WallType.GLASS;
     if (isMagic) {
       wallCount++;
       magicWallCount++;
@@ -159,13 +179,29 @@ export function inspectWallMask(
       wallCount++;
       grateWallCount++;
       wallValue += getWallCellCost(WallType.GRATE);
+    } else if (isTimber) {
+      wallCount++;
+      timberWallCount++;
+      wallValue += getWallCellCost(WallType.TIMBER);
+    } else if (isGlass) {
+      wallCount++;
+      glassWallCount++;
+      wallValue += getWallCellCost(WallType.GLASS);
     } else if (supportsStoneWalls) {
       wallCount++;
       stoneWallCount++;
       wallValue += getWallCellCost(WallType.STONE);
     }
   }
-  return { wallCount, stoneWallCount, grateWallCount, magicWallCount, wallValue };
+  return {
+    wallCount,
+    stoneWallCount,
+    grateWallCount,
+    magicWallCount,
+    timberWallCount,
+    glassWallCount,
+    wallValue,
+  };
 }
 
 export function inspectCellMask(
@@ -188,7 +224,13 @@ export function inspectCellMask(
   for (let i = 0; i < len; i++) {
     const mat = rawCells[i];
     if (mat === 0 || mat >= matCount) continue;
-    if (rawWalls !== null && i < rawWalls.length && rawWalls[i] === WallType.STONE) {
+    if (
+      rawWalls !== null &&
+      i < rawWalls.length &&
+      (rawWalls[i] === WallType.STONE ||
+        rawWalls[i] === WallType.TIMBER ||
+        rawWalls[i] === WallType.GLASS)
+    ) {
       continue;
     }
     const def = materials[mat];
@@ -252,7 +294,9 @@ export function captureBlueprint(
     len,
     world.supportsMagicWalls,
     world.supportsStoneWalls,
-    world.supportsGrates
+    world.supportsGrates,
+    world.supportsTimberWalls,
+    world.supportsGlassWalls
   );
   const cellStats = inspectCellMask(sim.cells, sim.walls, len, world);
 
@@ -301,6 +345,8 @@ export function captureBlueprint(
     stoneWallCount: wallStats.stoneWallCount,
     grateWallCount: wallStats.grateWallCount,
     magicWallCount: wallStats.magicWallCount,
+    timberWallCount: wallStats.timberWallCount,
+    glassWallCount: wallStats.glassWallCount,
     wallValue: wallStats.wallValue,
     iceCount: 0,
     drains,
@@ -346,11 +392,20 @@ export function canLoadBlueprint(
 
   const stoneCount =
     bp.stoneWallCount ??
-    (bp.magicWallCount || bp.grateWallCount
-      ? bp.wallCount - (bp.magicWallCount ?? 0) - (bp.grateWallCount ?? 0)
+    (bp.magicWallCount ||
+    bp.grateWallCount ||
+    bp.timberWallCount ||
+    bp.glassWallCount
+      ? bp.wallCount -
+        (bp.magicWallCount ?? 0) -
+        (bp.grateWallCount ?? 0) -
+        (bp.timberWallCount ?? 0) -
+        (bp.glassWallCount ?? 0)
       : bp.wallCount);
   const grateCount = bp.grateWallCount ?? 0;
   const magicCount = bp.magicWallCount ?? 0;
+  const timberCount = bp.timberWallCount ?? 0;
+  const glassCount = bp.glassWallCount ?? 0;
 
   if (magicCount > 0) {
     if (phase < MAGIC_WALL_UNLOCK_PHASE) {
@@ -373,6 +428,18 @@ export function canLoadBlueprint(
   }
   if (grateCount > 0 && phase < GRATE_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${GRATE_UNLOCK_PHASE} (Grates)` };
+  }
+  if (timberCount > 0 && !world.supportsTimberWalls) {
+    return { ok: false, reason: 'Timber Walls are not available in this world' };
+  }
+  if (timberCount > 0 && phase < TIMBER_UNLOCK_PHASE) {
+    return { ok: false, reason: `Requires Phase ${TIMBER_UNLOCK_PHASE} (Timber Walls)` };
+  }
+  if (glassCount > 0 && !world.supportsGlassWalls) {
+    return { ok: false, reason: 'Greenhouse Glass is not available in this world' };
+  }
+  if (glassCount > 0 && phase < GLASS_UNLOCK_PHASE) {
+    return { ok: false, reason: `Requires Phase ${GLASS_UNLOCK_PHASE} (Greenhouse Glass)` };
   }
   if (bp.drains.length > 0 && phase < DRAIN_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${DRAIN_UNLOCK_PHASE} (Drains)` };
@@ -402,7 +469,9 @@ export function canLoadBlueprint(
     }
   }
   for (const s of bp.spouts) {
-    if (!unlockedMats.has(s.materialId)) {
+    const isStockpileCrop =
+      world.supportsStockpile && world.stockpileMaterialIds.includes(s.materialId);
+    if (!unlockedMats.has(s.materialId) && !isStockpileCrop) {
       const matName = world.materials[s.materialId]?.name ?? 'material';
       return {
         ok: false,
@@ -494,7 +563,13 @@ export function applyBlueprint(
       const matCount = world.materialCount;
       for (let i = 0; i < len; i++) {
         const mat = rawCells[i];
-        if (mat > 0 && mat < matCount && sim.walls[i] !== WallType.STONE) {
+        if (
+          mat > 0 &&
+          mat < matCount &&
+          sim.walls[i] !== WallType.STONE &&
+          sim.walls[i] !== WallType.TIMBER &&
+          sim.walls[i] !== WallType.GLASS
+        ) {
           const def = world.materials[mat];
           if (!def) continue;
           sim.setCell(i, mat);
