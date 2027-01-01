@@ -76,6 +76,7 @@ export interface SavedAppState {
   wideMode: boolean;
   showGrid?: boolean;
   snappingEnabled?: boolean;
+  leftyMode?: boolean;
   worlds: Record<WorldId, SavedWorldState>;
 }
 
@@ -704,6 +705,8 @@ export function parseSavedAppStateJson(raw: string): SavedAppState | null {
         showGrid: typeof parsed.showGrid === 'boolean' ? parsed.showGrid : true,
         snappingEnabled:
           typeof parsed.snappingEnabled === 'boolean' ? parsed.snappingEnabled : true,
+        leftyMode:
+          typeof parsed.leftyMode === 'boolean' ? parsed.leftyMode : false,
         worlds,
       };
     }
@@ -719,6 +722,7 @@ export function parseSavedAppStateJson(raw: string): SavedAppState | null {
         wideMode: typeof parsed.wideMode === 'boolean' ? parsed.wideMode : true,
         showGrid: true,
         snappingEnabled: true,
+        leftyMode: false,
         worlds,
       };
     }

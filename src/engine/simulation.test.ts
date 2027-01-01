@@ -2028,6 +2028,7 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       wideMode: false,
       showGrid: false,
       snappingEnabled: false,
+      leftyMode: true,
       worlds,
     });
 
@@ -2038,6 +2039,7 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     expect(imported!.wideMode).toBe(false);
     expect(imported!.showGrid).toBe(false);
     expect(imported!.snappingEnabled).toBe(false);
+    expect(imported!.leftyMode).toBe(true);
     expect(imported!.worlds.world1.money).toBe(123_456);
     expect(imported!.worlds.world1.phase).toBe(3);
     expect(imported!.worlds.world1.sellMaterialFilter).toEqual([MaterialId.GEODE]);
@@ -2049,6 +2051,7 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     expect(v1Imported).not.toBeNull();
     expect(v1Imported!.version).toBe(2);
     expect(v1Imported!.activeWorld).toBe('world1');
+    expect(v1Imported!.leftyMode).toBe(false);
     expect(v1Imported!.worlds.world1.money).toBe(5000);
     expect(v1Imported!.worlds.world1.phase).toBe(2);
 

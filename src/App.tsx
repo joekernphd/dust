@@ -144,6 +144,7 @@ function createInitialState() {
       wideMode: savedApp.wideMode,
       showGrid: savedApp.showGrid ?? true,
       snappingEnabled: savedApp.snappingEnabled ?? true,
+      leftyMode: savedApp.leftyMode ?? false,
       worlds: savedApp.worlds,
       sim,
       activeSave,
@@ -159,6 +160,7 @@ function createInitialState() {
     wideMode: true,
     showGrid: true,
     snappingEnabled: true,
+    leftyMode: false,
     worlds,
     sim,
     activeSave: worlds[DEFAULT_WORLD_ID],
@@ -290,6 +292,9 @@ export const App: React.FC = () => {
   const [showGrid, setShowGrid] = useState<boolean>(initialRef.current.showGrid);
   const [snappingEnabled, setSnappingEnabled] = useState<boolean>(
     initialRef.current.snappingEnabled
+  );
+  const [leftyMode, setLeftyMode] = useState<boolean>(
+    initialRef.current.leftyMode
   );
   const [hardwareEraseFilter, setHardwareEraseFilter] =
     useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
@@ -483,6 +488,7 @@ export const App: React.FC = () => {
       wideMode?: boolean;
       showGrid?: boolean;
       snappingEnabled?: boolean;
+      leftyMode?: boolean;
       blueprints?: Array<ReactorBlueprint | null>;
       activeWorld?: WorldId;
       unlockedWorlds?: WorldId[];
@@ -500,10 +506,11 @@ export const App: React.FC = () => {
         wideMode: overrides?.wideMode ?? wideMode,
         showGrid: overrides?.showGrid ?? showGrid,
         snappingEnabled: overrides?.snappingEnabled ?? snappingEnabled,
+        leftyMode: overrides?.leftyMode ?? leftyMode,
         worlds: savedWorldsRef.current,
       });
     },
-    [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled]
+    [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled, leftyMode]
   );
 
   const persistNowRef = useRef(persistNow);
@@ -659,6 +666,7 @@ export const App: React.FC = () => {
         wideMode,
         showGrid,
         snappingEnabled,
+        leftyMode,
         worlds: savedWorldsRef.current,
       });
 
@@ -670,6 +678,7 @@ export const App: React.FC = () => {
       wideMode,
       showGrid,
       snappingEnabled,
+      leftyMode,
       showToast,
     ]
   );
@@ -1793,6 +1802,7 @@ export const App: React.FC = () => {
       wideMode,
       showGrid,
       snappingEnabled,
+      leftyMode,
       worlds: savedWorldsRef.current,
     };
     saveMultiWorldGame(fullState);
@@ -1809,7 +1819,7 @@ export const App: React.FC = () => {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     showToast('Save exported!', '#38bdf8');
-  }, [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled, showToast]);
+  }, [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled, leftyMode, showToast]);
 
   const handleImportFile = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1848,6 +1858,9 @@ export const App: React.FC = () => {
         }
         if (typeof parsed.snappingEnabled === 'boolean') {
           setSnappingEnabled(parsed.snappingEnabled);
+        }
+        if (typeof parsed.leftyMode === 'boolean') {
+          setLeftyMode(parsed.leftyMode);
         }
         setMoney(incoming.money);
         setLifetimeEarned(incoming.lifetimeEarned);
@@ -2255,7 +2268,9 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`app-shell ${wideMode ? 'wide-mode' : 'split-mode'} ${world.themeClass}`}
+      className={`app-shell ${wideMode ? 'wide-mode' : 'split-mode'}${
+        leftyMode ? ' lefty-mode' : ''
+      } ${world.themeClass}`}
     >
       <header className="top-bar">
         <div className="brand">
@@ -2431,6 +2446,26 @@ export const App: React.FC = () => {
                   }}
                 >
                   {snappingEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="settings-row">
+                <span className="brush-label">Lefty Mode</span>
+                <button
+                  type="button"
+                  aria-pressed={leftyMode}
+                  className={`filter-pill filter-intermediate ${
+                    leftyMode ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setLeftyMode((prev) => {
+                      const next = !prev;
+                      persistNow({ leftyMode: next });
+                      return next;
+                    });
+                  }}
+                >
+                  {leftyMode ? 'On' : 'Off'}
                 </button>
               </div>
 
