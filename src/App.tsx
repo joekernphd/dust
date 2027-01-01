@@ -2066,9 +2066,9 @@ export const App: React.FC = () => {
     [syncHardwareSnapshots, showToast]
   );
 
-  // Close Sell Filter / Settings popovers on click outside
+  // Close Sell Filter / Settings / Sound Debug popovers on click outside
   useEffect(() => {
-    if (!sellFilterOpen && !settingsOpen) return;
+    if (!sellFilterOpen && !settingsOpen && !soundDebugOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (
         sellPopoverRef.current &&
@@ -2076,12 +2076,13 @@ export const App: React.FC = () => {
       ) {
         setSellFilterOpen(false);
         setSettingsOpen(false);
+        setSoundDebugOpen(false);
         setResetTaps(0);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [sellFilterOpen, settingsOpen]);
+  }, [sellFilterOpen, settingsOpen, soundDebugOpen]);
 
   // Desktop keyboard shortcuts
   useEffect(() => {
@@ -2552,15 +2553,20 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
-            className={`icon-btn ${settingsOpen ? 'active-accent' : ''}`}
+            className={`icon-btn ${settingsOpen || soundDebugOpen ? 'active-accent' : ''}`}
             onClick={() => {
-              setSettingsOpen((o) => !o);
+              if (soundDebugOpen) {
+                setSoundDebugOpen(false);
+                setSettingsOpen(false);
+              } else {
+                setSettingsOpen((o) => !o);
+              }
               setSellFilterOpen(false);
               setResetTaps(0);
             }}
             title="Settings"
             aria-label="Toggle settings"
-            aria-expanded={settingsOpen}
+            aria-expanded={settingsOpen || soundDebugOpen}
           >
             <Settings size={15} />
           </button>

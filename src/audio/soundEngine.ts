@@ -1,7 +1,5 @@
 import { SoundBits } from '../engine/soundEvents';
 
-const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-
 interface BedChannel {
   bit: number;
   gain: GainNode;
@@ -9,14 +7,11 @@ interface BedChannel {
   isFalling?: boolean;
 }
 
-const MAX_ACCENT_VOICES = 4;
-
 /**
  * Procedural Web Audio sound engine for `dust`.
  * - Zero external audio assets (pure Web Audio synthesis)
- * - Frequency-separated continuous beds normalized by 1/sqrt(N) so Phase 4 factories
- *   stay warm and uncluttered
- * - Cooldown-gated, polyphony-capped pentatonic accents for impacts & phase changes
+ * - Every physics & reaction sound is a frequency-separated continuous bed normalized
+ *   by 1/sqrt(N) so Phase 4 factories stay cohesive, warm, and uncluttered
  * - Subtle UI feedback cues (sell, discovery, upgrade, gate toggle, hardware place/remove)
  */
 export class SoundEngine {
@@ -24,6 +19,7 @@ export class SoundEngine {
   private masterGain: GainNode | null = null;
   private bedBus: GainNode | null = null;
   private accentBus: GainNode | null = null;
+  private powderFallFilter: BiquadFilterNode | null = null;
   private beds: BedChannel[] = [];
 
   private enabled = true;
@@ -31,11 +27,9 @@ export class SoundEngine {
   private initialized = false;
   private hidden = false;
   private debugMask = 0;
+  private mutedBits = 0;
 
-  private activeAccentVoices = 0;
-  private lastAccentTime: Record<number, number> = {};
   private lastSellTime = -999;
-  private noteCursor = 0;
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
@@ -104,24 +98,41 @@ export class SoundEngine {
     }
   }
 
+  setMutedBits(mask: number): void {
+    this.mutedBits = mask;
+    if (this.debugMask === 0) {
+      this.applyPhysicsMask(0);
+    }
+  }
+
+  getMutedBits(): number {
+    return this.mutedBits;
+  }
+
   private applyPhysicsMask(mask: number): void {
     if (!this.enabled || this.hidden || !this.ctx || this.ctx.state !== 'running') {
       return;
     }
 
+    const effectiveMask = mask & ~this.mutedBits;
     const now = this.ctx.currentTime;
+    const dropCharged = (effectiveMask & SoundBits.DROP_CHARGE) !== 0;
     const hasImpactOrReact =
-      (mask &
+      (effectiveMask &
         ~(
           SoundBits.POWDER_FALL |
+          SoundBits.DROP_CHARGE |
           SoundBits.LIQUID_FALL |
           SoundBits.RIFT_TELEPORT
         )) !==
       0;
 
+    // Effective bed mask: DROP_CHARGE intensifies POWDER_FALL instead of playing a separate chime
+    const effectiveBedMask = dropCharged ? effectiveMask | SoundBits.POWDER_FALL : effectiveMask;
+
     let activeBeds = 0;
     for (let i = 0; i < this.beds.length; i++) {
-      if ((mask & this.beds[i].bit) !== 0) {
+      if ((effectiveBedMask & this.beds[i].bit) !== 0) {
         activeBeds++;
       }
     }
@@ -134,28 +145,20 @@ export class SoundEngine {
 
     for (let i = 0; i < this.beds.length; i++) {
       const bed = this.beds[i];
-      const isActive = (mask & bed.bit) !== 0;
+      const isActive = (effectiveBedMask & bed.bit) !== 0;
       const duck = bed.isFalling && hasImpactOrReact ? 0.48 : 1;
-      const target = isActive ? bed.baseLevel * duck : 0;
+      const chargeBoost = bed.bit === SoundBits.POWDER_FALL && dropCharged ? 1.85 : 1;
+      const target = isActive ? bed.baseLevel * duck * chargeBoost : 0;
       const tau = isActive ? 0.05 : 0.14;
       bed.gain.gain.setTargetAtTime(target, now, tau);
     }
 
-    // Cooldown-gated organic accents for punctuated events
-    if (mask & SoundBits.POWDER_LAND_LIQUID) {
-      this.tryAccent(SoundBits.POWDER_LAND_LIQUID, 0.2, () => this.triggerPlink(now));
-    }
-    if (mask & SoundBits.REACT_TO_LIQUID) {
-      this.tryAccent(SoundBits.REACT_TO_LIQUID, 0.26, () => this.triggerBubble(now));
-    }
-    if (mask & SoundBits.REACT_TO_SOLID) {
-      this.tryAccent(SoundBits.REACT_TO_SOLID, 0.34, () => this.triggerCrystal(now));
-    }
-    if (mask & SoundBits.DROP_CHARGE) {
-      this.tryAccent(SoundBits.DROP_CHARGE, 0.24, () => this.triggerDropCharge(now));
-    }
-    if (mask & SoundBits.AURA_TRANSMUTE) {
-      this.tryAccent(SoundBits.AURA_TRANSMUTE, 0.32, () => this.triggerAuraShimmer(now));
+    if (this.powderFallFilter) {
+      this.powderFallFilter.frequency.setTargetAtTime(
+        dropCharged ? 5800 : 4400,
+        now,
+        0.06
+      );
     }
   }
 
@@ -281,25 +284,39 @@ export class SoundEngine {
       const pinkBuf = this.createPinkNoiseBuffer(ctx, 3.0);
       const granularBuf = this.createGranularNoiseBuffer(ctx, 3.0);
       const bubbleBuf = this.createFluidNoiseBuffer(ctx, 3.0);
+      const crackleBuf = this.createCrackleBedBuffer(ctx, 3.0);
 
       // Powder beds (high-mid crisp band)
-      this.addNoiseBed(ctx, pinkBuf, SoundBits.POWDER_FALL, 'bandpass', 4400, 2.2, 0.042, true);
+      this.powderFallFilter = this.addNoiseBed(
+        ctx,
+        pinkBuf,
+        SoundBits.POWDER_FALL,
+        'bandpass',
+        4400,
+        2.2,
+        0.042,
+        true
+      );
       this.addNoiseBed(ctx, granularBuf, SoundBits.POWDER_LAND_SOLID, 'bandpass', 3400, 2.8, 0.095);
       this.addNoiseBed(ctx, granularBuf, SoundBits.POWDER_LAND_POWDER, 'bandpass', 1750, 2.0, 0.085);
+      this.addNoiseBed(ctx, bubbleBuf, SoundBits.POWDER_LAND_LIQUID, 'bandpass', 1150, 2.6, 0.036);
       this.addNoiseBed(ctx, granularBuf, SoundBits.POWDER_SIFT_POWDER, 'bandpass', 2450, 3.4, 0.065);
 
-      // Liquid beds (warm low-mid band)
-      this.addNoiseBed(ctx, bubbleBuf, SoundBits.LIQUID_FALL, 'bandpass', 700, 2.4, 0.052, true);
-      this.addNoiseBed(ctx, bubbleBuf, SoundBits.LIQUID_LAND_SOLID, 'bandpass', 960, 2.5, 0.08);
-      this.addNoiseBed(ctx, bubbleBuf, SoundBits.LIQUID_LAND_LIQUID, 'bandpass', 520, 3.0, 0.08);
-      this.addNoiseBed(ctx, pinkBuf, SoundBits.LIQUID_LAND_POWDER, 'lowpass', 440, 1.2, 0.07);
+      // Liquid beds (subtle warm low-mid band)
+      this.addNoiseBed(ctx, bubbleBuf, SoundBits.LIQUID_FALL, 'bandpass', 700, 2.4, 0.03, true);
+      this.addNoiseBed(ctx, bubbleBuf, SoundBits.LIQUID_LAND_SOLID, 'bandpass', 960, 2.5, 0.045);
+      this.addNoiseBed(ctx, bubbleBuf, SoundBits.LIQUID_LAND_LIQUID, 'bandpass', 520, 3.0, 0.042);
+      this.addNoiseBed(ctx, pinkBuf, SoundBits.LIQUID_LAND_POWDER, 'lowpass', 440, 1.2, 0.038);
 
-      // Phase-change beds (airy gas & mineral settle)
+      // Phase-change beds (airy gas, subtle simmer, mineral settle, ice crackle)
       this.addNoiseBed(ctx, pinkBuf, SoundBits.REACT_LIQ_LIQ_GAS, 'bandpass', 3200, 1.8, 0.075);
       this.addNoiseBed(ctx, pinkBuf, SoundBits.REACT_GAS_GAS, 'bandpass', 2650, 3.2, 0.07);
+      this.addNoiseBed(ctx, bubbleBuf, SoundBits.REACT_TO_LIQUID, 'bandpass', 620, 3.2, 0.034);
       this.addNoiseBed(ctx, granularBuf, SoundBits.REACT_TO_POWDER, 'bandpass', 1450, 2.2, 0.075);
+      this.addNoiseBed(ctx, crackleBuf, SoundBits.REACT_TO_SOLID, 'bandpass', 4200, 2.8, 0.052);
 
-      // Arcane Rift subtle distant-wind whoosh bed
+      // World 2 special beds (aura crinkle + distant-wind rift)
+      this.addNoiseBed(ctx, crackleBuf, SoundBits.AURA_TRANSMUTE, 'bandpass', 2850, 2.0, 0.038);
       this.addRiftWindBed(ctx, pinkBuf);
 
       this.initialized = true;
@@ -324,8 +341,8 @@ export class SoundEngine {
     q: number,
     baseLevel: number,
     isFalling = false
-  ): void {
-    if (!this.bedBus) return;
+  ): BiquadFilterNode | null {
+    if (!this.bedBus) return null;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
@@ -344,6 +361,7 @@ export class SoundEngine {
     src.start(0, Math.random() * 2.5);
 
     this.beds.push({ bit, gain, baseLevel, isFalling });
+    return filter;
   }
 
   private addRiftWindBed(ctx: AudioContext, buffer: AudioBuffer): void {
@@ -435,6 +453,29 @@ export class SoundEngine {
     return buf;
   }
 
+  private createCrackleBedBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Sparse sharp micro-snaps emulate continuous ice-crackle / dry foil crinkle texture
+    let i = 0;
+    while (i < length) {
+      if (Math.random() < 0.0022) {
+        const snapLen = Math.floor(ctx.sampleRate * (0.004 + Math.random() * 0.014));
+        const amp = 0.55 + Math.random() * 0.45;
+        for (let k = 0; k < snapLen && i + k < length; k++) {
+          const env = Math.exp(-k / (ctx.sampleRate * 0.0035));
+          data[i + k] += (Math.random() * 2 - 1) * env * amp;
+        }
+        i += Math.floor(snapLen * 0.6);
+      } else {
+        i++;
+      }
+    }
+    this.crossfadeLoopEdges(data);
+    return buf;
+  }
+
   private crossfadeLoopEdges(data: Float32Array): void {
     const fade = Math.min(2048, Math.floor(data.length / 8));
     for (let i = 0; i < fade; i++) {
@@ -443,50 +484,7 @@ export class SoundEngine {
     }
   }
 
-  // --- Cooldown-Gated Accent Helpers ---
-
-  private tryAccent(bit: number, cooldownSec: number, trigger: () => void): void {
-    if (!this.ctx || this.activeAccentVoices >= MAX_ACCENT_VOICES) return;
-    const now = this.ctx.currentTime;
-    const last = this.lastAccentTime[bit] ?? -999;
-    if (now - last < cooldownSec) return;
-    this.lastAccentTime[bit] = now;
-    trigger();
-  }
-
-  private nextPentatonicHz(): number {
-    const hz = PENTATONIC_HZ[this.noteCursor % PENTATONIC_HZ.length];
-    this.noteCursor = (this.noteCursor + 1 + ((Math.random() * 2) | 0)) % PENTATONIC_HZ.length;
-    return hz;
-  }
-
-  private triggerPlink(now: number): void {
-    if (!this.ctx) return;
-    const base = 440 + Math.random() * 190;
-    this.playChirp(this.ctx, now, base, base * 1.28, 0.045, 0.022, 'sine', true);
-  }
-
-  private triggerBubble(now: number): void {
-    if (!this.ctx) return;
-    const base = 290 + Math.random() * 110;
-    this.playChirp(this.ctx, now, base, base * 1.26, 0.06, 0.022, 'sine', true);
-  }
-
-  private triggerCrystal(now: number): void {
-    if (!this.ctx) return;
-    const hz = this.nextPentatonicHz();
-    this.playTone(this.ctx, now, hz, 0.018, 0.22, 'sine', true);
-  }
-
-  private triggerDropCharge(now: number): void {
-    if (!this.ctx) return;
-    this.playChirp(this.ctx, now, 880, 1320, 0.085, 0.042, 'sine', true);
-  }
-
-  private triggerAuraShimmer(now: number): void {
-    if (!this.ctx) return;
-    this.playTone(this.ctx, now, 659.25, 0.036, 0.24, 'triangle', true);
-  }
+  // --- UI Tone Helpers ---
 
   private playTone(
     ctx: AudioContext,
@@ -494,8 +492,7 @@ export class SoundEngine {
     freq: number,
     peakGain: number,
     duration: number,
-    type: OscillatorType,
-    countVoice = false
+    type: OscillatorType
   ): void {
     if (!this.accentBus) return;
     const osc = ctx.createOscillator();
@@ -507,14 +504,6 @@ export class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
     osc.connect(g);
     g.connect(this.accentBus);
-
-    if (countVoice) {
-      this.activeAccentVoices++;
-      osc.onended = () => {
-        this.activeAccentVoices = Math.max(0, this.activeAccentVoices - 1);
-      };
-    }
-
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
   }
@@ -526,8 +515,7 @@ export class SoundEngine {
     endFreq: number,
     duration: number,
     peakGain: number,
-    type: OscillatorType,
-    countVoice = false
+    type: OscillatorType
   ): void {
     if (!this.accentBus) return;
     const osc = ctx.createOscillator();
@@ -540,14 +528,6 @@ export class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
     osc.connect(g);
     g.connect(this.accentBus);
-
-    if (countVoice) {
-      this.activeAccentVoices++;
-      osc.onended = () => {
-        this.activeAccentVoices = Math.max(0, this.activeAccentVoices - 1);
-      };
-    }
-
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
   }

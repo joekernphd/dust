@@ -29,9 +29,9 @@ Use this reference whenever adding new world physics mechanics (World 3+), react
    - **Fall-bed ducking:** `POWDER_FALL` and `LIQUID_FALL` beds automatically duck (`-6 dB`, `×0.48`) whenever impacts or reactions are active so state transitions remain the star.
    - **Master warmth & safety:** All physics beds and accents route through a `7200 Hz` warmth lowpass and a soft `DynamicsCompressorNode` before `masterGain`. Never emit harsh, unfiltered white noise or piercing highs (`> 4 kHz` pure tones).
 
-4. **Cooldown-Gated, Polyphony-Capped Accents**
-   - Punctuated physics events (splashes, bubbles, crystal chimes, drop-charge sparks, catalytic shimmers) must each enforce a per-event cooldown (`150–320 ms`) and share a hard global cap (`MAX_ACCENT_VOICES = 4`).
-   - Use harmonious **C-major pentatonic** intervals (`C5, D5, E5, G5, A5, C6`) or gentle sine/triangle chirps so overlapping factory events never produce dissonance.
+4. **Unified Continuous-Bed Architecture (No Clashing Accents)**
+   - Every physics & reaction sound is a continuous, frequency-separated bed routed through the single RMS-normalized `bedBus` (`1 / sqrt(activeBeds)`) so simultaneous factory layers blend cleanly without jarring accent spikes.
+   - Keep liquid beds extra subtle (`0.03–0.045` base level) so pouring and splashing never dominate crisp granular and reaction textures.
 
 ---
 
@@ -53,23 +53,23 @@ UI sounds must stay subservient to the physics soundscape and be scaled strictly
 
 | Category | `SoundBits` Flag | Character & Band | Synthesis Mode |
 | :--- | :--- | :--- | :--- |
-| Powder motion | `POWDER_FALL` | Soft airy sand rustle (`1800 Hz` BP) | Continuous bed (ducks `-6 dB`) |
-| Powder impact | `POWDER_LAND_SOLID` | Tactile dry patter (`950 Hz` BP granular) | Continuous bed |
-| Powder impact | `POWDER_LAND_POWDER` | Muted sand settle (`680 Hz` BP granular) | Continuous bed |
-| Powder impact | `POWDER_LAND_LIQUID` | Soft subtle water plink (`440–630 Hz`, `0.022` gain) | Cooldown accent (`200 ms`) |
-| Powder sift | `POWDER_SIFT_POWDER` | Warm low rumble (`280 Hz` LP pink) | Continuous bed |
-| Liquid motion | `LIQUID_FALL` | Smooth gentle pour (`520 Hz` BP fluid) | Continuous bed (ducks `-6 dB`) |
-| Liquid impact | `LIQUID_LAND_SOLID` | Soft splash patter (`1250 Hz` BP fluid) | Continuous bed |
-| Liquid impact | `LIQUID_LAND_LIQUID` | Gentle lapping (`780 Hz` BP fluid) | Continuous bed |
-| Liquid impact | `LIQUID_LAND_POWDER` | Damp soak (`420 Hz` BP fluid) | Continuous bed |
-| Phase change | `REACT_LIQ_LIQ_GAS` | Steam hiss (`2900 Hz` BP pink) | Continuous bed |
-| Phase change | `REACT_GAS_GAS` | Airy high shimmer fizz (`4400 Hz` BP pink) | Continuous bed |
-| Phase change | `REACT_TO_LIQUID` | Soft subtle bubble chirp (`290–400 Hz`, `0.022` gain) | Cooldown accent (`260 ms`) |
+| Powder motion | `POWDER_FALL` | Soft airy sand rustle (`4400 Hz` BP) | Continuous bed (ducks `-6 dB`) |
+| Powder impact | `POWDER_LAND_SOLID` | Tactile dry patter (`3400 Hz` BP granular) | Continuous bed |
+| Powder impact | `POWDER_LAND_POWDER` | Muted sand settle (`1750 Hz` BP granular) | Continuous bed |
+| Powder impact | `POWDER_LAND_LIQUID` | Subtle muted splash (`1150 Hz` BP fluid, `0.036`) | Continuous bed |
+| Powder sift | `POWDER_SIFT_POWDER` | Soft granular sift (`2450 Hz` BP granular) | Continuous bed |
+| Liquid motion | `LIQUID_FALL` | Subtle gentle pour (`700 Hz` BP fluid, `0.03`) | Continuous bed (ducks `-6 dB`) |
+| Liquid impact | `LIQUID_LAND_SOLID` | Subtle splash patter (`960 Hz` BP fluid, `0.045`) | Continuous bed |
+| Liquid impact | `LIQUID_LAND_LIQUID` | Subtle lapping (`520 Hz` BP fluid, `0.042`) | Continuous bed |
+| Liquid impact | `LIQUID_LAND_POWDER` | Subtle damp soak (`440 Hz` LP pink, `0.038`) | Continuous bed |
+| Phase change | `REACT_LIQ_LIQ_GAS` | Steam hiss (`3200 Hz` BP pink) | Continuous bed |
+| Phase change | `REACT_GAS_GAS` | Airy high shimmer fizz (`2650 Hz` BP pink) | Continuous bed |
+| Phase change | `REACT_TO_LIQUID` | Subtle simmering bubble (`620 Hz` BP fluid, `0.034`) | Continuous bed |
 | Phase change | `REACT_TO_POWDER` | Dry granular crumble (`1450 Hz` BP granular) | Continuous bed |
-| Phase change | `REACT_TO_SOLID` | Delicate pentatonic crystal shimmer (`C5–C6`, `0.018` gain) | Cooldown accent (`340 ms`) |
-| World 2 special | `DROP_CHARGE` | Crisp high spark (`880 → 1320 Hz`) | Cooldown accent (`240 ms`) |
-| World 2 special | `AURA_TRANSMUTE` | Soft resonant bell (`659 Hz` triangle) | Cooldown accent (`320 ms`) |
-| World 2 special | `RIFT_TELEPORT` | Subtle distant-wind whoosh (`360 ± 120 Hz` LFO pink BP, `0.026` gain) | Continuous bed |
+| Phase change | `REACT_TO_SOLID` | Fine ice-crackle bed (`4200 Hz` BP crackle, `0.052`) | Continuous bed |
+| World 2 special | `DROP_CHARGE` | Intensifies `POWDER_FALL` (`×1.85` gain, `4400 → 5800 Hz` BP) | Modulates powder fall bed |
+| World 2 special | `AURA_TRANSMUTE` | Subtle chip-bag crinkle (`2850 Hz` BP crackle, `0.038`) | Continuous bed |
+| World 2 special | `RIFT_TELEPORT` | Subtle distant-wind whoosh (`360 ± 120 Hz` LFO pink BP, `0.026`) | Continuous bed |
 
 ---
 
