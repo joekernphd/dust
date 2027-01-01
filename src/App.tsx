@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_DRAIN_FILTER,
   DEFAULT_HARDWARE_ERASE_FILTER,
+  DEFAULT_RIFT_FILTER,
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
@@ -35,8 +36,11 @@ import {
   HardwareEraseFilter,
   HardwareFilter,
   MAGIC_WALL_META,
-  MagicGateConfig,
   MagicWallChannel,
+  RIFT_BASE_COST,
+  RIFT_SIZE_TIERS,
+  RIFT_UNLOCK_PHASE,
+  RiftNode,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
@@ -44,7 +48,6 @@ import {
   WALL_COST,
   WALL_UNLOCK_PHASE,
   WallType,
-  createDefaultMagicGates,
 } from './engine/hardware';
 import { MaterialCategory } from './engine/materials';
 import { SpecificMaterialFilter } from './components/SpecificMaterialFilter';
@@ -112,7 +115,13 @@ function buildSimFromWorldSave(
   }
   try {
     const rawWalls = saved.wallsBase64 ? decodeGrid(saved.wallsBase64) : null;
-    sim.loadHardware(rawWalls, saved.drains, saved.spouts, saved.magicGates);
+    sim.loadHardware(
+      rawWalls,
+      saved.drains,
+      saved.spouts,
+      saved.magicGates,
+      saved.rifts
+    );
   } catch {
     // Fallback to no hardware if corrupt
   }
@@ -287,6 +296,12 @@ export const App: React.FC = () => {
   const [placementDrainFilter, setPlacementDrainFilter] = useState<HardwareFilter>(
     () => ({ ...DEFAULT_DRAIN_FILTER })
   );
+  const [placementRiftFilter, setPlacementRiftFilter] = useState<HardwareFilter>(
+    () => ({ ...DEFAULT_RIFT_FILTER })
+  );
+  const [pendingRiftIn, setPendingRiftIn] = useState<{ x: number; y: number } | null>(
+    null
+  );
   const [placementSpoutMaterial, setPlacementSpoutMaterial] = useState<CellMaterialId>(
     () => getWorldDef(initialRef.current!.activeWorld).starterMaterialId
   );
@@ -301,13 +316,13 @@ export const App: React.FC = () => {
   const [spouts, setSpouts] = useState<SpoutNode[]>(() =>
     simRef.current.spouts.map((s) => ({ ...s }))
   );
-  const [magicGates, setMagicGates] = useState<
-    [MagicGateConfig, MagicGateConfig, MagicGateConfig]
-  >(() => [
-    { ...simRef.current.magicGates[0] },
-    { ...simRef.current.magicGates[1] },
-    { ...simRef.current.magicGates[2] },
-  ]);
+  const [rifts, setRifts] = useState<RiftNode[]>(() =>
+    simRef.current.rifts.map((rf) => ({
+      ...rf,
+      filter: { ...rf.filter },
+      materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
+    }))
+  );
   const [magicGateClosed, setMagicGateClosed] = useState<[boolean, boolean, boolean]>(
     () => [
       simRef.current.isMagicGateClosed(0),
@@ -422,6 +437,11 @@ export const App: React.FC = () => {
           materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
         })),
         spouts: sim.spouts.map((s) => ({ ...s })),
+        rifts: sim.rifts.map((rf) => ({
+          ...rf,
+          filter: { ...rf.filter },
+          materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
+        })),
         magicGates: [
           { ...sim.magicGates[0] },
           { ...sim.magicGates[1] },
@@ -519,11 +539,13 @@ export const App: React.FC = () => {
       }))
     );
     setSpouts(sim.spouts.map((s) => ({ ...s })));
-    setMagicGates([
-      { ...sim.magicGates[0] },
-      { ...sim.magicGates[1] },
-      { ...sim.magicGates[2] },
-    ]);
+    setRifts(
+      sim.rifts.map((rf) => ({
+        ...rf,
+        filter: { ...rf.filter },
+        materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
+      }))
+    );
     setMagicGateClosed([
       sim.isMagicGateClosed(0),
       sim.isMagicGateClosed(1),
@@ -538,6 +560,9 @@ export const App: React.FC = () => {
         return null;
       }
       if (prev.kind === 'spout' && !sim.spouts.some((s) => s.id === prev.id)) {
+        return null;
+      }
+      if (prev.kind === 'rift' && !sim.rifts.some((rf) => rf.id === prev.id)) {
         return null;
       }
       return prev;
@@ -616,6 +641,7 @@ export const App: React.FC = () => {
       setSellFilterOpen(false);
       setSelectedTool(nextWorldDef.starterMaterialId);
       setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
+      setPendingRiftIn(null);
       setSelectedHardware(null);
       setLineMode(false);
       setHoverInspect(null);
@@ -752,17 +778,6 @@ export const App: React.FC = () => {
     [syncHardwareSnapshots, persistNow]
   );
 
-  const handleUpdateMagicGate = useCallback(
-    (channel: MagicWallChannel, patch: Partial<MagicGateConfig>) => {
-      const sim = simRef.current;
-      if (!sim.world.supportsMagicWalls) return;
-      sim.setMagicGateConfig(channel, patch);
-      syncHardwareSnapshots();
-      persistNow();
-    },
-    [syncHardwareSnapshots, persistNow]
-  );
-
   const handleTogglePlacementDrainFilter = useCallback(
     (category: MaterialCategory) => {
       setPlacementDrainFilter((prev) => ({
@@ -772,6 +787,23 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  const handleTogglePlacementRiftFilter = useCallback(
+    (category: MaterialCategory) => {
+      setPlacementRiftFilter((prev) => ({
+        ...prev,
+        [category]: !prev[category],
+      }));
+    },
+    []
+  );
+
+  const handleSelectTool = useCallback((tool: BrushTool) => {
+    setSelectedTool(tool);
+    if (tool !== 'hw-rift') {
+      setPendingRiftIn(null);
+    }
+  }, []);
 
   const handlePlaceDrain = useCallback(
     (x: number, y: number) => {
@@ -834,6 +866,148 @@ export const App: React.FC = () => {
       persistNow({ money: nextMoney });
     },
     [phase, placementSpoutMaterial, cur, showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handlePlaceRiftPoint = useCallback(
+    (x: number, y: number) => {
+      if (!world.supportsRifts || phase < RIFT_UNLOCK_PHASE) return;
+      if (!pendingRiftIn) {
+        if (moneyRef.current < RIFT_BASE_COST) {
+          showToast(
+            `Need ${formatMoney(RIFT_BASE_COST, cur)} to place an Arcane Rift`,
+            '#f87171'
+          );
+          return;
+        }
+        setPendingRiftIn({ x, y });
+        showToast(
+          `Rift Entry set at (${x},${y}) — tap canvas to place Exit`,
+          '#818cf8'
+        );
+        return;
+      }
+
+      if (moneyRef.current < RIFT_BASE_COST) {
+        setPendingRiftIn(null);
+        showToast(
+          `Need ${formatMoney(RIFT_BASE_COST, cur)} to place an Arcane Rift`,
+          '#f87171'
+        );
+        return;
+      }
+
+      const res = simRef.current.placeRift(
+        pendingRiftIn.x,
+        pendingRiftIn.y,
+        x,
+        y,
+        placementRiftFilter,
+        moneyRef.current
+      );
+      if (!res) {
+        showToast('Exit must be away from Entry and other devices', '#fb923c');
+        return;
+      }
+      setPendingRiftIn(null);
+      const nextMoney = Math.max(0, moneyRef.current - res.spent);
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      setSelectedHardware({ kind: 'rift', id: res.node.id, end: 'in' });
+      setSelectedTool('hw-select');
+      setActiveTab('hardware');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [
+      world.supportsRifts,
+      phase,
+      pendingRiftIn,
+      placementRiftFilter,
+      cur,
+      showToast,
+      syncHardwareSnapshots,
+      persistNow,
+    ]
+  );
+
+  const handleUpgradeRift = useCallback(
+    (id: number) => {
+      const res = simRef.current.upgradeRiftSize(id, moneyRef.current);
+      if (!res) return;
+      const nextMoney = Math.max(0, moneyRef.current - res.spent);
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      const tier = RIFT_SIZE_TIERS[res.node.sizeLevel];
+      showToast(`Rift #${id} upgraded to ${tier.label} (r=${tier.radius})!`, '#818cf8');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleDowngradeRift = useCallback(
+    (id: number) => {
+      const res = simRef.current.downgradeRiftSize(id);
+      if (!res) return;
+      const nextMoney = moneyRef.current + res.refunded;
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      const tier = RIFT_SIZE_TIERS[res.node.sizeLevel];
+      showToast(
+        `Rift #${id} downgraded to ${tier.label} (+${formatMoney(res.refunded, cur)})`,
+        '#818cf8'
+      );
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [cur, showToast, syncHardwareSnapshots, persistNow]
+  );
+
+  const handleToggleRiftFilter = useCallback(
+    (id: number, category: MaterialCategory) => {
+      const rift = simRef.current.rifts.find((r) => r.id === id);
+      if (!rift) return;
+      simRef.current.setRiftFilter(id, {
+        ...rift.filter,
+        [category]: !rift.filter[category],
+      });
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleSetRiftMaterialFilter = useCallback(
+    (id: number, mats: CellMaterialId[] | undefined) => {
+      simRef.current.setRiftMaterialFilter(id, mats);
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleToggleRiftPaused = useCallback(
+    (id: number) => {
+      const nextPaused = simRef.current.toggleRiftPaused(id);
+      if (nextPaused === null) return;
+      syncHardwareSnapshots();
+      persistNow();
+    },
+    [syncHardwareSnapshots, persistNow]
+  );
+
+  const handleRemoveRift = useCallback(
+    (id: number) => {
+      const refunded = simRef.current.removeRift(id);
+      if (refunded <= 0) return;
+      const nextMoney = moneyRef.current + refunded;
+      moneyRef.current = nextMoney;
+      setMoney(nextMoney);
+      showToast(`Removed Rift #${id} (+${formatMoney(refunded, cur)})`, '#818cf8');
+      syncHardwareSnapshots();
+      persistNow({ money: nextMoney });
+    },
+    [cur, showToast, syncHardwareSnapshots, persistNow]
   );
 
   const handleUpgradeDrain = useCallback(
@@ -960,8 +1134,14 @@ export const App: React.FC = () => {
   );
 
   const handleNudgeHardware = useCallback(
-    (kind: 'drain' | 'spout', id: number, dx: number, dy: number) => {
-      const moved = simRef.current.nudgeHardware(kind, id, dx, dy);
+    (
+      kind: 'drain' | 'spout' | 'rift',
+      id: number,
+      dx: number,
+      dy: number,
+      end: 'in' | 'out' = 'in'
+    ) => {
+      const moved = simRef.current.nudgeHardware(kind, id, dx, dy, end);
       if (!moved) return;
       syncHardwareSnapshots();
       persistNow();
@@ -989,7 +1169,10 @@ export const App: React.FC = () => {
     const nextMoney = moneyRef.current + refunded;
     moneyRef.current = nextMoney;
     setMoney(nextMoney);
-    showToast(`Cleared Drains & Spouts (+${formatMoney(refunded, cur)})`, '#fb923c');
+    const label = simRef.current.world.supportsRifts
+      ? 'Drains, Spouts & Rifts'
+      : 'Drains & Spouts';
+    showToast(`Cleared ${label} (+${formatMoney(refunded, cur)})`, '#fb923c');
     syncHardwareSnapshots();
     persistNow({ money: nextMoney });
   }, [cur, showToast, syncHardwareSnapshots, persistNow]);
@@ -1086,6 +1269,7 @@ export const App: React.FC = () => {
   const magicWallsUnlocked =
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
+  const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
   const hardwareTabUnlocked = drainUnlocked || magicWallsUnlocked;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
@@ -1095,8 +1279,9 @@ export const App: React.FC = () => {
       drain: drainUnlocked && sellHardwareFilter.drain,
       spout: phase >= SPOUT_UNLOCK_PHASE && sellHardwareFilter.spout,
       wall: anyWallUnlocked && sellHardwareFilter.wall,
+      rift: riftUnlocked && sellHardwareFilter.rift,
     }),
-    [drainUnlocked, anyWallUnlocked, phase, sellHardwareFilter]
+    [drainUnlocked, riftUnlocked, anyWallUnlocked, phase, sellHardwareFilter]
   );
 
   const effectiveHardwareEraseFilter = useMemo<HardwareEraseFilter>(
@@ -1104,8 +1289,9 @@ export const App: React.FC = () => {
       drain: drainUnlocked && hardwareEraseFilter.drain,
       spout: phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout,
       wall: anyWallUnlocked && hardwareEraseFilter.wall,
+      rift: riftUnlocked && hardwareEraseFilter.rift,
     }),
-    [drainUnlocked, anyWallUnlocked, phase, hardwareEraseFilter]
+    [drainUnlocked, riftUnlocked, anyWallUnlocked, phase, hardwareEraseFilter]
   );
 
   const handleSellWorkspace = useCallback(() => {
@@ -1113,7 +1299,10 @@ export const App: React.FC = () => {
     const hwResult = simRef.current.sellHardware(effectiveSellHardwareFilter);
     const totalRefund = result.totalValue + hwResult.refunded;
     const hwRemovedCount =
-      hwResult.removedWalls + hwResult.removedDrains + hwResult.removedSpouts;
+      hwResult.removedWalls +
+      hwResult.removedDrains +
+      hwResult.removedSpouts +
+      hwResult.removedRifts;
     if (result.particlesSold === 0 && hwRemovedCount === 0) return;
 
     const nextMoney = moneyRef.current + totalRefund;
@@ -1569,11 +1758,13 @@ export const App: React.FC = () => {
     setSellHardwareFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilterOpen(false);
     setPlacementDrainFilter({ ...DEFAULT_DRAIN_FILTER });
+    setPlacementRiftFilter({ ...DEFAULT_RIFT_FILTER });
+    setPendingRiftIn(null);
     setPlacementSpoutMaterial(defaultWorldDef.starterMaterialId);
     setSelectedHardware(null);
     setDrains([]);
     setSpouts([]);
-    setMagicGates(createDefaultMagicGates());
+    setRifts([]);
     setMagicGateClosed([true, true, true]);
     setCanUndoWalls(false);
     setCanRedoWalls(false);
@@ -1700,6 +1891,7 @@ export const App: React.FC = () => {
         setResetTaps(0);
         setSelectedTool(nextWorldDef.starterMaterialId);
         setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
+        setPendingRiftIn(null);
         setSelectedHardware(null);
         setLineMode(false);
         setHoverInspect(null);
@@ -1765,13 +1957,20 @@ export const App: React.FC = () => {
         e.preventDefault();
         const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
         const dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-        handleNudgeHardware(selectedHardware.kind, selectedHardware.id, dx, dy);
+        handleNudgeHardware(
+          selectedHardware.kind,
+          selectedHardware.id,
+          dx,
+          dy,
+          selectedHardware.kind === 'rift' ? selectedHardware.end : undefined
+        );
         return;
       }
       if (e.key === 'Escape') {
         setSellFilterOpen(false);
         setSettingsOpen(false);
         setResetTaps(0);
+        setPendingRiftIn(null);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -1878,6 +2077,7 @@ export const App: React.FC = () => {
         ]),
     drainUnlocked && hardwareEraseFilter.drain && 'Drain',
     phase >= SPOUT_UNLOCK_PHASE && hardwareEraseFilter.spout && 'Spout',
+    riftUnlocked && hardwareEraseFilter.rift && 'Rift',
     anyWallUnlocked &&
       hardwareEraseFilter.wall &&
       (world.supportsStoneWalls ? 'Wall' : 'Magic Wall'),
@@ -1897,6 +2097,7 @@ export const App: React.FC = () => {
     !sellFilter.keystone ||
     effectiveSellHardwareFilter.drain ||
     effectiveSellHardwareFilter.spout ||
+    effectiveSellHardwareFilter.rift ||
     effectiveSellHardwareFilter.wall;
 
   let filteredSellValue = 0;
@@ -1920,6 +2121,10 @@ export const App: React.FC = () => {
   if (effectiveSellHardwareFilter.spout && spouts.length > 0) {
     filteredSellCount += spouts.length;
     filteredSellValue += spouts.reduce((sum, s) => sum + s.investedCost, 0);
+  }
+  if (effectiveSellHardwareFilter.rift && rifts.length > 0) {
+    filteredSellCount += rifts.length;
+    filteredSellValue += rifts.reduce((sum, rf) => sum + rf.investedCost, 0);
   }
   if (effectiveSellHardwareFilter.wall && summary.wallCount > 0) {
     filteredSellCount += summary.wallCount;
@@ -1950,7 +2155,7 @@ export const App: React.FC = () => {
                   .join('/') || 'Off';
           return `Drain #${d.id} · ${f} · ${tier.label} @ (${d.x},${d.y})`;
         }
-      } else {
+      } else if (hardware.kind === 'spout') {
         const s = spouts.find((item) => item.id === hardware.id);
         if (s) {
           const tier =
@@ -1960,6 +2165,17 @@ export const App: React.FC = () => {
           return `Spout #${s.id} · ${mat.name} · ${tier.label}${
             s.paused ? ' [PAUSED]' : ''
           } @ (${s.x},${s.y})`;
+        }
+      } else {
+        const rf = rifts.find((item) => item.id === hardware.id);
+        if (rf) {
+          const tier = RIFT_SIZE_TIERS[rf.sizeLevel] ?? RIFT_SIZE_TIERS[0];
+          const endLabel = hardware.end === 'in' ? 'In' : 'Out';
+          const ex = hardware.end === 'in' ? rf.inX : rf.outX;
+          const ey = hardware.end === 'in' ? rf.inY : rf.outY;
+          return `Rift #${rf.id} (${endLabel}) · ${tier.label}${
+            rf.paused ? ' [PAUSED]' : ''
+          } @ (${ex},${ey})`;
         }
       }
     }
@@ -1994,13 +2210,20 @@ export const App: React.FC = () => {
         : 'Eraser: select at least one filter';
     }
     if (selectedTool === 'hw-select') {
-      return 'Inspect: tap, drag, or use arrow keys to nudge Drain/Spout';
+      return world.supportsRifts
+        ? 'Inspect: tap, drag, or use arrow keys to nudge Drain/Spout/Rift'
+        : 'Inspect: tap, drag, or use arrow keys to nudge Drain/Spout';
     }
     if (selectedTool === 'hw-drain') {
       return `Filtered Drain (${formatMoney(DRAIN_BASE_COST, cur)}): tap canvas to place`;
     }
     if (selectedTool === 'hw-spout') {
       return `Material Spout (${formatMoney(SPOUT_BASE_COST, cur)}): tap canvas to place`;
+    }
+    if (selectedTool === 'hw-rift') {
+      return pendingRiftIn
+        ? `Arcane Rift Exit (${formatMoney(RIFT_BASE_COST, cur)}): tap destination (Esc to cancel)`
+        : `Arcane Rift (${formatMoney(RIFT_BASE_COST, cur)}): tap canvas for Entry, then Exit`;
     }
     if (selectedTool === 'hw-wall') {
       return `Permanent Wall (${formatMoney(WALL_COST, cur)}/cell): ${
@@ -2017,7 +2240,7 @@ export const App: React.FC = () => {
       return `${meta.name} (${formatMoney(
         meta.cost,
         cur
-      )}/cell): press ${meta.hotkey} to toggle or configure timers in Hardware`;
+      )}/cell): press ${meta.hotkey} to toggle Open/Closed`;
     }
     const mat = world.materials[selectedTool] ?? world.materials[world.starterMaterialId];
     return `${mat.name}: ${
@@ -2292,10 +2515,11 @@ export const App: React.FC = () => {
                 ? discoveredMatList.length > 0 &&
                   discoveredMatList.every((m) => sellMaterialFilter.includes(m.id))
                 : sellCatKeys.every((k) => sellFilter[k]);
-            const visibleSellHwKeys = (['drain', 'spout', 'wall'] as const).filter(
+            const visibleSellHwKeys = (['drain', 'spout', 'rift', 'wall'] as const).filter(
               (key) => {
                 if (key === 'drain' && !drainUnlocked) return false;
                 if (key === 'spout' && phase < SPOUT_UNLOCK_PHASE) return false;
+                if (key === 'rift' && !riftUnlocked) return false;
                 if (key === 'wall' && !anyWallUnlocked) return false;
                 return true;
               }
@@ -2433,9 +2657,11 @@ export const App: React.FC = () => {
                             ? 'Drain'
                             : key === 'spout'
                               ? 'Spout'
-                              : world.supportsStoneWalls
-                                ? 'Wall'
-                                : 'Magic Wall';
+                              : key === 'rift'
+                                ? 'Rift'
+                                : world.supportsStoneWalls
+                                  ? 'Wall'
+                                  : 'Magic Wall';
                         const active = sellHardwareFilter[key];
                         return (
                           <button
@@ -2489,12 +2715,15 @@ export const App: React.FC = () => {
             moneyRef={moneyRef}
             drains={drains}
             spouts={spouts}
+            rifts={rifts}
+            pendingRiftIn={pendingRiftIn}
             selectedHardware={selectedHardware}
             onSpend={handleSpend}
             onRefund={handleRefund}
             onAutoEconomy={handleAutoEconomy}
             onPlaceDrain={handlePlaceDrain}
             onPlaceSpout={handlePlaceSpout}
+            onPlaceRiftPoint={handlePlaceRiftPoint}
             onSelectHardware={(target) => {
               setSelectedHardware(target);
               if (target && hardwareTabUnlocked) {
@@ -2589,7 +2818,7 @@ export const App: React.FC = () => {
               phase={phase}
               unlockedMaterials={unlockedMaterials}
               selectedTool={selectedTool}
-              onSelectTool={setSelectedTool}
+              onSelectTool={handleSelectTool}
               eraserFilter={eraserFilter}
               onToggleEraserCategory={handleToggleEraserCategory}
               eraserMaterialFilter={eraserMaterialFilter}
@@ -2614,7 +2843,6 @@ export const App: React.FC = () => {
               canRedoWalls={canRedoWalls}
               onUndoWalls={handleUndoWalls}
               onRedoWalls={handleRedoWalls}
-              magicGates={magicGates}
               magicGateClosed={magicGateClosed}
               onToggleMagicGate={handleToggleMagicGate}
             />
@@ -2699,11 +2927,12 @@ export const App: React.FC = () => {
                 phase={phase}
                 money={money}
                 selectedTool={selectedTool}
-                onSelectTool={setSelectedTool}
+                onSelectTool={handleSelectTool}
                 unlockedMaterials={unlockedMaterials}
                 discoveredMaterials={discoveredMaterials}
                 drains={drains}
                 spouts={spouts}
+                rifts={rifts}
                 wallCount={summary.wallCount}
                 selectedHardware={selectedHardware}
                 onSelectHardware={setSelectedHardware}
@@ -2711,6 +2940,10 @@ export const App: React.FC = () => {
                 onTogglePlacementDrainFilter={handleTogglePlacementDrainFilter}
                 placementSpoutMaterial={placementSpoutMaterial}
                 onSelectPlacementSpoutMaterial={setPlacementSpoutMaterial}
+                placementRiftFilter={placementRiftFilter}
+                onTogglePlacementRiftFilter={handleTogglePlacementRiftFilter}
+                pendingRiftIn={pendingRiftIn}
+                onCancelPendingRift={() => setPendingRiftIn(null)}
                 onUpgradeDrain={handleUpgradeDrain}
                 onDowngradeDrain={handleDowngradeDrain}
                 onToggleDrainFilter={handleToggleDrainFilter}
@@ -2720,6 +2953,12 @@ export const App: React.FC = () => {
                 onDowngradeSpout={handleDowngradeSpout}
                 onChangeSpoutMaterial={handleChangeSpoutMaterial}
                 onToggleSpoutPaused={handleToggleSpoutPaused}
+                onUpgradeRift={handleUpgradeRift}
+                onDowngradeRift={handleDowngradeRift}
+                onToggleRiftFilter={handleToggleRiftFilter}
+                onSetRiftMaterialFilter={handleSetRiftMaterialFilter}
+                onToggleRiftPaused={handleToggleRiftPaused}
+                onRemoveRift={handleRemoveRift}
                 onNudgeHardware={handleNudgeHardware}
                 onRemoveSpout={handleRemoveSpout}
                 onClearDevices={handleClearDevices}
@@ -2727,9 +2966,7 @@ export const App: React.FC = () => {
                 canRedoWalls={canRedoWalls}
                 onUndoWalls={handleUndoWalls}
                 onRedoWalls={handleRedoWalls}
-                magicGates={magicGates}
                 magicGateClosed={magicGateClosed}
-                onUpdateMagicGate={handleUpdateMagicGate}
                 onToggleMagicGate={handleToggleMagicGate}
                 economyRates={economyRates}
               />

@@ -117,12 +117,14 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
     summary.wallCount > 0 ||
     summary.drainCount > 0 ||
     summary.spoutCount > 0 ||
+    summary.riftCount > 0 ||
     dividerCount > 0;
   const hasAnythingInSpace =
     summary.totalParticles > 0 ||
     summary.wallCount > 0 ||
     summary.drainCount > 0 ||
-    summary.spoutCount > 0;
+    summary.spoutCount > 0 ||
+    summary.riftCount > 0;
 
   const commitRename = (slotIndex: number) => {
     const trimmed = draftName.trim();
@@ -142,9 +144,13 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
         </div>
         <p className="section-hint">
           Saves placed {wallTerm}, Drains
-          {dividerName ? `, Spouts & ${dividerName} dividers` : ' & Spouts'}. Loading
-          sells current materials and refunds existing hardware before building the saved
-          layout.
+          {world.supportsRifts
+            ? ', Spouts & Arcane Rifts'
+            : dividerName
+              ? `, Spouts & ${dividerName} dividers`
+              : ' & Spouts'}
+          . Loading sells current materials and refunds existing hardware before building
+          the saved layout.
         </p>
 
         <div className="bp-list">
@@ -183,6 +189,7 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
             const parts = [
               bp.drains.length > 0 && `${bp.drains.length}D`,
               bp.spouts.length > 0 && `${bp.spouts.length}S`,
+              bp.rifts && bp.rifts.length > 0 && `${bp.rifts.length}R`,
               bp.wallCount > 0 && `${bp.wallCount}W`,
               bp.iceCount > 0 && `${bp.iceCount} Ice`,
             ]

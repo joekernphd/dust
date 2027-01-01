@@ -4,10 +4,10 @@ import {
   Filter,
   Lock,
   MousePointerClick,
+  Orbit,
   Redo2,
   Slash,
   Square,
-  Timer,
   Undo2,
   Workflow,
 } from 'lucide-react';
@@ -16,8 +16,9 @@ import {
   DRAIN_UNLOCK_PHASE,
   HardwareEraseFilter,
   MAGIC_WALL_META,
-  MagicGateConfig,
   MagicWallChannel,
+  RIFT_BASE_COST,
+  RIFT_UNLOCK_PHASE,
   SPOUT_BASE_COST,
   SPOUT_UNLOCK_PHASE,
   WALL_COST,
@@ -39,6 +40,7 @@ const ERASER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
 const HW_ERASER_CATEGORIES: Array<{ key: keyof HardwareEraseFilter; label: string }> = [
   { key: 'drain', label: 'Drain' },
   { key: 'spout', label: 'Spout' },
+  { key: 'rift', label: 'Rift' },
   { key: 'wall', label: 'Wall' },
 ];
 
@@ -66,7 +68,6 @@ interface MaterialPaletteProps {
   canRedoWalls: boolean;
   onUndoWalls: () => void;
   onRedoWalls: () => void;
-  magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   magicGateClosed: [boolean, boolean, boolean];
   onToggleMagicGate: (channel: MagicWallChannel) => void;
 }
@@ -95,7 +96,6 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   canRedoWalls,
   onUndoWalls,
   onRedoWalls,
-  magicGates,
   magicGateClosed,
   onToggleMagicGate,
 }) => {
@@ -107,6 +107,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
+  const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
   const isSpecificEraserMode = eraserMaterialFilter !== undefined;
@@ -221,7 +222,6 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         <div className="magic-gate-strip" role="group" aria-label="Magic Walls">
           {MAGIC_WALL_META.filter((meta) => phase >= meta.unlockPhase).map((meta) => {
             const toolId = `hw-mwall-${meta.channel}` as BrushTool;
-            const cfg = magicGates[meta.channel];
             const closed = magicGateClosed[meta.channel];
             const isSelected = selectedTool === toolId;
             return (
@@ -247,14 +247,9 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                   className={`magic-gate-state-btn ${closed ? 'closed' : 'open'}`}
                   onClick={() => onToggleMagicGate(meta.channel)}
                   title={`Toggle ${meta.name} (${meta.hotkey}) — currently ${
-                    cfg.mode === 'timer'
-                      ? `Timer (${closed ? 'Closed' : 'Open'})`
-                      : closed
-                        ? 'Closed'
-                        : 'Open'
+                    closed ? 'Closed' : 'Open'
                   }`}
                 >
-                  {cfg.mode === 'timer' && <Timer size={10} />}
                   <span>{closed ? 'Shut' : 'Open'}</span>
                 </button>
               </div>
@@ -319,6 +314,18 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
             >
               <Workflow size={13} className="hw-icon purple" />
               <span>Spout</span>
+            </button>
+          )}
+
+          {riftUnlocked && (
+            <button
+              type="button"
+              className={`hw-quick-btn ${selectedTool === 'hw-rift' ? 'selected' : ''}`}
+              onClick={() => onSelectTool('hw-rift')}
+              title={`Place Arcane Rift pair (${formatMoney(RIFT_BASE_COST, cur)})`}
+            >
+              <Orbit size={13} className="hw-icon indigo" />
+              <span>Rift</span>
             </button>
           )}
 
@@ -454,6 +461,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               const locked =
                 (cat.key === 'drain' && !drainUnlocked) ||
                 (cat.key === 'spout' && !spoutUnlocked) ||
+                (cat.key === 'rift' && !riftUnlocked) ||
                 (cat.key === 'wall' && !anyWallUnlocked);
               return !locked;
             });

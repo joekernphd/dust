@@ -8,13 +8,16 @@ import {
   MagicGateConfig,
   MagicGateMode,
   MagicWallChannel,
+  RIFT_BASE_COST,
+  RIFT_SIZE_TIERS,
+  RiftNode,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SpoutNode,
   WallType,
   createDefaultMagicGates,
   getWallCellCost,
-  isMagicGateClosedAtTick,
+  isMagicGateClosed,
 } from './hardware';
 import { MaterialCategory } from './materials';
 import { WORLD_1_DEF } from './world1';
@@ -37,6 +40,7 @@ export interface WorkspaceSummary {
   wallValue: number;
   drainCount: number;
   spoutCount: number;
+  riftCount: number;
 }
 
 export interface StepResult {
@@ -94,8 +98,14 @@ export interface HardwareEraseResult {
   removedWalls: number;
   removedDrains: number;
   removedSpouts: number;
+  removedRifts: number;
   refunded: number;
 }
+
+export type HardwarePickResult =
+  | { kind: 'drain'; id: number }
+  | { kind: 'spout'; id: number }
+  | { kind: 'rift'; id: number; end: 'in' | 'out' };
 
 export interface SellResult {
   totalValue: number;
@@ -122,6 +132,7 @@ export class DustSimulation {
   dropDist: Uint8Array;
   drains: DrainNode[] = [];
   spouts: SpoutNode[] = [];
+  rifts: RiftNode[] = [];
   magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   private wallSolid = new Uint8Array(5);
   private wallCount = 0;
@@ -137,6 +148,7 @@ export class DustSimulation {
   private static readonly MAX_WALL_HISTORY = 30;
   private updated: Uint8Array;
   private displaced: Uint8Array;
+  private teleported: Uint8Array;
   private counts: Uint32Array;
   private formedFlags: Uint8Array;
   private triggeredFlags: Uint8Array;
@@ -167,6 +179,7 @@ export class DustSimulation {
     this.dropDist = new Uint8Array(len);
     this.updated = new Uint8Array(len);
     this.displaced = new Uint8Array(len);
+    this.teleported = new Uint8Array(len);
     this.counts = new Uint32Array(worldDef.materialCount);
     this.counts[0] = len;
     this.formedFlags = new Uint8Array(worldDef.materialCount);
@@ -183,24 +196,9 @@ export class DustSimulation {
   private refreshWallSolid(): void {
     this.wallSolid[WallType.NONE] = 0;
     this.wallSolid[WallType.STONE] = 1;
-    this.wallSolid[WallType.MAGIC_RED] = isMagicGateClosedAtTick(
-      this.magicGates[0],
-      this.tickCount
-    )
-      ? 1
-      : 0;
-    this.wallSolid[WallType.MAGIC_BLUE] = isMagicGateClosedAtTick(
-      this.magicGates[1],
-      this.tickCount
-    )
-      ? 1
-      : 0;
-    this.wallSolid[WallType.MAGIC_GOLD] = isMagicGateClosedAtTick(
-      this.magicGates[2],
-      this.tickCount
-    )
-      ? 1
-      : 0;
+    this.wallSolid[WallType.MAGIC_RED] = isMagicGateClosed(this.magicGates[0]) ? 1 : 0;
+    this.wallSolid[WallType.MAGIC_BLUE] = isMagicGateClosed(this.magicGates[1]) ? 1 : 0;
+    this.wallSolid[WallType.MAGIC_GOLD] = isMagicGateClosed(this.magicGates[2]) ? 1 : 0;
   }
 
   private isBlockedWall(idx: number): boolean {
@@ -275,9 +273,6 @@ export class DustSimulation {
     const cur = this.magicGates[channel];
     this.magicGates[channel] = {
       mode: patch.mode ?? cur.mode,
-      closedTicks: Math.max(1, Math.floor(patch.closedTicks ?? cur.closedTicks)),
-      openTicks: Math.max(1, Math.floor(patch.openTicks ?? cur.openTicks)),
-      phaseOffset: Math.max(0, Math.floor(patch.phaseOffset ?? cur.phaseOffset)),
     };
     this.refreshWallSolid();
     this._renderVersion++;
@@ -299,7 +294,7 @@ export class DustSimulation {
   }
 
   isMagicGateClosed(channel: MagicWallChannel): boolean {
-    return isMagicGateClosedAtTick(this.magicGates[channel], this.tickCount);
+    return isMagicGateClosed(this.magicGates[channel]);
   }
 
   get canUndoWalls(): boolean {
@@ -428,8 +423,9 @@ export class DustSimulation {
   snapHardwarePosition(
     x: number,
     y: number,
-    excludeKind?: 'drain' | 'spout',
-    excludeId?: number
+    excludeKind?: 'drain' | 'spout' | 'rift',
+    excludeId?: number,
+    excludeEnd?: 'in' | 'out'
   ): SnapResult {
     // Gentle snap threshold: 1 cell on small grids, up to 2 cells on large grids
     const threshold = this.width >= 120 ? 2 : 1;
@@ -438,31 +434,35 @@ export class DustSimulation {
     let snapX: number | null = null;
     let snapY: number | null = null;
 
-    for (const d of this.drains) {
-      if (excludeKind === 'drain' && d.id === excludeId) continue;
-      const adx = Math.abs(d.x - x);
-      const ady = Math.abs(d.y - y);
+    const consider = (px: number, py: number) => {
+      const adx = Math.abs(px - x);
+      const ady = Math.abs(py - y);
       if (adx <= threshold && adx < bestDx) {
         bestDx = adx;
-        snapX = d.x;
+        snapX = px;
       }
       if (ady <= threshold && ady < bestDy) {
         bestDy = ady;
-        snapY = d.y;
+        snapY = py;
       }
+    };
+
+    for (const d of this.drains) {
+      if (excludeKind === 'drain' && d.id === excludeId) continue;
+      consider(d.x, d.y);
     }
 
     for (const s of this.spouts) {
       if (excludeKind === 'spout' && s.id === excludeId) continue;
-      const adx = Math.abs(s.x - x);
-      const ady = Math.abs(s.y - y);
-      if (adx <= threshold && adx < bestDx) {
-        bestDx = adx;
-        snapX = s.x;
+      consider(s.x, s.y);
+    }
+
+    for (const r of this.rifts) {
+      if (!(excludeKind === 'rift' && r.id === excludeId && excludeEnd === 'in')) {
+        consider(r.inX, r.inY);
       }
-      if (ady <= threshold && ady < bestDy) {
-        bestDy = ady;
-        snapY = s.y;
+      if (!(excludeKind === 'rift' && r.id === excludeId && excludeEnd === 'out')) {
+        consider(r.outX, r.outY);
       }
     }
 
@@ -1048,7 +1048,7 @@ export class DustSimulation {
   }
 
   /**
-   * Hardware Eraser: removes Walls, Drains, and Spouts in a disc matching `filter`
+   * Hardware Eraser: removes Walls, Drains, Spouts, and Rifts in a disc matching `filter`
    * and refunds exact invested value. Never touches loose materials.
    */
   eraseHardwareDisc(
@@ -1060,13 +1060,15 @@ export class DustSimulation {
     let removedWalls = 0;
     let removedDrains = 0;
     let removedSpouts = 0;
+    let removedRifts = 0;
     let refunded = 0;
 
     const allowWall = filter ? filter.wall : true;
     const allowDrain = filter ? filter.drain : true;
     const allowSpout = filter ? filter.spout : true;
-    if (!allowWall && !allowDrain && !allowSpout) {
-      return { removedWalls, removedDrains, removedSpouts, refunded };
+    const allowRift = filter ? filter.rift : true;
+    if (!allowWall && !allowDrain && !allowSpout && !allowRift) {
+      return { removedWalls, removedDrains, removedSpouts, removedRifts, refunded };
     }
 
     const r = Math.max(0, Math.floor(radius));
@@ -1123,7 +1125,20 @@ export class DustSimulation {
       }
     }
 
-    return { removedWalls, removedDrains, removedSpouts, refunded };
+    if (allowRift) {
+      for (let i = this.rifts.length - 1; i >= 0; i--) {
+        const rf = this.rifts[i];
+        const dInSq = (rf.inX - cx) * (rf.inX - cx) + (rf.inY - cy) * (rf.inY - cy);
+        const dOutSq = (rf.outX - cx) * (rf.outX - cx) + (rf.outY - cy) * (rf.outY - cy);
+        if (dInSq <= nodeRSq || dOutSq <= nodeRSq) {
+          refunded += rf.investedCost;
+          this.rifts.splice(i, 1);
+          removedRifts++;
+        }
+      }
+    }
+
+    return { removedWalls, removedDrains, removedSpouts, removedRifts, refunded };
   }
 
   eraseHardwareLine(
@@ -1137,6 +1152,7 @@ export class DustSimulation {
     let removedWalls = 0;
     let removedDrains = 0;
     let removedSpouts = 0;
+    let removedRifts = 0;
     let refunded = 0;
 
     let cx = x0;
@@ -1152,6 +1168,7 @@ export class DustSimulation {
       removedWalls += res.removedWalls;
       removedDrains += res.removedDrains;
       removedSpouts += res.removedSpouts;
+      removedRifts += res.removedRifts;
       refunded += res.refunded;
 
       if (cx === x1 && cy === y1) break;
@@ -1166,15 +1183,16 @@ export class DustSimulation {
       }
     }
 
-    return { removedWalls, removedDrains, removedSpouts, refunded };
+    return { removedWalls, removedDrains, removedSpouts, removedRifts, refunded };
   }
 
   private hasNodeNear(
     x: number,
     y: number,
     minDist = 2,
-    excludeKind?: 'drain' | 'spout',
-    excludeId?: number
+    excludeKind?: 'drain' | 'spout' | 'rift',
+    excludeId?: number,
+    excludeEnd?: 'in' | 'out'
   ): boolean {
     const minSq = minDist * minDist;
     for (const d of this.drains) {
@@ -1188,6 +1206,18 @@ export class DustSimulation {
       const dx = s.x - x;
       const dy = s.y - y;
       if (dx * dx + dy * dy <= minSq) return true;
+    }
+    for (const rf of this.rifts) {
+      if (!(excludeKind === 'rift' && rf.id === excludeId && excludeEnd === 'in')) {
+        const dx = rf.inX - x;
+        const dy = rf.inY - y;
+        if (dx * dx + dy * dy <= minSq) return true;
+      }
+      if (!(excludeKind === 'rift' && rf.id === excludeId && excludeEnd === 'out')) {
+        const dx = rf.outX - x;
+        const dy = rf.outY - y;
+        if (dx * dx + dy * dy <= minSq) return true;
+      }
     }
     return false;
   }
@@ -1214,20 +1244,46 @@ export class DustSimulation {
     return true;
   }
 
+  moveRiftEnd(id: number, end: 'in' | 'out', x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return false;
+    const rift = this.rifts.find((r) => r.id === id);
+    if (!rift) return false;
+    const curX = end === 'in' ? rift.inX : rift.outX;
+    const curY = end === 'in' ? rift.inY : rift.outY;
+    if (curX === x && curY === y) return false;
+    if (this.hasNodeNear(x, y, 2, 'rift', id, end)) return false;
+    if (end === 'in') {
+      rift.inX = x;
+      rift.inY = y;
+    } else {
+      rift.outX = x;
+      rift.outY = y;
+    }
+    return true;
+  }
+
   nudgeHardware(
-    kind: 'drain' | 'spout',
+    kind: 'drain' | 'spout' | 'rift',
     id: number,
     dx: number,
-    dy: number
+    dy: number,
+    end: 'in' | 'out' = 'in'
   ): boolean {
     if (kind === 'drain') {
       const d = this.drains.find((item) => item.id === id);
       if (!d) return false;
       return this.moveDrain(id, d.x + dx, d.y + dy);
     }
-    const s = this.spouts.find((item) => item.id === id);
-    if (!s) return false;
-    return this.moveSpout(id, s.x + dx, s.y + dy);
+    if (kind === 'spout') {
+      const s = this.spouts.find((item) => item.id === id);
+      if (!s) return false;
+      return this.moveSpout(id, s.x + dx, s.y + dy);
+    }
+    const rf = this.rifts.find((item) => item.id === id);
+    if (!rf) return false;
+    const cx = end === 'in' ? rf.inX : rf.outX;
+    const cy = end === 'in' ? rf.inY : rf.outY;
+    return this.moveRiftEnd(id, end, cx + dx, cy + dy);
   }
 
   toggleSpoutPaused(id: number): boolean | null {
@@ -1235,6 +1291,95 @@ export class DustSimulation {
     if (!spout) return null;
     spout.paused = !spout.paused;
     return spout.paused;
+  }
+
+  toggleRiftPaused(id: number): boolean | null {
+    const rift = this.rifts.find((r) => r.id === id);
+    if (!rift) return null;
+    rift.paused = !rift.paused;
+    return rift.paused;
+  }
+
+  placeRift(
+    inX: number,
+    inY: number,
+    outX: number,
+    outY: number,
+    filter: HardwareFilter,
+    availableFunds: number,
+    materialFilter?: CellMaterialId[]
+  ): { node: RiftNode; spent: number } | null {
+    if (!this.world.supportsRifts) return null;
+    if (!this.inBounds(inX, inY) || !this.inBounds(outX, outY)) return null;
+    if (availableFunds < RIFT_BASE_COST) return null;
+    const pairDx = outX - inX;
+    const pairDy = outY - inY;
+    if (pairDx * pairDx + pairDy * pairDy <= 4) return null;
+    if (this.hasNodeNear(inX, inY, 2) || this.hasNodeNear(outX, outY, 2)) return null;
+
+    const node: RiftNode = {
+      id: this.getLowestAvailableId(this.rifts),
+      inX,
+      inY,
+      outX,
+      outY,
+      sizeLevel: 0,
+      filter: { ...filter },
+      materialFilter: materialFilter ? Array.from(new Set(materialFilter)) : undefined,
+      investedCost: RIFT_BASE_COST,
+      paused: false,
+    };
+    this.rifts.push(node);
+    return { node, spent: RIFT_BASE_COST };
+  }
+
+  upgradeRiftSize(
+    id: number,
+    availableFunds: number
+  ): { node: RiftNode; spent: number } | null {
+    const rift = this.rifts.find((r) => r.id === id);
+    if (!rift) return null;
+    const nextTier = RIFT_SIZE_TIERS[rift.sizeLevel + 1];
+    if (!nextTier || availableFunds < nextTier.upgradeCost) return null;
+
+    rift.sizeLevel = nextTier.level;
+    rift.investedCost += nextTier.upgradeCost;
+    return { node: rift, spent: nextTier.upgradeCost };
+  }
+
+  downgradeRiftSize(id: number): { node: RiftNode; refunded: number } | null {
+    const rift = this.rifts.find((r) => r.id === id);
+    if (!rift || rift.sizeLevel <= 0) return null;
+    const currentTier = RIFT_SIZE_TIERS[rift.sizeLevel];
+    const refund = currentTier?.upgradeCost ?? 0;
+
+    rift.sizeLevel -= 1;
+    rift.investedCost = Math.max(RIFT_BASE_COST, rift.investedCost - refund);
+    return { node: rift, refunded: refund };
+  }
+
+  setRiftFilter(id: number, filter: HardwareFilter): boolean {
+    const rift = this.rifts.find((r) => r.id === id);
+    if (!rift) return false;
+    rift.filter = { ...filter };
+    return true;
+  }
+
+  setRiftMaterialFilter(
+    id: number,
+    materialFilter: CellMaterialId[] | undefined
+  ): boolean {
+    const rift = this.rifts.find((r) => r.id === id);
+    if (!rift) return false;
+    rift.materialFilter = materialFilter ? Array.from(new Set(materialFilter)) : undefined;
+    return true;
+  }
+
+  removeRift(id: number): number {
+    const idx = this.rifts.findIndex((r) => r.id === id);
+    if (idx === -1) return 0;
+    const [removed] = this.rifts.splice(idx, 1);
+    return removed.investedCost;
   }
 
   placeDrain(
@@ -1376,8 +1521,8 @@ export class DustSimulation {
     x: number,
     y: number,
     maxDist = 5
-  ): { kind: 'drain' | 'spout'; id: number } | null {
-    let best: { kind: 'drain' | 'spout'; id: number } | null = null;
+  ): HardwarePickResult | null {
+    let best: HardwarePickResult | null = null;
     let bestDistSq = maxDist * maxDist;
 
     for (const d of this.drains) {
@@ -1400,6 +1545,23 @@ export class DustSimulation {
       }
     }
 
+    for (const rf of this.rifts) {
+      const dxIn = rf.inX - x;
+      const dyIn = rf.inY - y;
+      const dInSq = dxIn * dxIn + dyIn * dyIn;
+      if (dInSq <= bestDistSq) {
+        bestDistSq = dInSq;
+        best = { kind: 'rift', id: rf.id, end: 'in' };
+      }
+      const dxOut = rf.outX - x;
+      const dyOut = rf.outY - y;
+      const dOutSq = dxOut * dxOut + dyOut * dyOut;
+      if (dOutSq <= bestDistSq) {
+        bestDistSq = dOutSq;
+        best = { kind: 'rift', id: rf.id, end: 'out' };
+      }
+    }
+
     return best;
   }
 
@@ -1410,6 +1572,7 @@ export class DustSimulation {
     let removedWalls = 0;
     let removedDrains = 0;
     let removedSpouts = 0;
+    let removedRifts = 0;
     let refunded = 0;
 
     if (filter.wall && this.wallCount > 0) {
@@ -1439,11 +1602,19 @@ export class DustSimulation {
       this.spouts = [];
     }
 
-    return { removedWalls, removedDrains, removedSpouts, refunded };
+    if (filter.rift && this.rifts.length > 0) {
+      for (const rf of this.rifts) {
+        refunded += rf.investedCost;
+        removedRifts++;
+      }
+      this.rifts = [];
+    }
+
+    return { removedWalls, removedDrains, removedSpouts, removedRifts, refunded };
   }
 
   /**
-   * Clears only placed Drains & Spouts (leaves Walls intact) and returns exact invested refund.
+   * Clears only placed Drains, Spouts & Rifts (leaves Walls intact) and returns exact invested refund.
    */
   clearDevices(): number {
     let refunded = 0;
@@ -1453,9 +1624,13 @@ export class DustSimulation {
     for (const s of this.spouts) {
       refunded += s.investedCost;
     }
+    for (const rf of this.rifts) {
+      refunded += rf.investedCost;
+    }
 
     this.drains = [];
     this.spouts = [];
+    this.rifts = [];
     return refunded;
   }
 
@@ -1467,6 +1642,9 @@ export class DustSimulation {
     for (const s of this.spouts) {
       refunded += s.investedCost;
     }
+    for (const rf of this.rifts) {
+      refunded += rf.investedCost;
+    }
 
     this.walls.fill(0);
     this.wallCount = 0;
@@ -1477,6 +1655,7 @@ export class DustSimulation {
     this.wallRedoStack = [];
     this.drains = [];
     this.spouts = [];
+    this.rifts = [];
     return refunded;
   }
 
@@ -1491,6 +1670,7 @@ export class DustSimulation {
     if (stamp === 1) {
       this.updated.fill(0);
       this.displaced.fill(0);
+      this.teleported.fill(0);
     }
 
     const w = this.width;
@@ -1626,6 +1806,101 @@ export class DustSimulation {
           autoSoldParticles++;
           this.setCell(idx, 0);
           this.flash[idx] = 180;
+        }
+      }
+    }
+
+    // Pass 3.5: Arcane Rifts (filtered In -> Out teleporters preserving dropDist)
+    const rifts = this.rifts;
+    for (let rIdx = 0; rIdx < rifts.length; rIdx++) {
+      const rift = rifts[rIdx];
+      if (rift.paused) continue;
+      if (rift.inX === rift.outX && rift.inY === rift.outY) continue;
+
+      const tier = RIFT_SIZE_TIERS[rift.sizeLevel] ?? RIFT_SIZE_TIERS[0];
+      const r = tier.radius;
+      const rSq = (r + 0.35) * (r + 0.35);
+      const mf = rift.materialFilter;
+      const span = r * 2 + 1;
+      const totalOutSlots = span * span;
+      let fallbackSlot = 0;
+
+      for (let dy = -r; dy <= r; dy++) {
+        const sy = rift.inY + dy;
+        if (sy < 0 || sy >= h) continue;
+        const dySq = dy * dy;
+        const sRow = sy * w;
+        for (let stepX = 0; stepX < span; stepX++) {
+          const dx = leftToRight ? stepX - r : r - stepX;
+          if (dx * dx + dySq > rSq) continue;
+          const sx = rift.inX + dx;
+          if (sx < 0 || sx >= w) continue;
+
+          const sIdx = sRow + sx;
+          if (this.isBlockedWall(sIdx) || this.teleported[sIdx] === stamp) continue;
+          const mat = this.cells[sIdx];
+          if (mat === 0) continue;
+
+          const def = materials[mat];
+          if (!def) continue;
+          if (mf !== undefined) {
+            let matched = false;
+            for (let k = 0; k < mf.length; k++) {
+              if (mf[k] === mat) {
+                matched = true;
+                break;
+              }
+            }
+            if (!matched) continue;
+          } else if (!rift.filter[def.category]) {
+            continue;
+          }
+
+          // Primary target: exact matching offset inside Out disc
+          let tIdx = -1;
+          const ptx = rift.outX + dx;
+          const pty = rift.outY + dy;
+          if (ptx >= 0 && ptx < w && pty >= 0 && pty < h) {
+            const relInDx = ptx - rift.inX;
+            const relInDy = pty - rift.inY;
+            if (relInDx * relInDx + relInDy * relInDy > rSq) {
+              const cand = pty * w + ptx;
+              if (!this.isBlockedWall(cand) && this.cells[cand] === 0) {
+                tIdx = cand;
+              }
+            }
+          }
+
+          // Fallback: advance cursor across Out disc (O(r^2) total per rift per tick)
+          if (tIdx === -1) {
+            while (fallbackSlot < totalOutSlots) {
+              const oy = ((fallbackSlot / span) | 0) - r;
+              const ox = (fallbackSlot % span) - r;
+              fallbackSlot++;
+              if (ox * ox + oy * oy > rSq) continue;
+              const ftx = rift.outX + ox;
+              const fty = rift.outY + oy;
+              if (ftx < 0 || ftx >= w || fty < 0 || fty >= h) continue;
+              const relInDx = ftx - rift.inX;
+              const relInDy = fty - rift.inY;
+              if (relInDx * relInDx + relInDy * relInDy <= rSq) continue;
+              const cand = fty * w + ftx;
+              if (!this.isBlockedWall(cand) && this.cells[cand] === 0) {
+                tIdx = cand;
+                break;
+              }
+            }
+          }
+
+          if (tIdx === -1) continue;
+
+          // swapCells atomically transfers mat, colorVar, flash, AND dropDist while keeping counts exact
+          this.swapCells(sIdx, tIdx);
+          this.flash[sIdx] = 150;
+          this.flash[tIdx] = 200;
+          this.updated[tIdx] = stamp;
+          this.teleported[tIdx] = stamp;
+          this._renderVersion++;
         }
       }
     }
@@ -2226,6 +2501,7 @@ export class DustSimulation {
       wallValue: this.wallValue,
       drainCount: this.drains.length,
       spoutCount: this.spouts.length,
+      riftCount: this.rifts.length,
     };
   }
 
@@ -2267,6 +2543,7 @@ export class DustSimulation {
       this.dropDist.fill(0);
       this.updated.fill(0);
       this.displaced.fill(0);
+      this.teleported.fill(0);
       this.counts.fill(0);
       this.counts[0] = this.capacity;
       if (particlesSold > 0) {
@@ -2337,6 +2614,7 @@ export class DustSimulation {
     this.dropDist = new Uint8Array(newLen);
     this.updated = new Uint8Array(newLen);
     this.displaced = new Uint8Array(newLen);
+    this.teleported = new Uint8Array(newLen);
     this.counts = new Uint32Array(this.world.materialCount);
     this.counts[0] = newLen;
 
@@ -2372,6 +2650,12 @@ export class DustSimulation {
       s.x = Math.max(0, Math.min(newWidth - 1, s.x + xOffset));
       s.y = Math.max(0, Math.min(newHeight - 1, s.y + yOffset));
     }
+    for (const rf of this.rifts) {
+      rf.inX = Math.max(0, Math.min(newWidth - 1, rf.inX + xOffset));
+      rf.inY = Math.max(0, Math.min(newHeight - 1, rf.inY + yOffset));
+      rf.outX = Math.max(0, Math.min(newWidth - 1, rf.outX + xOffset));
+      rf.outY = Math.max(0, Math.min(newHeight - 1, rf.outY + yOffset));
+    }
 
     const shiftedEndpoints: Array<{ x: number; y: number }> = [];
     for (const ep of this.lineEndpoints) {
@@ -2399,11 +2683,14 @@ export class DustSimulation {
     this.wallRedoStack = [];
     this.drains = [];
     this.spouts = [];
+    this.rifts = [];
     this.colorVar = new Uint8Array(len);
     this.flash = new Uint8Array(len);
     this.dropDist = new Uint8Array(len);
     this.updated = new Uint8Array(len);
     this.displaced = new Uint8Array(len);
+    this.teleported = new Uint8Array(len);
+    this.teleported = new Uint8Array(len);
     this.counts = new Uint32Array(this.world.materialCount);
     this.counts[0] = len;
 
@@ -2421,7 +2708,8 @@ export class DustSimulation {
     rawWalls: Uint8Array | null,
     drains: DrainNode[],
     spouts: SpoutNode[],
-    magicGates?: [MagicGateConfig, MagicGateConfig, MagicGateConfig]
+    magicGates?: [MagicGateConfig, MagicGateConfig, MagicGateConfig],
+    rifts?: RiftNode[]
   ): void {
     const len = this.width * this.height;
     this.walls = new Uint8Array(len);
@@ -2476,6 +2764,18 @@ export class DustSimulation {
         cooldown: 0,
         paused: Boolean(s.paused),
       }));
+
+    this.rifts = this.world.supportsRifts && Array.isArray(rifts)
+      ? rifts
+          .filter((rf) => this.inBounds(rf.inX, rf.inY) && this.inBounds(rf.outX, rf.outY))
+          .map((rf) => ({
+            ...rf,
+            sizeLevel: Math.max(0, Math.min(RIFT_SIZE_TIERS.length - 1, rf.sizeLevel)),
+            filter: { ...rf.filter },
+            materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
+            paused: Boolean(rf.paused),
+          }))
+      : [];
   }
 
   /**

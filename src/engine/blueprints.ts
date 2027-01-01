@@ -6,6 +6,10 @@ import {
   MAGIC_WALL_META,
   MAGIC_WALL_UNLOCK_PHASE,
   MagicGateConfig,
+  RIFT_BASE_COST,
+  RIFT_SIZE_TIERS,
+  RIFT_UNLOCK_PHASE,
+  RiftNode,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
@@ -36,6 +40,7 @@ export interface ReactorBlueprint {
   iceCount: number;
   drains: DrainNode[];
   spouts: SpoutNode[];
+  rifts?: RiftNode[];
   magicGates?: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   totalCost: number;
   savedAt: number;
@@ -86,6 +91,15 @@ export function computeSpoutInvestedCost(throughputLevel: number): number {
   return total;
 }
 
+export function computeRiftInvestedCost(sizeLevel: number): number {
+  let total = RIFT_BASE_COST;
+  const clamped = Math.max(0, Math.min(RIFT_SIZE_TIERS.length - 1, sizeLevel));
+  for (let i = 1; i <= clamped; i++) {
+    total += RIFT_SIZE_TIERS[i].upgradeCost;
+  }
+  return total;
+}
+
 export function computeHardwareRefundValue(sim: DustSimulation): number {
   let total = sim.getWallValue();
   for (const d of sim.drains) {
@@ -93,6 +107,9 @@ export function computeHardwareRefundValue(sim: DustSimulation): number {
   }
   for (const s of sim.spouts) {
     total += s.investedCost;
+  }
+  for (const r of sim.rifts) {
+    total += r.investedCost;
   }
   return total;
 }
@@ -143,7 +160,8 @@ export function computeBlueprintCost(
   drains: DrainNode[],
   spouts: SpoutNode[],
   world: WorldDef = WORLD_1_DEF,
-  explicitWallValue?: number
+  explicitWallValue?: number,
+  rifts: RiftNode[] = []
 ): number {
   const dividerId = world.blueprintDividerMaterialId;
   const dividerUnitCost =
@@ -158,6 +176,9 @@ export function computeBlueprintCost(
   }
   for (const s of spouts) {
     total += computeSpoutInvestedCost(s.throughputLevel);
+  }
+  for (const rf of rifts) {
+    total += computeRiftInvestedCost(rf.sizeLevel);
   }
   return total;
 }
@@ -206,6 +227,13 @@ export function captureBlueprint(
     paused: Boolean(s.paused),
     investedCost: computeSpoutInvestedCost(s.throughputLevel),
   }));
+  const rifts: RiftNode[] = sim.rifts.map((rf) => ({
+    ...rf,
+    filter: { ...rf.filter },
+    materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
+    paused: Boolean(rf.paused),
+    investedCost: computeRiftInvestedCost(rf.sizeLevel),
+  }));
 
   const totalCost = computeBlueprintCost(
     wallStats.wallCount,
@@ -213,7 +241,8 @@ export function captureBlueprint(
     drains,
     spouts,
     world,
-    wallStats.wallValue
+    wallStats.wallValue,
+    rifts
   );
 
   return {
@@ -230,6 +259,7 @@ export function captureBlueprint(
     iceCount,
     drains,
     spouts,
+    rifts: rifts.length > 0 ? rifts : undefined,
     magicGates: world.supportsMagicWalls
       ? [
           { ...sim.magicGates[0] },
@@ -298,6 +328,13 @@ export function canLoadBlueprint(
   }
   if (bp.spouts.length > 0 && phase < SPOUT_UNLOCK_PHASE) {
     return { ok: false, reason: `Requires Phase ${SPOUT_UNLOCK_PHASE} (Spouts)` };
+  }
+  const riftCount = bp.rifts?.length ?? 0;
+  if (riftCount > 0 && !world.supportsRifts) {
+    return { ok: false, reason: 'Arcane Rifts are not available in this world' };
+  }
+  if (riftCount > 0 && phase < RIFT_UNLOCK_PHASE) {
+    return { ok: false, reason: `Requires Phase ${RIFT_UNLOCK_PHASE} (Arcane Rifts)` };
   }
 
   const unlockedMats = getWorldUnlockedMaterialsForPhase(world, phase);
@@ -372,8 +409,22 @@ export function applyBlueprint(
     paused: Boolean(s.paused),
     investedCost: computeSpoutInvestedCost(s.throughputLevel),
   }));
+  const canonicalRifts: RiftNode[] = (bp.rifts ?? []).map((rf, i) => ({
+    ...rf,
+    id: i + 1,
+    filter: { ...rf.filter },
+    materialFilter: rf.materialFilter ? [...rf.materialFilter] : undefined,
+    paused: Boolean(rf.paused),
+    investedCost: computeRiftInvestedCost(rf.sizeLevel),
+  }));
 
-  sim.loadHardware(rawWalls, canonicalDrains, canonicalSpouts, bp.magicGates);
+  sim.loadHardware(
+    rawWalls,
+    canonicalDrains,
+    canonicalSpouts,
+    bp.magicGates,
+    canonicalRifts
+  );
 
   let placedDivider = 0;
   const dividerId = world.blueprintDividerMaterialId;
@@ -394,7 +445,8 @@ export function applyBlueprint(
     sim.drains,
     sim.spouts,
     world,
-    sim.getWallValue()
+    sim.getWallValue(),
+    sim.rifts
   );
 
   return {

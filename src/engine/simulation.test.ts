@@ -9,10 +9,13 @@ import {
 } from './blueprints';
 import {
   DEFAULT_DRAIN_FILTER,
+  DEFAULT_RIFT_FILTER,
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   MAGIC_WALL_COST,
   MAGIC_WALL_META,
+  RIFT_BASE_COST,
+  RIFT_SIZE_TIERS,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   WALL_COST,
@@ -313,7 +316,9 @@ describe('Phase 0–4 progression & gating', () => {
     expect(MATERIALS[MaterialId.QUARTZ].multiplier).toBe(4);
     expect(MATERIALS[MaterialId.QUARTZ].sellValue).toBe(50_920);
     expect(WORLD_2_DEF.materials[W2MaterialId.LEY_RUNE].multiplier).toBe(4);
-    expect(WORLD_2_DEF.materials[W2MaterialId.LEY_RUNE].sellValue).toBe(50_800);
+    expect(WORLD_2_DEF.materials[W2MaterialId.LEY_RUNE].sellValue).toBe(2_804);
+    expect(WORLD_2_DEF.materials[W2MaterialId.STARSTONE].multiplier).toBe(4);
+    expect(WORLD_2_DEF.materials[W2MaterialId.STARSTONE].sellValue).toBe(50_920);
 
     expect(Array.from(getUnlockedMaterialsForPhase(0))).toEqual([MaterialId.DUST]);
     expect(getUnlockedMaterialsForPhase(1).has(MaterialId.WATER)).toBe(true);
@@ -533,6 +538,7 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
       drain: false,
       spout: false,
       wall: true,
+      rift: false,
     });
     expect(resWall.removedWalls).toBe(1);
     expect(resWall.removedDrains).toBe(0);
@@ -545,6 +551,7 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
       drain: true,
       spout: false,
       wall: false,
+      rift: false,
     });
     expect(resDrain.removedDrains).toBe(1);
     expect(sim.drains.length).toBe(0);
@@ -588,7 +595,7 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
     sim.placeDrain(8, 8, { base: false, intermediate: false, keystone: true }, DRAIN_BASE_COST);
     sim.placeSpout(12, 8, MaterialId.DUST, SPOUT_BASE_COST);
 
-    const wallOnly = sim.sellHardware({ drain: false, spout: false, wall: true });
+    const wallOnly = sim.sellHardware({ drain: false, spout: false, wall: true, rift: false });
     expect(wallOnly.removedWalls).toBe(1);
     expect(wallOnly.removedDrains).toBe(0);
     expect(wallOnly.removedSpouts).toBe(0);
@@ -596,7 +603,7 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
     expect(sim.drains.length).toBe(1);
     expect(sim.spouts.length).toBe(1);
 
-    const rest = sim.sellHardware({ drain: true, spout: true, wall: false });
+    const rest = sim.sellHardware({ drain: true, spout: true, wall: false, rift: false });
     expect(rest.removedDrains).toBe(1);
     expect(rest.removedSpouts).toBe(1);
     expect(rest.refunded).toBe(DRAIN_BASE_COST + SPOUT_BASE_COST);
@@ -916,7 +923,7 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(sim.getWallCount()).toBe(1);
 
     // Selling walls via Sell Filter records undo history
-    const sold = sim.sellHardware({ drain: false, spout: false, wall: true });
+    const sold = sim.sellHardware({ drain: false, spout: false, wall: true, rift: false });
     expect(sold.removedWalls).toBe(1);
     expect(sold.refunded).toBe(WALL_COST);
     expect(sim.getWallCount()).toBe(0);
@@ -1162,7 +1169,7 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(sim.getCount(W2MaterialId.AETHERIUM)).toBeGreaterThan(0);
   });
 
-  it('supports 3-color Magic Walls with manual toggles, repeating timers, lossless stasis, and exact blueprint/refund accounting', () => {
+  it('supports 3-color Magic Walls with manual toggles, lossless stasis, normalized costs, and exact blueprint/refund accounting', () => {
     const sim = new DustSimulation(20, 20, WORLD_2_DEF);
 
     // Paint a Red Magic Wall shelf at y=10 (3 cells) costing 3 * MAGIC_WALL_COST
@@ -1171,34 +1178,32 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     expect(painted.spent).toBe(3 * MAGIC_WALL_COST);
     expect(sim.getWallValue()).toBe(3 * MAGIC_WALL_COST);
 
-    // Default gate is CLOSED: Mana Dust placed above sits on the Magic Wall
-    sim.setCell(sim.index(9, 9), W2MaterialId.MANA);
+    // Default gate is CLOSED: Moonstone placed above sits on the Magic Wall
+    sim.setCell(sim.index(9, 9), W2MaterialId.MOONSTONE);
     for (let i = 0; i < 6; i++) sim.step(0);
-    expect(sim.cells[sim.index(9, 9)]).toBe(W2MaterialId.MANA);
+    expect(sim.cells[sim.index(9, 9)]).toBe(W2MaterialId.MOONSTONE);
 
-    // Open Red gate -> Mana Dust falls straight through!
+    // Open Red gate -> Moonstone falls straight through!
     sim.toggleMagicGate(0);
     expect(sim.isMagicGateClosed(0)).toBe(false);
     for (let i = 0; i < 12; i++) sim.step(0);
-    expect(sim.cells[sim.index(9, 19)]).toBe(W2MaterialId.MANA);
+    expect(sim.cells[sim.index(9, 19)]).toBe(W2MaterialId.MOONSTONE);
 
     // Lossless stasis: particle inside a closed Magic Wall is frozen (never deleted!)
-    sim.setCell(sim.index(9, 10), W2MaterialId.MOONSTONE);
+    sim.setCell(sim.index(9, 10), W2MaterialId.VOID_ASH);
     sim.setMagicGateConfig(0, { mode: 'closed' });
     for (let i = 0; i < 5; i++) sim.step(0);
-    expect(sim.cells[sim.index(9, 10)]).toBe(W2MaterialId.MOONSTONE);
-    expect(sim.getCount(W2MaterialId.MOONSTONE)).toBe(1);
+    expect(sim.cells[sim.index(9, 10)]).toBe(W2MaterialId.VOID_ASH);
+    expect(sim.getCount(W2MaterialId.VOID_ASH)).toBe(1);
 
-    // Timer mode alternates closed/open cleanly
-    sim.setMagicGateConfig(1, { mode: 'timer', closedTicks: 4, openTicks: 2, phaseOffset: 0 });
-    sim.tickCount = 0;
-    expect(sim.isMagicGateClosed(1)).toBe(true);
-    sim.tickCount = 4;
+    // Blue gate toggles independently between open and closed
+    sim.setMagicGateConfig(1, { mode: 'open' });
     expect(sim.isMagicGateClosed(1)).toBe(false);
-    sim.tickCount = 6;
+    sim.toggleMagicGate(1);
     expect(sim.isMagicGateClosed(1)).toBe(true);
 
     // Blueprint capture/apply conserves exact net worth for Magic Walls + gate configs
+    sim.setMagicGateConfig(1, { mode: 'open' });
     const bp = captureBlueprint(sim, 0, 0, 'Gate Shutter');
     expect(bp.magicWallCount).toBe(3);
     expect(bp.totalCost).toBe(3 * MAGIC_WALL_COST);
@@ -1207,8 +1212,7 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     const applied = applyBlueprint(target, bp);
     expect(applied.blueprintCost).toBe(3 * MAGIC_WALL_COST);
     expect(target.getWallValue()).toBe(3 * MAGIC_WALL_COST);
-    expect(target.magicGates[1].mode).toBe('timer');
-    expect(target.magicGates[1].closedTicks).toBe(4);
+    expect(target.magicGates[1].mode).toBe('open');
     expect(target.clearHardware()).toBe(3 * MAGIC_WALL_COST);
   });
 
@@ -1481,7 +1485,7 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     expect(sim.renderVersion).toBe(v0);
 
     // Painting, stepping, toggling Magic Gates, selling, and resizing all bump renderVersion
-    sim.setCell(sim.index(5, 5), W2MaterialId.MANA);
+    sim.setCell(sim.index(5, 5), W2MaterialId.MOONSTONE);
     const v1 = sim.renderVersion;
     expect(v1).toBeGreaterThan(v0);
 
@@ -1618,20 +1622,20 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     expect(formatEta(90_000_000, 1_000)).toBe('~1d 1h');
   });
 
-  it('unlocks Magic Walls incrementally (Red P2, Blue P3, Gold P4) with scaled exact-refund costs', () => {
+  it('unlocks Magic Walls incrementally (Red P2, Blue P3, Gold P4) with normalized exact-refund costs', () => {
     expect(MAGIC_WALL_META.map((m) => m.unlockPhase)).toEqual([2, 3, 4]);
     expect(getWallCellCost(WallType.MAGIC_RED)).toBe(100);
-    expect(getWallCellCost(WallType.MAGIC_BLUE)).toBe(2_500);
-    expect(getWallCellCost(WallType.MAGIC_GOLD)).toBe(100_000);
+    expect(getWallCellCost(WallType.MAGIC_BLUE)).toBe(100);
+    expect(getWallCellCost(WallType.MAGIC_GOLD)).toBe(100);
 
     const sim = new DustSimulation(21, 21, WORLD_2_DEF);
     sim.paintWallDisc(1, 1, 0, 100, WallType.MAGIC_RED);
-    sim.paintWallDisc(2, 1, 0, 2_500, WallType.MAGIC_BLUE);
-    sim.paintWallDisc(3, 1, 0, 100_000, WallType.MAGIC_GOLD);
-    expect(sim.getWallValue()).toBe(100 + 2_500 + 100_000);
+    sim.paintWallDisc(2, 1, 0, 100, WallType.MAGIC_BLUE);
+    sim.paintWallDisc(3, 1, 0, 100, WallType.MAGIC_GOLD);
+    expect(sim.getWallValue()).toBe(300);
 
     const bp = captureBlueprint(sim, 0, 0, 'Tri-Gate');
-    expect(bp.totalCost).toBe(100 + 2_500 + 100_000);
+    expect(bp.totalCost).toBe(300);
 
     expect(
       canLoadBlueprint(bp, { phase: 2, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
@@ -1643,7 +1647,7 @@ describe('Fixed 60 TPS timestep accumulator', () => {
       canLoadBlueprint(bp, { phase: 4, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
     ).toBe(true);
 
-    expect(sim.clearHardware()).toBe(100 + 2_500 + 100_000);
+    expect(sim.clearHardware()).toBe(300);
   });
 
   it('brightens and tints falling drop-chargeable particles as dropDist builds', () => {
@@ -1775,24 +1779,24 @@ describe('Fixed 60 TPS timestep accumulator', () => {
   });
 
   it('sifts heavy powders into density layers without stalling reactions while moderating upward stream launch', () => {
-    // 1) Continuous tall stream of heavy powder (Moonstone -> Comet) onto light powder (Mana Dust)
+    // 1) Continuous tall stream of heavy powder (Void Ash -> Singularity) onto light powder (Moonstone)
     const sim = new DustSimulation(61, 91, WORLD_2_DEF);
     const pileTopY = 58;
     for (let y = pileTopY; y < sim.height; y++) {
       for (let x = 0; x < sim.width; x++) {
-        sim.setCell(sim.index(x, y), W2MaterialId.MANA);
+        sim.setCell(sim.index(x, y), W2MaterialId.MOONSTONE);
       }
     }
 
     // Pour a continuous 7-wide stream from high above (y=8) for 120 ticks
-    let highestManaY = pileTopY;
+    let highestLightY = pileTopY;
     for (let t = 0; t < 120; t++) {
-      sim.paintDisc(30, 8, 3, W2MaterialId.MOONSTONE, 1e9);
+      sim.paintDisc(30, 8, 3, W2MaterialId.VOID_ASH, 1e12);
       sim.step(0);
-      for (let y = 0; y < highestManaY; y++) {
+      for (let y = 0; y < highestLightY; y++) {
         for (let x = 0; x < sim.width; x++) {
-          if (sim.cells[sim.index(x, y)] === W2MaterialId.MANA) {
-            highestManaY = y;
+          if (sim.cells[sim.index(x, y)] === W2MaterialId.MOONSTONE) {
+            highestLightY = y;
           }
         }
       }
@@ -1800,14 +1804,14 @@ describe('Fixed 60 TPS timestep accumulator', () => {
 
     // Light powder may rise gently within the growing pile, but must NOT shoot up
     // the mid-air falling column into the upper stream (y < 26)
-    expect(highestManaY).toBeGreaterThanOrEqual(26);
+    expect(highestLightY).toBeGreaterThanOrEqual(26);
 
-    // 2) Thick layer of heavy powder (Comet, d=86) sifts down through light powder (Mana Dust, d=60)
-    // and settles into density layers (Comet on bottom, Mana Dust on top)
+    // 2) Thick layer of heavy powder (Comet, d=86) sifts down through light powder (Moonstone, d=60)
+    // and settles into density layers (Comet on bottom, Moonstone on top)
     const layerSim = new DustSimulation(21, 30, WORLD_2_DEF);
     for (let y = 16; y < 30; y++) {
       for (let x = 0; x < layerSim.width; x++) {
-        layerSim.setCell(layerSim.index(x, y), W2MaterialId.MANA);
+        layerSim.setCell(layerSim.index(x, y), W2MaterialId.MOONSTONE);
       }
     }
     for (let y = 8; y < 16; y++) {
@@ -1820,22 +1824,22 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     }
     let cometYSum = 0;
     let cometCount = 0;
-    let manaYSum = 0;
-    let manaCount = 0;
+    let lightYSum = 0;
+    let lightCount = 0;
     for (let y = 0; y < layerSim.height; y++) {
       for (let x = 0; x < layerSim.width; x++) {
         const m = layerSim.cells[layerSim.index(x, y)];
         if (m === W2MaterialId.COMET) {
           cometYSum += y;
           cometCount++;
-        } else if (m === W2MaterialId.MANA) {
-          manaYSum += y;
-          manaCount++;
+        } else if (m === W2MaterialId.MOONSTONE) {
+          lightYSum += y;
+          lightCount++;
         }
       }
     }
-    // Average Y of Comet must be significantly deeper (larger Y) than Mana Dust
-    expect(cometYSum / cometCount).toBeGreaterThan(manaYSum / manaCount + 6);
+    // Average Y of Comet must be significantly deeper (larger Y) than Moonstone
+    expect(cometYSum / cometCount).toBeGreaterThan(lightYSum / lightCount + 6);
 
     // 3) Magma on Dust keeps reacting cleanly: intermediate Slag (d=78) sifts through Dust (d=60)
     // instead of forming a blocking crust at the boundary
@@ -1993,5 +1997,197 @@ describe('Fixed 60 TPS timestep accumulator', () => {
     // Malformed or unknown version returns null
     expect(parseSavedAppStateJson('{bad json')).toBeNull();
     expect(parseSavedAppStateJson(JSON.stringify({ version: 99 }))).toBeNull();
+  });
+});
+
+describe('Phase 2.3: Rebalanced World 2 & Arcane Rifts', () => {
+  it('promotes Moonstone to Phase 0 starter, adds Quicksilver in Phase 2, and paces one mechanic per phase', () => {
+    expect(WORLD_2_DEF.starterMaterialId).toBe(W2MaterialId.MOONSTONE);
+    expect(WORLD_2_DEF.materials[W2MaterialId.MOONSTONE].buyCost).toBe(0);
+    expect(WORLD_2_DEF.materials[W2MaterialId.MOONSTONE].costSum).toBe(1);
+    expect(WORLD_2_DEF.materials[W2MaterialId.MOONSTONE].sellValue).toBe(1);
+
+    expect(WORLD_2_DEF.materials[W2MaterialId.QUICKSILVER].buyCost).toBe(700);
+    expect(WORLD_2_DEF.materials[W2MaterialId.QUICKSILVER].sellValue).toBe(700);
+    expect(WORLD_2_DEF.materials[W2MaterialId.QUICKSILVER].behavior).toBe('liquid');
+
+    // Phase 0..4 reaction counts: 1 -> 2 -> 3 -> 3 -> 3
+    const byTier = [0, 1, 2, 3, 4].map(
+      (t) => WORLD_2_DEF.reactions.filter((r) => r.tier === t).length
+    );
+    expect(byTier).toEqual([1, 2, 3, 3, 3]);
+
+    // Verify new Phase 2/3 reactions work in simulation
+    const sim = new DustSimulation(16, 16, WORLD_2_DEF);
+    sim.setCell(sim.index(8, 15), W2MaterialId.QUICKSILVER);
+    sim.setCell(sim.index(8, 14), W2MaterialId.MOONSTONE);
+    let formedRune = false;
+    for (let i = 0; i < 40; i++) {
+      sim.step(0);
+      if (sim.getCount(W2MaterialId.LEY_RUNE) > 0) {
+        formedRune = true;
+        break;
+      }
+    }
+    expect(formedRune).toBe(true);
+
+    const starSim = new DustSimulation(16, 16, WORLD_2_DEF);
+    starSim.setCell(starSim.index(8, 15), W2MaterialId.AETHERIUM);
+    starSim.setCell(starSim.index(8, 14), W2MaterialId.FLUX);
+    let formedStar = false;
+    for (let i = 0; i < 40; i++) {
+      starSim.step(0);
+      if (starSim.getCount(W2MaterialId.STARSTONE) > 0) {
+        formedStar = true;
+        break;
+      }
+    }
+    expect(formedStar).toBe(true);
+  });
+
+  it('teleports matching particles via Arcane Rifts while preserving dropDist for compact acceleration loops', () => {
+    expect(RIFT_BASE_COST).toBe(500_000_000);
+    expect(RIFT_SIZE_TIERS.map((t) => t.radius)).toEqual([1, 2, 4, 8, 16]);
+    expect(RIFT_SIZE_TIERS.map((t) => t.upgradeCost)).toEqual([
+      0,
+      500_000_000,
+      1_000_000_000,
+      2_000_000_000,
+      4_000_000_000,
+    ]);
+
+    // World 1 rejects Rifts
+    const w1Sim = new DustSimulation(24, 24, WORLD_1_DEF);
+    expect(w1Sim.placeRift(5, 10, 5, 2, DEFAULT_RIFT_FILTER, 1e12)).toBeNull();
+
+    // Compact vertical portal acceleration loop: 8-cell drop (< 14 minDrop) loops Moonstone
+    // until dropDist reaches 14 -> Comet, then filtered Rift (Basic only) lets Comet drop out!
+    const sim = new DustSimulation(24, 24, WORLD_2_DEF);
+    const placed = sim.placeRift(
+      12,
+      10, // In
+      12,
+      2, // Out
+      { base: true, intermediate: false, keystone: false },
+      RIFT_BASE_COST
+    );
+    expect(placed).not.toBeNull();
+    const riftId = placed!.node.id;
+
+    sim.setCell(sim.index(12, 2), W2MaterialId.MOONSTONE);
+    const valueBefore = sim.getSummary().totalValue;
+
+    let cometFormed = false;
+    for (let t = 0; t < 40; t++) {
+      sim.step(0);
+      if (sim.getCount(W2MaterialId.COMET) === 1) {
+        cometFormed = true;
+      }
+    }
+    expect(cometFormed).toBe(true);
+    expect(sim.getCount(W2MaterialId.COMET)).toBe(1);
+    expect(sim.getCount(W2MaterialId.MOONSTONE)).toBe(0);
+    // Comet (Intermediate) bypassed the Basic-only Rift and fell to the bottom row!
+    expect(sim.cells[sim.index(12, 23)]).toBe(W2MaterialId.COMET);
+    expect(sim.getSummary().totalValue).toBe(valueBefore);
+
+    // Specific-material filter works identically to Drains
+    expect(sim.setRiftMaterialFilter(riftId, [W2MaterialId.VOID_ASH])).toBe(true);
+    sim.setCell(sim.index(12, 10), W2MaterialId.AETHER);
+    sim.step(0);
+    // Aether is NOT in specific filter -> stays near bottom/in, not teleported to y=2
+    expect(sim.cells[sim.index(12, 2)]).toBe(0);
+
+    // Upgrade, downgrade, nudge, pause, blueprint conservation & exact refund
+    const upg = sim.upgradeRiftSize(riftId, RIFT_SIZE_TIERS[1].upgradeCost);
+    expect(upg).not.toBeNull();
+    expect(upg!.node.sizeLevel).toBe(1);
+    expect(upg!.node.investedCost).toBe(RIFT_BASE_COST + RIFT_SIZE_TIERS[1].upgradeCost);
+
+    expect(sim.nudgeHardware('rift', riftId, 1, 0, 'out')).toBe(true);
+    expect(sim.rifts[0].outX).toBe(13);
+    expect(sim.toggleRiftPaused(riftId)).toBe(true);
+
+    const bp = captureBlueprint(sim, 0, 0, 'Accelerator');
+    expect(bp.rifts?.length).toBe(1);
+    expect(bp.rifts![0].sizeLevel).toBe(1);
+    expect(bp.rifts![0].materialFilter).toEqual([W2MaterialId.VOID_ASH]);
+    expect(bp.totalCost).toBe(RIFT_BASE_COST + RIFT_SIZE_TIERS[1].upgradeCost);
+
+    expect(
+      canLoadBlueprint(bp, { phase: 3, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(false);
+    expect(
+      canLoadBlueprint(bp, { phase: 4, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok
+    ).toBe(true);
+
+    const target = new DustSimulation(24, 24, WORLD_2_DEF);
+    const applied = applyBlueprint(target, bp);
+    expect(applied.blueprintCost).toBe(bp.totalCost);
+    expect(target.rifts.length).toBe(1);
+    expect(target.rifts[0].outX).toBe(13);
+    expect(target.rifts[0].paused).toBe(true);
+
+    const down = target.downgradeRiftSize(target.rifts[0].id);
+    expect(down).not.toBeNull();
+    expect(down!.refunded).toBe(RIFT_SIZE_TIERS[1].upgradeCost);
+    expect(target.rifts[0].investedCost).toBe(RIFT_BASE_COST);
+
+    // Hardware erase & sellHardware honor rift filter with exact refund
+    const eraseNone = target.eraseHardwareDisc(12, 10, 2, {
+      drain: true,
+      spout: true,
+      wall: true,
+      rift: false,
+    });
+    expect(eraseNone.removedRifts).toBe(0);
+    expect(target.rifts.length).toBe(1);
+
+    const eraseRift = target.eraseHardwareDisc(13, 2, 2, {
+      drain: false,
+      spout: false,
+      wall: false,
+      rift: true,
+    });
+    expect(eraseRift.removedRifts).toBe(1);
+    expect(eraseRift.refunded).toBe(RIFT_BASE_COST);
+    expect(target.rifts.length).toBe(0);
+  });
+
+  it('sanitizes legacy timer magicGates and missing rifts cleanly when loading older saves', () => {
+    const legacy = {
+      version: 2,
+      activeWorld: 'world2',
+      unlockedWorlds: ['world1', 'world2'],
+      wideMode: true,
+      worlds: {
+        world1: { money: 0, phase: 4, workspaceLevel: 0 },
+        world2: {
+          money: 1000,
+          phase: 4,
+          workspaceLevel: 0,
+          magicGates: [
+            { mode: 'timer', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
+            { mode: 'open', closedTicks: 30, openTicks: 30, phaseOffset: 0 },
+            { mode: 'closed' },
+          ],
+          sellHardwareFilter: { drain: false, spout: false, wall: true },
+        },
+      },
+    };
+    const parsed = parseSavedAppStateJson(JSON.stringify(legacy));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.worlds.world2.magicGates).toEqual([
+      { mode: 'closed' },
+      { mode: 'open' },
+      { mode: 'closed' },
+    ]);
+    expect(parsed!.worlds.world2.rifts).toEqual([]);
+    expect(parsed!.worlds.world2.sellHardwareFilter).toEqual({
+      drain: false,
+      spout: false,
+      wall: true,
+      rift: false,
+    });
   });
 });

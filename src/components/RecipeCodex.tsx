@@ -196,7 +196,7 @@ export const RecipeCodex: React.FC<RecipeCodexProps> = ({
   pinnedRecipes,
   onTogglePinRecipe,
 }) => {
-  const tiers = ([1, 2, 3, 4] as const).filter((tier) => tier <= phase);
+  const tiers = ([0, 1, 2, 3, 4] as const).filter((tier) => tier <= phase);
   const availableReactions = world.reactions.filter((r) => r.tier <= phase);
   const discoveredReactions = availableReactions.filter((r) =>
     discoveredRecipes.has(r.id)

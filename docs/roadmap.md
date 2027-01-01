@@ -112,7 +112,7 @@ Smooth out the early-game similarity to World 1 and the Phase 3 complexity spike
   - `Comet (1) + Aether (30) → Glint` (`1.5×`, `✦46.5`) — requires drop-charging Moonstone *before* liquid contact.
   - Uncharged `Moonstone (1) + Aether (30) → Zephyr (→)` (`1×`, `✦31`) — dual-edged side effect in Phase 1 that becomes essential rightward gas fuel in Phase 3.
 - **Phase 2 — New `✦700` Base Material & Catalytic Auras:**
-  - Introduce a new `✦700` Phase 2 base material (e.g., *Quicksilver* / *Sunstone*, name TBD) alongside Crimson Magic Walls.
+  - Introduce **Quicksilver** (`✦700` dense metallic liquid) alongside Crimson Magic Walls.
   - Move **Ley Rune** (`Moonstone + [P2 Base] → 4× solid, ✦2,804`, catalytic aura `r=3`), **Elixir** (`Aether + [P2 Base] → ✦730`), and **Aetherium** (`Elixir` in `Ley Rune` aura → `✦730`) into Phase 2 so Catalytic Auras get their own dedicated phase.
 - **Phase 3 — Flux (`✦12,000`) & Reversed Leylines:**
   - Focus Phase 3 cleanly on `Flux` + bidirectional wind with zero unused dead-end intermediates (reducing Phase 3 from 5 reactions to 3):
@@ -129,7 +129,8 @@ Smooth out the early-game similarity to World 1 and the Phase 3 complexity spike
 - **Unlock & cost:** Unlocks in **Phase 4** (alongside Spouts) at **`✦500M`** starting cost per linked `In → Out` pair (no count limit; exact invested-cost refund on removal, downgrade, or Blueprint swap).
 - **Per-pair size upgrades & downgrades:** Independently upgradeable/downgradeable per pair, starting at **`r = 1`** and doubling in both radius and total cost each tier up to **`r = 16`** (`r=1 → 2 → 4 → 8 → 16`, total cost `✦500M → ✦1B → ✦2B → ✦4B → ✦8B`).
 - **Drop-charge preservation (`dropDist`):** Teleporting a particle from `In` to an open cell in `Out` **preserves its accumulated `dropDist`**, enabling compact multi-pass "portal acceleration" loops for drop-charging (`Moonstone → Comet`, `Void Ash → Singularity`), planar stream crossings, and overflow recycling.
-- **Engine & economy invariants:** Stored as a compact `PortalPair[]` list alongside `drains`/`spouts` (zero per-cell/per-tick allocations in `step()`), strictly conserving particle counts and net worth; integrated with Hardware Erase/Sell filters, Inspect/nudge, Blueprints, and backwards-compatible saves.
+- **Filtered teleportation:** Supports the same per-device **Categories** (`Basic / Intermediate / Keystone`) and **Specific** material filters as Drains, plus per-pair Pause/Resume and 1px endpoint nudging.
+- **Engine & economy invariants:** Stored as a compact `RiftNode[]` list alongside `drains`/`spouts` (zero per-cell/per-tick allocations in `step()`), strictly conserving particle counts and net worth; integrated with Hardware Erase/Sell filters, Inspect/nudge, Blueprints, and backwards-compatible saves.
 
 ---
 
@@ -157,5 +158,5 @@ Smooth out the early-game similarity to World 1 and the Phase 3 complexity spike
 - [x] **Phase 1B — Hardware Engine & UI** — Flat `walls` layer (\$100k/cell, Undo/Redo), unified Material/Hardware Erase & Sell filters, independently upgradeable/downgradeable Drains (\$50M each, `r=2→32`, category & specific-material filters), independently upgradeable/downgradeable Spouts (\$500M each, `1/4t→8/t`, per-spout pause, Ice excluded), alignment snapping, 1px nudge, straight-line drawing & `$/s` telemetry
 - [x] **Phase 1C — Reactor Blueprints & Verification** — Economy-safe save/load blueprint slots, backwards-compatible save migration, comprehensive Vitest tests, and playtest tuning toward \$1T
 - [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$1T portal, 3-color Magic Walls)
-- [ ] **Phase 2.3** — World 2 iteration (Moonstone Phase 0 starter + new Phase 2 base material, smoothed Phase 0–3 aura/leyline pacing, normalized timer-free Magic Walls, and Phase 4 upgradeable Arcane Rifts preserving `dropDist`)
+- [x] **Phase 2.3** — World 2 iteration (Moonstone Phase 0 starter + Quicksilver Phase 2 liquid, smoothed Phase 0–3 aura/leyline pacing, normalized timer-free Magic Walls, and Phase 4 filtered & upgradeable Arcane Rifts preserving `dropDist`)
 - [ ] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)

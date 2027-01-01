@@ -73,6 +73,7 @@ export const WORLD_1_DEF: WorldDef = {
   hardwareUnlockPhase: HARDWARE_UNLOCK_PHASE,
   supportsStoneWalls: true,
   supportsMagicWalls: false,
+  supportsRifts: false,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,
   tierLabels: {
     1: 'Phase 1 — Starter Reaction',

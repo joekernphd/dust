@@ -3,6 +3,7 @@ import {
   ReactorBlueprint,
   computeBlueprintCost,
   computeDrainInvestedCost,
+  computeRiftInvestedCost,
   computeSpoutInvestedCost,
   decodeUint8Base64,
   encodeUint8Base64,
@@ -13,6 +14,8 @@ import {
   DrainNode,
   MagicGateConfig,
   MagicGateMode,
+  RIFT_SIZE_TIERS,
+  RiftNode,
   SPOUT_THROUGHPUT_TIERS,
   SpoutNode,
   WALL_COST,
@@ -47,13 +50,14 @@ export interface SavedWorldState {
   pinnedRecipes: string[];
   sellFilter: { base: boolean; intermediate: boolean; keystone: boolean };
   sellMaterialFilter?: CellMaterialId[];
-  sellHardwareFilter: { drain: boolean; spout: boolean; wall: boolean };
+  sellHardwareFilter: { drain: boolean; spout: boolean; wall: boolean; rift: boolean };
   gridWidth: number;
   gridHeight: number;
   gridBase64: string;
   wallsBase64: string;
   drains: DrainNode[];
   spouts: SpoutNode[];
+  rifts?: RiftNode[];
   magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   blueprints: Array<ReactorBlueprint | null>;
 }
@@ -145,17 +149,54 @@ function sanitizeMagicGates(
     const item = raw[i];
     if (!item || typeof item !== 'object') return defaults[i];
     const obj = item as Partial<MagicGateConfig>;
-    const mode: MagicGateMode =
-      obj.mode === 'open' || obj.mode === 'closed' || obj.mode === 'timer'
-        ? obj.mode
-        : defaults[i].mode;
-    return {
-      mode,
-      closedTicks: Math.max(1, Math.min(3600, Math.floor(Number(obj.closedTicks) || defaults[i].closedTicks))),
-      openTicks: Math.max(1, Math.min(3600, Math.floor(Number(obj.openTicks) || defaults[i].openTicks))),
-      phaseOffset: Math.max(0, Math.min(3600, Math.floor(Number(obj.phaseOffset) || 0))),
-    };
+    const mode: MagicGateMode = obj.mode === 'open' ? 'open' : 'closed';
+    return { mode };
   }) as [MagicGateConfig, MagicGateConfig, MagicGateConfig];
+}
+
+function sanitizeRifts(raw: unknown, world: WorldDef): RiftNode[] {
+  if (!world.supportsRifts || !Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (rf): rf is RiftNode =>
+        typeof rf === 'object' &&
+        rf !== null &&
+        typeof rf.inX === 'number' &&
+        typeof rf.inY === 'number' &&
+        typeof rf.outX === 'number' &&
+        typeof rf.outY === 'number'
+    )
+    .map((rf, idx) => {
+      const sizeLevel = Math.max(
+        0,
+        Math.min(RIFT_SIZE_TIERS.length - 1, Number(rf.sizeLevel) || 0)
+      );
+      return {
+        id: Number(rf.id) || idx + 1,
+        inX: Math.floor(rf.inX),
+        inY: Math.floor(rf.inY),
+        outX: Math.floor(rf.outX),
+        outY: Math.floor(rf.outY),
+        sizeLevel,
+        filter: {
+          base: rf.filter ? Boolean(rf.filter.base) : true,
+          intermediate: rf.filter ? Boolean(rf.filter.intermediate) : true,
+          keystone: rf.filter ? Boolean(rf.filter.keystone) : true,
+        },
+        materialFilter: Array.isArray(rf.materialFilter)
+          ? Array.from(
+              new Set(
+                rf.materialFilter.filter(
+                  (id): id is CellMaterialId =>
+                    typeof id === 'number' && id > 0 && id < world.materialCount
+                )
+              )
+            )
+          : undefined,
+        paused: Boolean(rf.paused),
+        investedCost: computeRiftInvestedCost(sizeLevel),
+      };
+    });
 }
 
 export function createEmptyWorldState(world: WorldDef): SavedWorldState {
@@ -174,13 +215,14 @@ export function createEmptyWorldState(world: WorldDef): SavedWorldState {
     discoveredRecipes: [],
     pinnedRecipes: [],
     sellFilter: { base: true, intermediate: true, keystone: true },
-    sellHardwareFilter: { drain: false, spout: false, wall: false },
+    sellHardwareFilter: { drain: false, spout: false, wall: false, rift: false },
     gridWidth: starterSize,
     gridHeight: starterSize,
     gridBase64: '',
     wallsBase64: '',
     drains: [],
     spouts: [],
+    rifts: [],
     magicGates: createDefaultMagicGates(),
     blueprints: Array.from({ length: BLUEPRINT_SLOT_COUNT }, () => null),
   };
@@ -343,6 +385,8 @@ export function sanitizeWorldState(
         })
     : [];
 
+  const rifts: RiftNode[] = sanitizeRifts(parsed.rifts, world);
+
   const blueprints: Array<ReactorBlueprint | null> = Array.from(
     { length: BLUEPRINT_SLOT_COUNT },
     (_, idx) => {
@@ -468,6 +512,8 @@ export function sanitizeWorldState(
         }
       }
 
+      const bpRifts: RiftNode[] = sanitizeRifts(rawBp.rifts, world);
+
       return {
         slotIndex: idx,
         name:
@@ -485,6 +531,7 @@ export function sanitizeWorldState(
         iceCount,
         drains: bpDrains,
         spouts: bpSpouts,
+        rifts: bpRifts.length > 0 ? bpRifts : undefined,
         magicGates: world.supportsMagicWalls
           ? sanitizeMagicGates(rawBp.magicGates)
           : undefined,
@@ -494,7 +541,8 @@ export function sanitizeWorldState(
           bpDrains,
           bpSpouts,
           world,
-          wallStats.wallValue
+          wallStats.wallValue,
+          bpRifts
         ),
         savedAt: Number(rawBp.savedAt) || Date.now(),
       };
@@ -571,14 +619,16 @@ export function sanitizeWorldState(
             drain: Boolean(parsed.sellHardwareFilter.drain),
             spout: Boolean(parsed.sellHardwareFilter.spout),
             wall: Boolean(parsed.sellHardwareFilter.wall),
+            rift: Boolean(parsed.sellHardwareFilter.rift),
           }
-        : { drain: false, spout: false, wall: false },
+        : { drain: false, spout: false, wall: false, rift: false },
     gridWidth: Number(parsed.gridWidth) || expectedSize,
     gridHeight: Number(parsed.gridHeight) || expectedSize,
     gridBase64: typeof parsed.gridBase64 === 'string' ? parsed.gridBase64 : '',
     wallsBase64: sanitizedWallsBase64,
     drains,
     spouts,
+    rifts,
     magicGates: sanitizeMagicGates(parsed.magicGates),
     blueprints,
   };

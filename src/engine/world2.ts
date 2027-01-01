@@ -11,9 +11,9 @@ import {
 export const W2MaterialId = {
   EMPTY: 0,
   // Base materials (5)
-  MANA: 1,
+  MOONSTONE: 1,
   AETHER: 2,
-  MOONSTONE: 3,
+  QUICKSILVER: 3,
   FLUX: 4,
   VOID_ASH: 5,
   // Intermediates (7)
@@ -55,9 +55,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
   },
 
   // --- BASE MATERIALS ---
-  [W2MaterialId.MANA]: {
-    id: W2MaterialId.MANA,
-    name: 'Mana Dust',
+  [W2MaterialId.MOONSTONE]: {
+    id: W2MaterialId.MOONSTONE,
+    name: 'Moonstone',
     category: 'base',
     behavior: 'powder',
     buyCost: 0,
@@ -66,11 +66,17 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     sellValue: 1,
     density: 60,
     dispersion: 1,
-    color: [164, 148, 255],
+    color: [176, 164, 255],
     colorJitter: 20,
     shimmer: true,
-    hex: '#a494ff',
-    description: 'Free shimmering arcane powder. Fuels early spellcraft.',
+    hex: '#b0a4ff',
+    description:
+      'Free shimmering lunar powder. Drop 14+ cells through open air to charge into Comet.',
+    dropCharge: {
+      minDrop: 14,
+      into: W2MaterialId.COMET,
+      recipeId: 'w2-comet',
+    },
   },
   [W2MaterialId.AETHER]: {
     id: W2MaterialId.AETHER,
@@ -87,30 +93,25 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 14,
     shimmer: true,
     hex: '#38d6f5',
-    description: 'Luminous liquid essence. Reacts with powders and charged falls.',
+    description: 'Luminous liquid essence. Reacts with lunar powders and alchemical reagents.',
   },
-  [W2MaterialId.MOONSTONE]: {
-    id: W2MaterialId.MOONSTONE,
-    name: 'Moonstone',
+  [W2MaterialId.QUICKSILVER]: {
+    id: W2MaterialId.QUICKSILVER,
+    name: 'Quicksilver',
     category: 'base',
-    behavior: 'powder',
+    behavior: 'liquid',
     buyCost: 700,
     costSum: 700,
     multiplier: 1,
     sellValue: 700,
-    density: 72,
-    dispersion: 1,
-    color: [204, 218, 240],
+    density: 50,
+    dispersion: 3,
+    color: [212, 224, 236],
     colorJitter: 16,
     shimmer: true,
-    hex: '#ccdaf0',
+    hex: '#d4e0ec',
     description:
-      'Heavy lunar ore. Drop 14+ cells through open air to charge into Comet.',
-    dropCharge: {
-      minDrop: 14,
-      into: W2MaterialId.COMET,
-      recipeId: 'w2-comet',
-    },
+      'Dense metallic liquid silver. Forges catalytic Ley Runes and brews raw Elixir.',
   },
   [W2MaterialId.FLUX]: {
     id: W2MaterialId.FLUX,
@@ -127,7 +128,7 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 18,
     shimmer: true,
     hex: '#ec4899',
-    description: 'Volatile magenta reagent. Forges Ley Runes and reverses arcane wind.',
+    description: 'Volatile magenta reagent. Crystallizes Aetherium and reverses arcane wind.',
   },
   [W2MaterialId.VOID_ASH]: {
     id: W2MaterialId.VOID_ASH,
@@ -160,9 +161,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'powder',
     buyCost: null,
-    costSum: 700, // Drop-charged Moonstone
+    costSum: 1, // Drop-charged Moonstone
     multiplier: 1,
-    sellValue: 700,
+    sellValue: 1,
     density: 86,
     dispersion: 1,
     color: [251, 191, 36],
@@ -177,9 +178,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'gas',
     buyCost: null,
-    costSum: 730, // Moonstone (700) + Aether (30)
+    costSum: 31, // Moonstone (1) + Aether (30)
     multiplier: 1,
-    sellValue: 730,
+    sellValue: 31,
     density: 6,
     dispersion: 3,
     color: [110, 231, 183],
@@ -199,9 +200,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'liquid',
     buyCost: null,
-    costSum: 12_030, // Flux (12,000) + Aether (30)
+    costSum: 730, // Quicksilver (700) + Aether (30)
     multiplier: 1,
-    sellValue: 12_030,
+    sellValue: 730,
     density: 42,
     dispersion: 4,
     color: [244, 114, 182],
@@ -216,16 +217,16 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'liquid',
     buyCost: null,
-    costSum: 12_030, // Aura-transmuted Elixir
+    costSum: 730, // Aura-transmuted Elixir
     multiplier: 1,
-    sellValue: 12_030,
+    sellValue: 730,
     density: 54,
     dispersion: 3,
     color: [64, 238, 108],
     colorJitter: 20,
     shimmer: true,
     hex: '#40ee6c',
-    description: 'Rune-attuned emerald essence. Combines with Singularity into Arcana.',
+    description: 'Rune-attuned emerald essence. Crystallizes with Flux or fuels Arcana.',
   },
   [W2MaterialId.ASTRAL_WIND]: {
     id: W2MaterialId.ASTRAL_WIND,
@@ -233,9 +234,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'gas',
     buyCost: null,
-    costSum: 12_730, // Zephyr (730) + Flux (12,000)
+    costSum: 12_031, // Zephyr (31) + Flux (12,000)
     multiplier: 1,
-    sellValue: 12_730,
+    sellValue: 12_031,
     density: 7,
     dispersion: 3,
     color: [216, 180, 254],
@@ -272,9 +273,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'liquid',
     buyCost: null,
-    costSum: 262_030, // Singularity (250,000) + Aetherium (12,030)
+    costSum: 250_730, // Singularity (250,000) + Aetherium (730)
     multiplier: 1,
-    sellValue: 262_030,
+    sellValue: 250_730,
     density: 58,
     dispersion: 3,
     color: [250, 204, 21],
@@ -291,7 +292,7 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'keystone',
     behavior: 'powder',
     buyCost: null,
-    costSum: 31, // Mana (1) + Aether (30)
+    costSum: 31, // Comet (1) + Aether (30)
     multiplier: 1.5,
     sellValue: 46.5,
     density: 80,
@@ -300,24 +301,7 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 18,
     shimmer: true,
     hex: '#f9a8d4',
-    description: 'Starter arcane crystal dust. Reliable early mana shards.',
-  },
-  [W2MaterialId.STARSTONE]: {
-    id: W2MaterialId.STARSTONE,
-    name: 'Starstone',
-    category: 'keystone',
-    behavior: 'solid',
-    buyCost: null,
-    costSum: 730, // Comet (700) + Aether (30)
-    multiplier: 4.0,
-    sellValue: 2_920,
-    density: 100,
-    dispersion: 0,
-    color: [253, 224, 71],
-    colorJitter: 22,
-    shimmer: true,
-    hex: '#fde047',
-    description: 'Radiant solid forged when drop-charged Comet splashes into Aether.',
+    description: 'Starter arcane crystal dust forged by quenching drop-charged Comet in Aether.',
   },
   [W2MaterialId.LEY_RUNE]: {
     id: W2MaterialId.LEY_RUNE,
@@ -325,9 +309,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 12_700, // Flux (12,000) + Moonstone (700)
+    costSum: 701, // Moonstone (1) + Quicksilver (700)
     multiplier: 4.0,
-    sellValue: 50_800,
+    sellValue: 2_804,
     density: 100,
     dispersion: 0,
     color: [45, 212, 191],
@@ -344,15 +328,32 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
       recipeId: 'w2-aetherium',
     },
   },
+  [W2MaterialId.STARSTONE]: {
+    id: W2MaterialId.STARSTONE,
+    name: 'Starstone',
+    category: 'keystone',
+    behavior: 'solid',
+    buyCost: null,
+    costSum: 12_730, // Aetherium (730) + Flux (12,000)
+    multiplier: 4.0,
+    sellValue: 50_920,
+    density: 100,
+    dispersion: 0,
+    color: [253, 224, 71],
+    colorJitter: 22,
+    shimmer: true,
+    hex: '#fde047',
+    description: 'Radiant solid forged when Rune-attuned Aetherium crystallizes with Flux.',
+  },
   [W2MaterialId.SPELLGEM]: {
     id: W2MaterialId.SPELLGEM,
     name: 'Spellgem',
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 13_430, // Comet (700) + Astral Wind (12,730)
+    costSum: 12_032, // Comet (1) + Astral Wind (12,031)
     multiplier: 15.0,
-    sellValue: 201_450,
+    sellValue: 180_480,
     density: 100,
     dispersion: 0,
     color: [244, 63, 94],
@@ -367,9 +368,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'keystone',
     behavior: 'solid',
     buyCost: null,
-    costSum: 274_760, // Arcana (262,030) + Astral Wind (12,730)
+    costSum: 262_761, // Arcana (250,730) + Astral Wind (12,031)
     multiplier: 35.0,
-    sellValue: 9_616_600,
+    sellValue: 9_196_635,
     density: 100,
     dispersion: 0,
     color: [255, 118, 224],
@@ -377,32 +378,20 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     shimmer: true,
     hex: '#ff76e0',
     description:
-      'Grand World 2 Keystone uniting Drop-Charging, Rune Auras, Bidirectional Leylines, and Magic Walls.',
+      'Grand World 2 Keystone uniting all 5 base materials, Drop-Charging, Rune Auras, Bidirectional Leylines, and Arcane Rifts.',
   },
 };
 
 export const W2_BASE_MATERIAL_IDS: number[] = [
-  W2MaterialId.MANA,
-  W2MaterialId.AETHER,
   W2MaterialId.MOONSTONE,
+  W2MaterialId.AETHER,
+  W2MaterialId.QUICKSILVER,
   W2MaterialId.FLUX,
   W2MaterialId.VOID_ASH,
 ];
 
 export const W2_REACTIONS: WorldReactionDef[] = [
-  // Phase 1
-  {
-    id: 'w2-glint',
-    a: W2MaterialId.MANA,
-    b: W2MaterialId.AETHER,
-    product: W2MaterialId.GLINT,
-    kind: 'reaction',
-    chance: 0.45,
-    tier: 1,
-    tip: 'Pour Aether onto Mana Dust for a quick 1.5× Glint return.',
-  },
-
-  // Phase 2 — Kinetic drop-charging & rightward leyline wind
+  // Phase 0 — Kinetic drop-charging from minute one
   {
     id: 'w2-comet',
     a: W2MaterialId.MOONSTONE,
@@ -411,8 +400,20 @@ export const W2_REACTIONS: WorldReactionDef[] = [
     kind: 'drop-charge',
     mechanicBadge: 'Drop 14+ cells',
     chance: 1,
-    tier: 2,
-    tip: 'Drop Moonstone at least 14 cells through open air (try a Magic Wall drop shutter!) to charge it into Comet.',
+    tier: 0,
+    tip: 'Drop Moonstone at least 14 cells through open air to charge it into glowing Comet.',
+  },
+
+  // Phase 1 — Drop-charged quenching & rightward wind preview
+  {
+    id: 'w2-glint',
+    a: W2MaterialId.COMET,
+    b: W2MaterialId.AETHER,
+    product: W2MaterialId.GLINT,
+    kind: 'reaction',
+    chance: 0.5,
+    tier: 1,
+    tip: 'Drop-charge Moonstone into Comet and land it in Aether for a 1.5× Glint return.',
   },
   {
     id: 'w2-zephyr',
@@ -421,40 +422,30 @@ export const W2_REACTIONS: WorldReactionDef[] = [
     product: W2MaterialId.ZEPHYR,
     kind: 'reaction',
     chance: 0.5,
-    tier: 2,
+    tier: 1,
     tip: 'Uncharged Moonstone + Aether releases Zephyr, an arcane current surging RIGHT → across the chamber.',
   },
-  {
-    id: 'w2-starstone',
-    a: W2MaterialId.COMET,
-    b: W2MaterialId.AETHER,
-    product: W2MaterialId.STARSTONE,
-    kind: 'reaction',
-    chance: 0.55,
-    tier: 2,
-    tip: 'Drop-charge Moonstone into Comet and land it in Aether to forge Starstone (4×).',
-  },
 
-  // Phase 3 — Catalytic Rune auras & bidirectional leylines
+  // Phase 2 — Quicksilver & Catalytic Rune Auras
+  {
+    id: 'w2-ley-rune',
+    a: W2MaterialId.MOONSTONE,
+    b: W2MaterialId.QUICKSILVER,
+    product: W2MaterialId.LEY_RUNE,
+    kind: 'reaction',
+    chance: 0.45,
+    tier: 2,
+    tip: 'Combine uncharged Moonstone with Quicksilver to crystallize Ley Runes (4×) — sell them OR keep them as catalytic pylons!',
+  },
   {
     id: 'w2-elixir',
-    a: W2MaterialId.FLUX,
+    a: W2MaterialId.QUICKSILVER,
     b: W2MaterialId.AETHER,
     product: W2MaterialId.ELIXIR,
     kind: 'reaction',
     chance: 0.55,
-    tier: 3,
-    tip: 'Mix Flux into Aether to brew dense liquid Elixir.',
-  },
-  {
-    id: 'w2-ley-rune',
-    a: W2MaterialId.FLUX,
-    b: W2MaterialId.MOONSTONE,
-    product: W2MaterialId.LEY_RUNE,
-    kind: 'reaction',
-    chance: 0.45,
-    tier: 3,
-    tip: 'Combine Flux with uncharged Moonstone to crystallize Ley Runes (4×) — sell them OR keep them as catalytic pylons!',
+    tier: 2,
+    tip: 'Mix Quicksilver into Aether to brew dense liquid Elixir.',
   },
   {
     id: 'w2-aetherium',
@@ -464,8 +455,20 @@ export const W2_REACTIONS: WorldReactionDef[] = [
     kind: 'aura',
     mechanicBadge: 'Aura (r=3)',
     chance: 0.35,
-    tier: 3,
+    tier: 2,
     tip: 'Route Elixir within 3 cells of a solid Ley Rune to attune it into Aetherium without consuming the Rune.',
+  },
+
+  // Phase 3 — Flux & Bidirectional Leylines
+  {
+    id: 'w2-starstone',
+    a: W2MaterialId.AETHERIUM,
+    b: W2MaterialId.FLUX,
+    product: W2MaterialId.STARSTONE,
+    kind: 'reaction',
+    chance: 0.55,
+    tier: 3,
+    tip: 'Mix Rune-attuned Aetherium with Flux to crystallize radiant Starstone (4×).',
   },
   {
     id: 'w2-astral-wind',
@@ -498,7 +501,7 @@ export const W2_REACTIONS: WorldReactionDef[] = [
     mechanicBadge: 'Drop 18+ cells',
     chance: 1,
     tier: 4,
-    tip: 'Drop Void Ash 18+ cells through open air (staged on a Magic Wall shutter) to ignite Singularity.',
+    tip: 'Drop Void Ash 18+ cells through open air (or loop through an Arcane Rift!) to ignite Singularity.',
   },
   {
     id: 'w2-arcana',
@@ -525,10 +528,10 @@ export const W2_REACTIONS: WorldReactionDef[] = [
 export const W2_PHASES: WorldPhaseTier[] = [
   {
     phase: 0,
-    name: 'Phase 0 — Mana Spark',
+    name: 'Phase 0 — Lunar Drop',
     cost: 0,
-    unlocksMaterials: [W2MaterialId.MANA],
-    perks: ['Free Mana Dust', '41×41 Starter Tray & 1px Pinpoint brush'],
+    unlocksMaterials: [W2MaterialId.MOONSTONE],
+    perks: ['Free Moonstone', '41×41 Starter Tray & 1px Pinpoint brush'],
   },
   {
     phase: 1,
@@ -542,12 +545,12 @@ export const W2_PHASES: WorldPhaseTier[] = [
   },
   {
     phase: 2,
-    name: 'Phase 2 — Moonstone & Magic Walls',
+    name: 'Phase 2 — Quicksilver & Magic Walls',
     cost: 180_000,
-    unlocksMaterials: [W2MaterialId.MOONSTONE],
+    unlocksMaterials: [W2MaterialId.QUICKSILVER],
     unlocksMagicWalls: true,
     perks: [
-      'Unlocks Moonstone (✦700/cell)',
+      'Unlocks Quicksilver (✦700/cell)',
       'Unlocks Crimson Magic Wall (✦100/cell)',
       'Unlocks Brush Lv 2 (M) & Workspace Lv 2 (81×81) in Shop',
     ],
@@ -561,7 +564,7 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksMagicWalls: true,
     perks: [
       'Unlocks Flux (✦12,000/cell)',
-      'Unlocks Cobalt Magic Wall (✦2,500/cell)',
+      'Unlocks Cobalt Magic Wall (✦100/cell)',
       'Unlocks Brush Lv 3 (L) & Workspace Lv 3 (121×121) in Shop',
       'Unlocks Hardware tab & Drains (✦50M)',
     ],
@@ -575,9 +578,9 @@ export const W2_PHASES: WorldPhaseTier[] = [
     unlocksMagicWalls: true,
     perks: [
       'Unlocks Void Ash (✦250,000/cell)',
-      'Unlocks Amber Magic Wall (✦100K/cell)',
+      'Unlocks Amber Magic Wall (✦100/cell)',
       'Unlocks Brush Lv 4 (XL) & Workspace Lv 4–5 (171×171 & 221×221)',
-      'Unlocks Spouts (✦500M)',
+      'Unlocks Spouts (✦500M) & Arcane Rifts (✦500M)',
     ],
   },
 ];
@@ -587,7 +590,7 @@ export const WORLD_2_DEF: WorldDef = {
   name: 'World 2 — Arcane Spire',
   shortName: 'World 2',
   badgeLabel: 'W2',
-  subtitle: 'Drop-charging, leylines, rune auras & timed Magic Walls',
+  subtitle: 'Drop-charging, rune auras, leylines & Arcane Rifts',
   themeClass: 'world-2',
   accentColor: '#c084fc',
   currencySymbol: '✦',
@@ -597,7 +600,7 @@ export const WORLD_2_DEF: WorldDef = {
     even: [20, 18, 38],
     odd: [15, 13, 30],
   },
-  starterMaterialId: W2MaterialId.MANA,
+  starterMaterialId: W2MaterialId.MOONSTONE,
   materialCount: W2_MATERIAL_COUNT,
   materials: W2_MATERIALS,
   baseMaterialIds: [...W2_BASE_MATERIAL_IDS],
@@ -614,11 +617,13 @@ export const WORLD_2_DEF: WorldDef = {
   hardwareUnlockPhase: HARDWARE_UNLOCK_PHASE,
   supportsStoneWalls: false,
   supportsMagicWalls: true,
+  supportsRifts: true,
   magicWallUnlockPhase: MAGIC_WALL_UNLOCK_PHASE,
   tierLabels: {
+    0: 'Phase 0 — Lunar Drop',
     1: 'Phase 1 — Starter Spellcraft',
-    2: 'Phase 2 — Drop-Charging & Leylines',
-    3: 'Phase 3 — Rune Auras & Reversed Wind',
+    2: 'Phase 2 — Quicksilver & Rune Auras',
+    3: 'Phase 3 — Flux & Reversed Wind',
     4: 'Phase 4 — Grand Arcane Synthesis',
   },
 };

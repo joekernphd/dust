@@ -12,15 +12,16 @@ import {
   Filter,
   Lock,
   MousePointerClick,
+  Orbit,
   Pause,
   Play,
   Redo2,
   Sparkles,
   Square,
-  Timer,
   Trash2,
   Undo2,
   Workflow,
+  X,
 } from 'lucide-react';
 import {
   DRAIN_BASE_COST,
@@ -29,8 +30,11 @@ import {
   DrainNode,
   HardwareFilter,
   MAGIC_WALL_META,
-  MagicGateConfig,
   MagicWallChannel,
+  RIFT_BASE_COST,
+  RIFT_SIZE_TIERS,
+  RIFT_UNLOCK_PHASE,
+  RiftNode,
   SPOUT_BASE_COST,
   SPOUT_THROUGHPUT_TIERS,
   SPOUT_UNLOCK_PHASE,
@@ -50,23 +54,6 @@ const FILTER_CATEGORIES: Array<{ key: MaterialCategory; label: string }> = [
   { key: 'keystone', label: 'Keystone' },
 ];
 
-const MIN_TIMER_TICKS = 15; // 0.25s
-const MAX_TIMER_TICKS = 600; // 10.0s
-
-function stepTimerInterval(currentTicks: number, delta: -1 | 1): number {
-  if (delta < 0) {
-    if (currentTicks <= 30) return MIN_TIMER_TICKS;
-    return Math.max(30, Math.floor((currentTicks - 1) / 30) * 30);
-  }
-  if (currentTicks < 30) return 30;
-  return Math.min(MAX_TIMER_TICKS, Math.floor(currentTicks / 30) * 30 + 30);
-}
-
-function formatTimerInterval(ticks: number): string {
-  const sec = ticks / 60;
-  return ticks % 30 === 0 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2)}s`;
-}
-
 interface HardwarePanelProps {
   world: WorldDef;
   phase: number;
@@ -77,6 +64,7 @@ interface HardwarePanelProps {
   discoveredMaterials: Set<CellMaterialId>;
   drains: DrainNode[];
   spouts: SpoutNode[];
+  rifts: RiftNode[];
   wallCount: number;
   selectedHardware: SelectedHardware;
   onSelectHardware: (target: SelectedHardware) => void;
@@ -84,6 +72,10 @@ interface HardwarePanelProps {
   onTogglePlacementDrainFilter: (category: MaterialCategory) => void;
   placementSpoutMaterial: CellMaterialId;
   onSelectPlacementSpoutMaterial: (matId: CellMaterialId) => void;
+  placementRiftFilter: HardwareFilter;
+  onTogglePlacementRiftFilter: (category: MaterialCategory) => void;
+  pendingRiftIn: { x: number; y: number } | null;
+  onCancelPendingRift: () => void;
   onUpgradeDrain: (id: number) => void;
   onDowngradeDrain: (id: number) => void;
   onToggleDrainFilter: (id: number, category: MaterialCategory) => void;
@@ -93,16 +85,26 @@ interface HardwarePanelProps {
   onDowngradeSpout: (id: number) => void;
   onChangeSpoutMaterial: (id: number, matId: CellMaterialId) => void;
   onToggleSpoutPaused: (id: number) => void;
-  onNudgeHardware: (kind: 'drain' | 'spout', id: number, dx: number, dy: number) => void;
+  onUpgradeRift: (id: number) => void;
+  onDowngradeRift: (id: number) => void;
+  onToggleRiftFilter: (id: number, category: MaterialCategory) => void;
+  onSetRiftMaterialFilter: (id: number, mats: CellMaterialId[] | undefined) => void;
+  onToggleRiftPaused: (id: number) => void;
+  onRemoveRift: (id: number) => void;
+  onNudgeHardware: (
+    kind: 'drain' | 'spout' | 'rift',
+    id: number,
+    dx: number,
+    dy: number,
+    end?: 'in' | 'out'
+  ) => void;
   onRemoveSpout: (id: number) => void;
   onClearDevices: () => void;
   canUndoWalls: boolean;
   canRedoWalls: boolean;
   onUndoWalls: () => void;
   onRedoWalls: () => void;
-  magicGates: [MagicGateConfig, MagicGateConfig, MagicGateConfig];
   magicGateClosed: [boolean, boolean, boolean];
-  onUpdateMagicGate: (channel: MagicWallChannel, patch: Partial<MagicGateConfig>) => void;
   onToggleMagicGate: (channel: MagicWallChannel) => void;
   economyRates: {
     soldPerSec: number;
@@ -121,6 +123,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   discoveredMaterials,
   drains,
   spouts,
+  rifts,
   wallCount,
   selectedHardware,
   onSelectHardware,
@@ -128,6 +131,10 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onTogglePlacementDrainFilter,
   placementSpoutMaterial,
   onSelectPlacementSpoutMaterial,
+  placementRiftFilter,
+  onTogglePlacementRiftFilter,
+  pendingRiftIn,
+  onCancelPendingRift,
   onUpgradeDrain,
   onDowngradeDrain,
   onToggleDrainFilter,
@@ -137,6 +144,12 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onDowngradeSpout,
   onChangeSpoutMaterial,
   onToggleSpoutPaused,
+  onUpgradeRift,
+  onDowngradeRift,
+  onToggleRiftFilter,
+  onSetRiftMaterialFilter,
+  onToggleRiftPaused,
+  onRemoveRift,
   onNudgeHardware,
   onRemoveSpout,
   onClearDevices,
@@ -144,19 +157,19 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   canRedoWalls,
   onUndoWalls,
   onRedoWalls,
-  magicGates,
   magicGateClosed,
-  onUpdateMagicGate,
   onToggleMagicGate,
   economyRates,
 }) => {
   const cur = world.currencySymbol;
   const lastDrainSpecificRef = useRef<Record<number, CellMaterialId[]>>({});
+  const lastRiftSpecificRef = useRef<Record<number, CellMaterialId[]>>({});
   const magicWallsUnlocked =
     world.supportsMagicWalls && phase >= world.magicWallUnlockPhase;
   const drainUnlocked = phase >= DRAIN_UNLOCK_PHASE;
   const stoneWallUnlocked = world.supportsStoneWalls && phase >= WALL_UNLOCK_PHASE;
   const spoutUnlocked = phase >= SPOUT_UNLOCK_PHASE;
+  const riftUnlocked = world.supportsRifts && phase >= RIFT_UNLOCK_PHASE;
   const anyWallUnlocked = stoneWallUnlocked || magicWallsUnlocked;
 
   const selectedDrain =
@@ -167,10 +180,17 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
     selectedHardware?.kind === 'spout'
       ? spouts.find((s) => s.id === selectedHardware.id) ?? null
       : null;
+  const selectedRift =
+    selectedHardware?.kind === 'rift'
+      ? rifts.find((r) => r.id === selectedHardware.id) ?? null
+      : null;
+  const selectedRiftEnd: 'in' | 'out' =
+    selectedHardware?.kind === 'rift' ? selectedHardware.end : 'in';
 
   const totalDeviceRefund =
     drains.reduce((sum, d) => sum + d.investedCost, 0) +
-    spouts.reduce((sum, s) => sum + s.investedCost, 0);
+    spouts.reduce((sum, s) => sum + s.investedCost, 0) +
+    rifts.reduce((sum, r) => sum + r.investedCost, 0);
 
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
@@ -566,6 +586,253 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
           })()}
         </section>
       )}
+
+      {/* Selected Arcane Rift Inspector */}
+      {selectedRift && (
+        <section ref={inspectorRef} className="panel-section">
+          <div className="section-heading">
+            <Orbit size={14} />
+            <span>Selected Rift #{selectedRift.id}</span>
+          </div>
+          {(() => {
+            const tier =
+              RIFT_SIZE_TIERS[selectedRift.sizeLevel] ?? RIFT_SIZE_TIERS[0];
+            const nextTier = RIFT_SIZE_TIERS[selectedRift.sizeLevel + 1] ?? null;
+            const isSpecificMode = selectedRift.materialFilter !== undefined;
+            const selectedSpecific = selectedRift.materialFilter ?? [];
+            if (isSpecificMode) {
+              lastRiftSpecificRef.current[selectedRift.id] = selectedSpecific;
+            }
+            return (
+              <div className="upgrade-card current-tier">
+                <div className="upgrade-header">
+                  <div>
+                    <div className="upgrade-title">
+                      Rift #{selectedRift.id}{' '}
+                      <span className="tier-pill">{tier.label} (r={tier.radius})</span>
+                    </div>
+                    <div className="upgrade-desc">
+                      In ({selectedRift.inX},{selectedRift.inY}) → Out (
+                      {selectedRift.outX},{selectedRift.outY}) · Value{' '}
+                      {formatMoney(selectedRift.investedCost, cur)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`spout-pause-btn ${selectedRift.paused ? 'paused' : ''}`}
+                    onClick={() => onToggleRiftPaused(selectedRift.id)}
+                  >
+                    {selectedRift.paused ? (
+                      <>
+                        <Play size={12} /> Resume
+                      </>
+                    ) : (
+                      <>
+                        <Pause size={12} /> Pause
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="nudge-row">
+                  <div className="drain-mode-toggle" role="group" aria-label="Rift endpoint">
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${selectedRiftEnd === 'in' ? 'active' : ''}`}
+                      onClick={() =>
+                        onSelectHardware({ kind: 'rift', id: selectedRift.id, end: 'in' })
+                      }
+                    >
+                      In
+                    </button>
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${selectedRiftEnd === 'out' ? 'active' : ''}`}
+                      onClick={() =>
+                        onSelectHardware({ kind: 'rift', id: selectedRift.id, end: 'out' })
+                      }
+                    >
+                      Out
+                    </button>
+                  </div>
+                  <div className="nudge-controls">
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label={`Nudge rift ${selectedRiftEnd} left`}
+                      onClick={() =>
+                        onNudgeHardware('rift', selectedRift.id, -1, 0, selectedRiftEnd)
+                      }
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label={`Nudge rift ${selectedRiftEnd} up`}
+                      onClick={() =>
+                        onNudgeHardware('rift', selectedRift.id, 0, -1, selectedRiftEnd)
+                      }
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label={`Nudge rift ${selectedRiftEnd} down`}
+                      onClick={() =>
+                        onNudgeHardware('rift', selectedRift.id, 0, 1, selectedRiftEnd)
+                      }
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nudge-btn"
+                      aria-label={`Nudge rift ${selectedRiftEnd} right`}
+                      onClick={() =>
+                        onNudgeHardware('rift', selectedRift.id, 1, 0, selectedRiftEnd)
+                      }
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="drain-mode-header">
+                  <button
+                    type="button"
+                    className={`filter-header-btn ${
+                      (
+                        isSpecificMode
+                          ? discoveredMaterialList.length > 0 &&
+                            selectedSpecific.length === discoveredMaterialList.length
+                          : FILTER_CATEGORIES.every((c) => selectedRift.filter[c.key])
+                      )
+                        ? 'all-on'
+                        : ''
+                    }`}
+                    onClick={() => {
+                      if (isSpecificMode) {
+                        const allIds = discoveredMaterialList.map((m) => m.id);
+                        const allOn =
+                          allIds.length > 0 &&
+                          allIds.every((id) => selectedSpecific.includes(id));
+                        onSetRiftMaterialFilter(selectedRift.id, allOn ? [] : allIds);
+                      } else {
+                        const allOn = FILTER_CATEGORIES.every(
+                          (c) => selectedRift.filter[c.key]
+                        );
+                        for (const c of FILTER_CATEGORIES) {
+                          if (selectedRift.filter[c.key] === allOn) {
+                            onToggleRiftFilter(selectedRift.id, c.key);
+                          }
+                        }
+                      }
+                    }}
+                    title="Toggle all materials"
+                  >
+                    <span>Teleport Filter</span>
+                  </button>
+                  <div className="drain-mode-toggle" role="group" aria-label="Rift filter mode">
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${!isSpecificMode ? 'active' : ''}`}
+                      onClick={() => {
+                        if (isSpecificMode) {
+                          lastRiftSpecificRef.current[selectedRift.id] = selectedSpecific;
+                        }
+                        onSetRiftMaterialFilter(selectedRift.id, undefined);
+                      }}
+                    >
+                      Categories
+                    </button>
+                    <button
+                      type="button"
+                      className={`drain-mode-btn ${isSpecificMode ? 'active' : ''}`}
+                      onClick={() => {
+                        if (!isSpecificMode) {
+                          const cached = lastRiftSpecificRef.current[selectedRift.id] ?? [];
+                          onSetRiftMaterialFilter(selectedRift.id, [...cached]);
+                        }
+                      }}
+                    >
+                      Specific
+                    </button>
+                  </div>
+                </div>
+
+                {!isSpecificMode ? (
+                  <div className="eraser-filter-pills">
+                    {FILTER_CATEGORIES.map((cat) => {
+                      const active = selectedRift.filter[cat.key];
+                      return (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          aria-pressed={active}
+                          className={`filter-pill filter-${cat.key} ${
+                            active ? 'active' : ''
+                          }`}
+                          onClick={() => onToggleRiftFilter(selectedRift.id, cat.key)}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <SpecificMaterialFilter
+                    materials={discoveredMaterialList}
+                    selectedIds={selectedSpecific}
+                    onChange={(next) => onSetRiftMaterialFilter(selectedRift.id, next)}
+                    ariaLabel="Specific rift material filter"
+                  />
+                )}
+
+                {nextTier ? (
+                  <button
+                    type="button"
+                    className="buy-btn progress-btn"
+                    style={progressStyle(nextTier.upgradeCost)}
+                    disabled={money < nextTier.upgradeCost}
+                    onClick={() => onUpgradeRift(selectedRift.id)}
+                  >
+                    <ArrowUpCircle size={14} /> Upgrade Size to {nextTier.label} (r=
+                    {nextTier.radius}) — {formatMoney(nextTier.upgradeCost, cur)}{' '}
+                    {renderEta(nextTier.upgradeCost)}
+                  </button>
+                ) : (
+                  <div className="maxed-note">
+                    <Check size={14} /> Max rift size ({tier.label}) reached!
+                  </div>
+                )}
+
+                {selectedRift.sizeLevel > 0 && (
+                  <button
+                    type="button"
+                    className="bp-secondary-btn"
+                    onClick={() => onDowngradeRift(selectedRift.id)}
+                  >
+                    <ArrowDownCircle size={13} /> Downgrade to{' '}
+                    {RIFT_SIZE_TIERS[selectedRift.sizeLevel - 1].label} (+
+                    {formatMoney(tier.upgradeCost, cur)})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="hw-remove-btn"
+                  onClick={() => onRemoveRift(selectedRift.id)}
+                >
+                  <Trash2 size={13} /> Remove Rift (Refund{' '}
+                  {formatMoney(selectedRift.investedCost, cur)})
+                </button>
+              </div>
+            );
+          })()}
+        </section>
+      )}
     </>
   );
 
@@ -576,7 +843,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
         <div>
           <strong>Hardware</strong> stays intact when you click <strong>Sell</strong>.
           {magicWallsUnlocked
-            ? ' Toggle or time Magic Walls, and inspect Drains/Spouts below.'
+            ? ' Toggle Magic Walls and inspect Drains, Spouts & Rifts below.'
             : ' Use Inspect to tap, drag, or nudge any Drain/Spout.'}
         </div>
       </div>
@@ -611,7 +878,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
 
       {inspectorSection}
 
-      {/* World 2 Magic Gates: 3 independent color-coded toggle/timer channels */}
+      {/* World 2 Magic Gates: 3 independent color-coded manual channels */}
       {magicWallsUnlocked && (
         <section className="panel-section">
           <div className="section-heading">
@@ -619,14 +886,14 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             <span>Magic Walls</span>
           </div>
           <p className="section-hint">
-            Paint independent gate channels. Toggle manually or put on a repeating cycle
-            timer. Particles trapped inside a closed gate freeze in stasis.
+            Paint independent gate channels ({formatMoney(MAGIC_WALL_META[0].cost, cur)}
+            /cell) and toggle them Open or Closed. Particles inside a closed gate freeze
+            in stasis.
           </p>
 
           <div className="magic-gates-list">
             {MAGIC_WALL_META.filter((meta) => phase >= meta.unlockPhase).map((meta) => {
               const toolId = `hw-mwall-${meta.channel}` as BrushTool;
-              const cfg = magicGates[meta.channel];
               const closed = magicGateClosed[meta.channel];
               const isPainting = selectedTool === toolId;
               return (
@@ -659,84 +926,6 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                     >
                       {closed ? 'CLOSED' : 'OPEN'}
                     </button>
-                  </div>
-
-                  <div className="drain-mode-toggle magic-mode-toggle" role="group">
-                    <button
-                      type="button"
-                      className={`drain-mode-btn ${cfg.mode === 'closed' ? 'active' : ''}`}
-                      onClick={() => onUpdateMagicGate(meta.channel, { mode: 'closed' })}
-                    >
-                      Closed
-                    </button>
-                    <button
-                      type="button"
-                      className={`drain-mode-btn ${cfg.mode === 'open' ? 'active' : ''}`}
-                      onClick={() => onUpdateMagicGate(meta.channel, { mode: 'open' })}
-                    >
-                      Open
-                    </button>
-                  </div>
-
-                  <div className="magic-timer-control-row">
-                    <button
-                      type="button"
-                      aria-pressed={cfg.mode === 'timer'}
-                      className={`drain-mode-btn magic-timer-toggle ${
-                        cfg.mode === 'timer' ? 'active' : ''
-                      }`}
-                      onClick={() =>
-                        onUpdateMagicGate(
-                          meta.channel,
-                          cfg.mode === 'timer'
-                            ? { mode: closed ? 'closed' : 'open' }
-                            : {
-                                mode: 'timer',
-                                closedTicks: cfg.closedTicks,
-                                openTicks: cfg.closedTicks,
-                              }
-                        )
-                      }
-                    >
-                      <Timer size={11} />
-                      <span>Timer</span>
-                    </button>
-
-                    <div className="magic-interval-stepper">
-                      <button
-                        type="button"
-                        className="nudge-btn"
-                        aria-label={`Decrease ${meta.name} timer interval`}
-                        disabled={cfg.closedTicks <= MIN_TIMER_TICKS}
-                        onClick={() => {
-                          const next = stepTimerInterval(cfg.closedTicks, -1);
-                          onUpdateMagicGate(meta.channel, {
-                            closedTicks: next,
-                            openTicks: next,
-                          });
-                        }}
-                      >
-                        −
-                      </button>
-                      <span className="magic-interval-value">
-                        {formatTimerInterval(cfg.closedTicks)}
-                      </span>
-                      <button
-                        type="button"
-                        className="nudge-btn"
-                        aria-label={`Increase ${meta.name} timer interval`}
-                        disabled={cfg.closedTicks >= MAX_TIMER_TICKS}
-                        onClick={() => {
-                          const next = stepTimerInterval(cfg.closedTicks, 1);
-                          onUpdateMagicGate(meta.channel, {
-                            closedTicks: next,
-                            openTicks: next,
-                          });
-                        }}
-                      >
-                        +
-                      </button>
-                    </div>
                   </div>
                 </div>
               );
@@ -808,7 +997,11 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
           <span>Hardware</span>
         </div>
 
-        <div className={`hw-tools-grid ${world.supportsStoneWalls ? 'cols-3' : 'cols-2'}`}>
+        <div
+          className={`hw-tools-grid ${
+            world.supportsStoneWalls || world.supportsRifts ? 'cols-3' : 'cols-2'
+          }`}
+        >
           <button
             type="button"
             disabled={!drainUnlocked}
@@ -846,6 +1039,27 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               {spoutUnlocked ? formatMoney(SPOUT_BASE_COST, cur) : 'Phase 4'}
             </span>
           </button>
+
+          {world.supportsRifts && (
+            <button
+              type="button"
+              disabled={!riftUnlocked}
+              className={`hw-tool-btn ${selectedTool === 'hw-rift' ? 'selected' : ''} ${
+                !riftUnlocked ? 'locked' : ''
+              }`}
+              onClick={() => riftUnlocked && onSelectTool('hw-rift')}
+            >
+              {riftUnlocked ? (
+                <Orbit size={16} className="hw-icon indigo" />
+              ) : (
+                <Lock size={15} className="hw-icon muted" />
+              )}
+              <span className="hw-tool-name">Arcane Rift</span>
+              <span className="hw-tool-cost">
+                {riftUnlocked ? formatMoney(RIFT_BASE_COST, cur) : 'Phase 4'}
+              </span>
+            </button>
+          )}
 
           {world.supportsStoneWalls && (
             <button
@@ -921,17 +1135,61 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
             </div>
           </div>
         )}
+        {selectedTool === 'hw-rift' && riftUnlocked && (
+          <div className="upgrade-card hw-config-box">
+            <div className="hw-config-label">
+              {pendingRiftIn
+                ? `Entry set at (${pendingRiftIn.x}, ${pendingRiftIn.y}) — tap canvas to place Exit (${formatMoney(
+                    RIFT_BASE_COST,
+                    cur
+                  )})`
+                : `New Rift Filter — tap canvas for Entry, then Exit (${formatMoney(
+                    RIFT_BASE_COST,
+                    cur
+                  )})`}
+            </div>
+            <div className="eraser-filter-pills">
+              {FILTER_CATEGORIES.map((cat) => {
+                const active = placementRiftFilter[cat.key];
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    aria-pressed={active}
+                    className={`filter-pill filter-${cat.key} ${active ? 'active' : ''}`}
+                    onClick={() => onTogglePlacementRiftFilter(cat.key)}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+            {pendingRiftIn && (
+              <button
+                type="button"
+                className="bp-secondary-btn"
+                onClick={onCancelPendingRift}
+              >
+                <X size={13} /> Cancel Entry Placement
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Placed Hardware Inventory */}
       <section className="panel-section">
         <div className="section-heading">
           <span>
-            Placed Hardware ({drains.length}D · {spouts.length}S · {wallCount}W)
+            Placed Hardware ({drains.length}D · {spouts.length}S
+            {world.supportsRifts ? ` · ${rifts.length}R` : ''} · {wallCount}W)
           </span>
         </div>
 
-        {drains.length === 0 && spouts.length === 0 && wallCount === 0 ? (
+        {drains.length === 0 &&
+        spouts.length === 0 &&
+        rifts.length === 0 &&
+        wallCount === 0 ? (
           <div className="empty-state">
             No hardware placed yet. Choose{' '}
             <strong>
@@ -939,7 +1197,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 ? spoutUnlocked
                   ? world.supportsStoneWalls
                     ? 'Drain, Spout, or Wall'
-                    : 'Drain, Spout, or Magic Wall'
+                    : 'Drain, Spout, Rift, or Magic Wall'
                   : magicWallsUnlocked
                     ? 'Drain or Magic Wall'
                     : 'Drain'
@@ -1023,14 +1281,56 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
               );
             })}
 
+            {rifts.map((rf) => {
+              const tier = RIFT_SIZE_TIERS[rf.sizeLevel] ?? RIFT_SIZE_TIERS[0];
+              const isSelected =
+                selectedHardware?.kind === 'rift' && selectedHardware.id === rf.id;
+              const tags =
+                rf.materialFilter !== undefined
+                  ? rf.materialFilter.length === 0
+                    ? 'Off'
+                    : rf.materialFilter.length === 1
+                      ? world.materials[rf.materialFilter[0]]?.name ?? '1 mat'
+                      : `${rf.materialFilter.length} mats`
+                  : [
+                      rf.filter.base && 'B',
+                      rf.filter.intermediate && 'I',
+                      rf.filter.keystone && 'K',
+                    ]
+                      .filter(Boolean)
+                      .join('/') || 'Off';
+              return (
+                <button
+                  key={`list-rift-${rf.id}`}
+                  type="button"
+                  className={`hw-device-row ${isSelected ? 'selected' : ''}`}
+                  onClick={() => {
+                    onSelectHardware({ kind: 'rift', id: rf.id, end: 'in' });
+                    onSelectTool('hw-select');
+                  }}
+                >
+                  <span className="hw-device-left">
+                    <Orbit size={13} className="hw-icon indigo" />
+                    <strong>Rift #{rf.id}</strong>
+                    <span className="tier-pill">{tier.label}</span>
+                    {rf.paused && <span className="mini-paused">Paused</span>}
+                  </span>
+                  <span className="hw-device-right">
+                    {tags} · ({rf.inX},{rf.inY})→({rf.outX},{rf.outY})
+                  </span>
+                </button>
+              );
+            })}
+
             {totalDeviceRefund > 0 && (
               <button
                 type="button"
                 className="hw-remove-btn"
                 onClick={onClearDevices}
               >
-                <Trash2 size={13} /> Clear Drains &amp; Spouts (Refund{' '}
-                {formatMoney(totalDeviceRefund, cur)})
+                <Trash2 size={13} /> Clear{' '}
+                {world.supportsRifts ? 'Drains, Spouts & Rifts' : 'Drains & Spouts'}{' '}
+                (Refund {formatMoney(totalDeviceRefund, cur)})
               </button>
             )}
           </div>

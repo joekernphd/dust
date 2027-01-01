@@ -98,6 +98,7 @@ export interface WorldDef {
   hardwareUnlockPhase: number;
   supportsStoneWalls: boolean;
   supportsMagicWalls: boolean;
+  supportsRifts: boolean;
   magicWallUnlockPhase: number;
   tierLabels: Record<number, string>;
 }

@@ -7,15 +7,23 @@ export type HardwareEraseFilter = {
   drain: boolean;
   spout: boolean;
   wall: boolean;
+  rift: boolean;
 };
 
 export const DEFAULT_HARDWARE_ERASE_FILTER: HardwareEraseFilter = {
   drain: false,
   spout: false,
   wall: false,
+  rift: false,
 };
 
 export const DEFAULT_DRAIN_FILTER: HardwareFilter = {
+  base: true,
+  intermediate: true,
+  keystone: true,
+};
+
+export const DEFAULT_RIFT_FILTER: HardwareFilter = {
   base: true,
   intermediate: true,
   keystone: true,
@@ -25,11 +33,13 @@ export const WALL_COST = 100_000;
 export const MAGIC_WALL_COST = 100;
 export const DRAIN_BASE_COST = 50_000_000;
 export const SPOUT_BASE_COST = 500_000_000;
+export const RIFT_BASE_COST = 500_000_000;
 
 export const WALL_UNLOCK_PHASE = 4;
 export const MAGIC_WALL_UNLOCK_PHASE = 2;
 export const DRAIN_UNLOCK_PHASE = 3;
 export const SPOUT_UNLOCK_PHASE = 4;
+export const RIFT_UNLOCK_PHASE = 4;
 
 /** Encoded wall cell values stored inside flat `walls: Uint8Array` */
 export const WallType = {
@@ -42,13 +52,10 @@ export const WallType = {
 
 export type WallType = (typeof WallType)[keyof typeof WallType];
 export type MagicWallChannel = 0 | 1 | 2; // 0 = Red, 1 = Blue, 2 = Gold
-export type MagicGateMode = 'closed' | 'open' | 'timer';
+export type MagicGateMode = 'closed' | 'open';
 
 export interface MagicGateConfig {
   mode: MagicGateMode;
-  closedTicks: number;
-  openTicks: number;
-  phaseOffset: number;
 }
 
 export const MAGIC_WALL_META: Array<{
@@ -70,7 +77,7 @@ export const MAGIC_WALL_META: Array<{
     hex: '#f43f5e',
     rgb: [244, 63, 94],
     hotkey: 'Z',
-    cost: 100,
+    cost: MAGIC_WALL_COST,
     unlockPhase: 2,
   },
   {
@@ -81,7 +88,7 @@ export const MAGIC_WALL_META: Array<{
     hex: '#3b82f6',
     rgb: [59, 130, 246],
     hotkey: 'X',
-    cost: 2_500,
+    cost: MAGIC_WALL_COST,
     unlockPhase: 3,
   },
   {
@@ -92,7 +99,7 @@ export const MAGIC_WALL_META: Array<{
     hex: '#f59e0b',
     rgb: [245, 158, 11],
     hotkey: 'C',
-    cost: 100_000,
+    cost: MAGIC_WALL_COST,
     unlockPhase: 4,
   },
 ];
@@ -102,11 +109,7 @@ export function createDefaultMagicGates(): [
   MagicGateConfig,
   MagicGateConfig,
 ] {
-  return [
-    { mode: 'closed', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
-    { mode: 'closed', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
-    { mode: 'closed', closedTicks: 60, openTicks: 60, phaseOffset: 0 },
-  ];
+  return [{ mode: 'closed' }, { mode: 'closed' }, { mode: 'closed' }];
 }
 
 export function getWallCellCost(wallType: number): number {
@@ -117,18 +120,8 @@ export function getWallCellCost(wallType: number): number {
   return 0;
 }
 
-export function isMagicGateClosedAtTick(
-  cfg: MagicGateConfig,
-  tickCount: number
-): boolean {
-  if (cfg.mode === 'closed') return true;
-  if (cfg.mode === 'open') return false;
-  const closed = Math.max(1, Math.floor(cfg.closedTicks));
-  const open = Math.max(1, Math.floor(cfg.openTicks));
-  const period = closed + open;
-  const offset = ((Math.floor(cfg.phaseOffset) % period) + period) % period;
-  const pos = (tickCount + offset) % period;
-  return pos < closed;
+export function isMagicGateClosed(cfg: MagicGateConfig): boolean {
+  return cfg.mode !== 'open';
 }
 
 export interface DrainSizeTier {
@@ -174,6 +167,52 @@ export const DRAIN_SIZE_TIERS: DrainSizeTier[] = [
     radius: 32,
     upgradeCost: 400_000_000,
     tagline: 'Massive collector (r=32, 16×)',
+  },
+];
+
+export interface RiftSizeTier {
+  level: number;
+  label: string;
+  radius: number;
+  upgradeCost: number;
+  tagline: string;
+}
+
+export const RIFT_SIZE_TIERS: RiftSizeTier[] = [
+  {
+    level: 0,
+    label: 'r=1',
+    radius: 1,
+    upgradeCost: 0,
+    tagline: 'Base rift (r=1, 1×)',
+  },
+  {
+    level: 1,
+    label: 'r=2',
+    radius: 2,
+    upgradeCost: 500_000_000,
+    tagline: 'Medium rift (r=2, 2×)',
+  },
+  {
+    level: 2,
+    label: 'r=4',
+    radius: 4,
+    upgradeCost: 1_000_000_000,
+    tagline: 'Wide rift (r=4, 4×)',
+  },
+  {
+    level: 3,
+    label: 'r=8',
+    radius: 8,
+    upgradeCost: 2_000_000_000,
+    tagline: 'Huge rift (r=8, 8×)',
+  },
+  {
+    level: 4,
+    label: 'r=16',
+    radius: 16,
+    upgradeCost: 4_000_000_000,
+    tagline: 'Massive rift (r=16, 16×)',
   },
 ];
 
@@ -255,6 +294,20 @@ export interface SpoutNode {
   materialId: CellMaterialId;
   throughputLevel: number;
   cooldown: number;
+  investedCost: number;
+  paused?: boolean;
+}
+
+export interface RiftNode {
+  id: number;
+  inX: number;
+  inY: number;
+  outX: number;
+  outY: number;
+  sizeLevel: number;
+  filter: HardwareFilter;
+  /** When set, teleports ONLY these exact material IDs instead of using category `filter` */
+  materialFilter?: CellMaterialId[];
   investedCost: number;
   paused?: boolean;
 }

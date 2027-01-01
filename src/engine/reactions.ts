@@ -12,7 +12,7 @@ export interface ReactionDef {
   transformOnly?: { from: MaterialId; to: MaterialId };
   /** Probability per adjacent contact check per tick (0..1) */
   chance: number;
-  tier: 1 | 2 | 3 | 4;
+  tier: 0 | 1 | 2 | 3 | 4;
   tip: string;
 }
 
