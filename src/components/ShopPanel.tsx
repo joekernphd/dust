@@ -168,38 +168,11 @@ export const ShopPanel: React.FC<ShopPanelProps> = ({
             <div className="upgrade-header">
               <div>
                 <div className="upgrade-title">
-                  {nextPhase.name}
-                  <span className="tier-pill accent">Phase {nextPhase.phase}</span>
+                  Phase {nextPhase.phase}
+                  <span className="tier-pill accent">Locked</span>
                 </div>
               </div>
             </div>
-
-            {nextPhase.unlocksMaterials.length > 0 && (
-              <div className="phase-mats-preview">
-                {nextPhase.unlocksMaterials.map((matId) => {
-                  const mat = world.materials[matId];
-                  if (!mat) return null;
-                  return (
-                    <span key={matId} className="mat-chip">
-                      <span
-                        className="swatch-dot"
-                        style={{ backgroundColor: mat.hex }}
-                      />
-                      {mat.name}
-                      <span className="chip-val">
-                        {formatMoney(mat.buyCost ?? 0, cur)}
-                      </span>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
-            <ul className="phase-perks">
-              {nextPhase.perks.map((perk) => (
-                <li key={perk}>{perk}</li>
-              ))}
-            </ul>
 
             <button
               type="button"
