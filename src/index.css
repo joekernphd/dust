@@ -589,19 +589,6 @@ button {
   padding: 1px 6px;
 }
 
-.sound-debug-muted {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 0.74rem;
-  color: var(--warn);
-  background: rgba(251, 146, 60, 0.12);
-  border: 1px solid rgba(251, 146, 60, 0.35);
-  border-radius: 8px;
-  padding: 5px 8px;
-}
-
 .sound-debug-groups {
   display: flex;
   flex-direction: column;
@@ -670,8 +657,14 @@ button {
   color: var(--warn);
 }
 
-.sound-unmute-all-btn {
+.sound-debug-bulk {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sound-unmute-all-btn {
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--accent);

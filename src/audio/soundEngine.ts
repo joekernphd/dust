@@ -1,5 +1,43 @@
 import { SoundBits } from '../engine/soundEvents';
 
+export const UiCueBits = {
+  SELL: 1 << 0,
+  UPGRADE: 1 << 1,
+  DISCOVERY: 1 << 2,
+  GATE_CLOSE: 1 << 3,
+  GATE_OPEN: 1 << 4,
+  HW_PLACE: 1 << 5,
+  HW_REMOVE: 1 << 6,
+} as const;
+
+export const ALL_UI_CUE_BITS =
+  UiCueBits.SELL |
+  UiCueBits.UPGRADE |
+  UiCueBits.DISCOVERY |
+  UiCueBits.GATE_CLOSE |
+  UiCueBits.GATE_OPEN |
+  UiCueBits.HW_PLACE |
+  UiCueBits.HW_REMOVE;
+
+const ALL_PHYSICS_BITS =
+  SoundBits.POWDER_FALL |
+  SoundBits.POWDER_LAND_SOLID |
+  SoundBits.POWDER_LAND_POWDER |
+  SoundBits.POWDER_LAND_LIQUID |
+  SoundBits.POWDER_SIFT_POWDER |
+  SoundBits.LIQUID_FALL |
+  SoundBits.LIQUID_LAND_SOLID |
+  SoundBits.LIQUID_LAND_LIQUID |
+  SoundBits.LIQUID_LAND_POWDER |
+  SoundBits.REACT_LIQ_LIQ_GAS |
+  SoundBits.REACT_GAS_GAS |
+  SoundBits.REACT_TO_LIQUID |
+  SoundBits.REACT_TO_POWDER |
+  SoundBits.REACT_TO_SOLID |
+  SoundBits.DROP_CHARGE |
+  SoundBits.AURA_TRANSMUTE |
+  SoundBits.RIFT_TELEPORT;
+
 interface BedChannel {
   bit: number;
   gain: GainNode;
@@ -28,6 +66,7 @@ export class SoundEngine {
   private hidden = false;
   private debugMask = 0;
   private mutedBits = 0;
+  private mutedUiBits = 0;
 
   private lastSellTime = -999;
 
@@ -109,6 +148,16 @@ export class SoundEngine {
     return this.mutedBits;
   }
 
+  /** Clears individual mutes only when every physics & UI sound is muted; preserves partial mutes. */
+  unmuteAllIfAllMuted(): void {
+    const allPhysMuted = (this.mutedBits & ALL_PHYSICS_BITS) === ALL_PHYSICS_BITS;
+    const allUiMuted = (this.mutedUiBits & ALL_UI_CUE_BITS) === ALL_UI_CUE_BITS;
+    if (allPhysMuted && allUiMuted) {
+      this.mutedBits = 0;
+      this.mutedUiBits = 0;
+    }
+  }
+
   private applyPhysicsMask(mask: number): void {
     if (!this.enabled || this.hidden || !this.ctx || this.ctx.state !== 'running') {
       return;
@@ -162,9 +211,18 @@ export class SoundEngine {
     }
   }
 
+  setMutedUiBits(mask: number): void {
+    this.mutedUiBits = mask;
+  }
+
+  getMutedUiBits(): number {
+    return this.mutedUiBits;
+  }
+
   // --- Subtle UI & Milestone Feedback Cues ---
 
   playSell(): void {
+    if (this.mutedUiBits & UiCueBits.SELL) return;
     const ctx = this.readyForUi();
     if (!ctx || !this.accentBus) return;
     const now = ctx.currentTime;
@@ -176,6 +234,7 @@ export class SoundEngine {
   }
 
   playDiscovery(): void {
+    if (this.mutedUiBits & UiCueBits.DISCOVERY) return;
     const ctx = this.readyForUi();
     if (!ctx || !this.accentBus) return;
     const now = ctx.currentTime;
@@ -185,6 +244,7 @@ export class SoundEngine {
   }
 
   playUpgrade(): void {
+    if (this.mutedUiBits & UiCueBits.UPGRADE) return;
     const ctx = this.readyForUi();
     if (!ctx || !this.accentBus) return;
     const now = ctx.currentTime;
@@ -193,6 +253,7 @@ export class SoundEngine {
   }
 
   playGateToggle(closed: boolean): void {
+    if (this.mutedUiBits & (closed ? UiCueBits.GATE_CLOSE : UiCueBits.GATE_OPEN)) return;
     const ctx = this.readyForUi();
     if (!ctx || !this.accentBus) return;
     const now = ctx.currentTime;
@@ -213,6 +274,7 @@ export class SoundEngine {
   }
 
   playHardwarePlace(): void {
+    if (this.mutedUiBits & UiCueBits.HW_PLACE) return;
     const ctx = this.readyForUi();
     if (!ctx || !this.accentBus) return;
     const now = ctx.currentTime;
@@ -220,6 +282,7 @@ export class SoundEngine {
   }
 
   playHardwareRemove(): void {
+    if (this.mutedUiBits & UiCueBits.HW_REMOVE) return;
     const ctx = this.readyForUi();
     if (!ctx || !this.accentBus) return;
     const now = ctx.currentTime;

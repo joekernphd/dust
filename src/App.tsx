@@ -2541,6 +2541,7 @@ export const App: React.FC = () => {
               setSoundEnabled(next);
               soundEngine.setEnabled(next);
               if (next) {
+                soundEngine.unmuteAllIfAllMuted();
                 soundEngine.unlock();
               }
               persistNow({ soundEnabled: next });
@@ -2588,6 +2589,11 @@ export const App: React.FC = () => {
                 soundEngine.setEnabled(true);
                 soundEngine.unlock();
                 persistNow({ soundEnabled: true });
+              }}
+              onDisableSound={() => {
+                setSoundEnabled(false);
+                soundEngine.setEnabled(false);
+                persistNow({ soundEnabled: false });
               }}
               onClose={() => setSoundDebugOpen(false)}
             />
@@ -2681,6 +2687,7 @@ export const App: React.FC = () => {
                     setSoundEnabled(next);
                     soundEngine.setEnabled(next);
                     if (next) {
+                      soundEngine.unmuteAllIfAllMuted();
                       soundEngine.unlock();
                     }
                     persistNow({ soundEnabled: next });

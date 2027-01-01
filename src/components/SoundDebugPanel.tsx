@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX, X } from 'lucide-react';
-import { soundEngine } from '../audio/soundEngine';
+import { UiCueBits, soundEngine } from '../audio/soundEngine';
 import { SoundBits } from '../engine/soundEvents';
 
 interface SoundTestItem {
@@ -49,27 +49,116 @@ const SOUND_GROUPS: Array<{ title: string; items: SoundTestItem[] }> = [
   },
 ];
 
+const ALL_PHYSICS_MASK = SOUND_GROUPS.reduce(
+  (acc, g) => acc | g.items.reduce((s, item) => s | item.bit, 0),
+  0
+);
+
+interface UiCueTestItem {
+  label: string;
+  bit: number;
+  hint?: string;
+  play: () => void;
+}
+
+const UI_CUE_ITEMS: UiCueTestItem[] = [
+  { label: 'Sell', bit: UiCueBits.SELL, hint: 'Spammable soft tick · 0.022 gain · 150 ms cd', play: () => soundEngine.playSell() },
+  { label: 'Upgrade', bit: UiCueBits.UPGRADE, play: () => soundEngine.playUpgrade() },
+  { label: 'Discovery', bit: UiCueBits.DISCOVERY, play: () => soundEngine.playDiscovery() },
+  { label: 'Gate Close', bit: UiCueBits.GATE_CLOSE, play: () => soundEngine.playGateToggle(true) },
+  { label: 'Gate Open', bit: UiCueBits.GATE_OPEN, play: () => soundEngine.playGateToggle(false) },
+  { label: 'HW Place', bit: UiCueBits.HW_PLACE, play: () => soundEngine.playHardwarePlace() },
+  { label: 'HW Remove', bit: UiCueBits.HW_REMOVE, play: () => soundEngine.playHardwareRemove() },
+];
+
+const ALL_UI_MASK = UI_CUE_ITEMS.reduce((acc, item) => acc | item.bit, 0);
+
 interface SoundDebugPanelProps {
   soundEnabled: boolean;
   onEnableSound: () => void;
+  onDisableSound: () => void;
   onClose: () => void;
 }
 
 export const SoundDebugPanel: React.FC<SoundDebugPanelProps> = ({
   soundEnabled,
   onEnableSound,
+  onDisableSound,
   onClose,
 }) => {
   const [activeBit, setActiveBit] = useState<number>(0);
   const [mutedBits, setMutedBits] = useState<number>(() => soundEngine.getMutedBits());
+  const [mutedUiBits, setMutedUiBits] = useState<number>(() => soundEngine.getMutedUiBits());
   const timerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    setMutedBits(soundEngine.getMutedBits());
+    setMutedUiBits(soundEngine.getMutedUiBits());
+  }, [soundEnabled]);
+
+  const syncGlobalMute = (nextPhys: number, nextUi: number) => {
+    const nowAllMuted =
+      (nextPhys & ALL_PHYSICS_MASK) === ALL_PHYSICS_MASK &&
+      (nextUi & ALL_UI_MASK) === ALL_UI_MASK;
+    if (nowAllMuted && soundEnabled) {
+      onDisableSound();
+    } else if (!nowAllMuted && !soundEnabled) {
+      onEnableSound();
+    }
+  };
+
   const toggleMuteBit = (bit: number) => {
-    setMutedBits((prev) => {
-      const next = (prev & bit) !== 0 ? prev & ~bit : prev | bit;
-      soundEngine.setMutedBits(next);
-      return next;
-    });
+    if (!soundEnabled) {
+      const nextPhys = ALL_PHYSICS_MASK & ~bit;
+      setMutedBits(nextPhys);
+      setMutedUiBits(ALL_UI_MASK);
+      soundEngine.setMutedBits(nextPhys);
+      soundEngine.setMutedUiBits(ALL_UI_MASK);
+      onEnableSound();
+      return;
+    }
+    const next = (mutedBits & bit) !== 0 ? mutedBits & ~bit : mutedBits | bit;
+    setMutedBits(next);
+    soundEngine.setMutedBits(next);
+    syncGlobalMute(next, mutedUiBits);
+  };
+
+  const toggleMuteUiBit = (bit: number) => {
+    if (!soundEnabled) {
+      const nextUi = ALL_UI_MASK & ~bit;
+      setMutedBits(ALL_PHYSICS_MASK);
+      setMutedUiBits(nextUi);
+      soundEngine.setMutedBits(ALL_PHYSICS_MASK);
+      soundEngine.setMutedUiBits(nextUi);
+      onEnableSound();
+      return;
+    }
+    const next = (mutedUiBits & bit) !== 0 ? mutedUiBits & ~bit : mutedUiBits | bit;
+    setMutedUiBits(next);
+    soundEngine.setMutedUiBits(next);
+    syncGlobalMute(mutedBits, next);
+  };
+
+  const allMuted =
+    !soundEnabled ||
+    ((mutedBits & ALL_PHYSICS_MASK) === ALL_PHYSICS_MASK &&
+      (mutedUiBits & ALL_UI_MASK) === ALL_UI_MASK);
+  const anyMuted = !soundEnabled || mutedBits !== 0 || mutedUiBits !== 0;
+
+  const muteAllIndividual = () => {
+    setMutedBits(ALL_PHYSICS_MASK);
+    setMutedUiBits(ALL_UI_MASK);
+    soundEngine.setMutedBits(ALL_PHYSICS_MASK);
+    soundEngine.setMutedUiBits(ALL_UI_MASK);
+    onDisableSound();
+  };
+
+  const unmuteAllIndividual = () => {
+    setMutedBits(0);
+    setMutedUiBits(0);
+    soundEngine.setMutedBits(0);
+    soundEngine.setMutedUiBits(0);
+    onEnableSound();
   };
 
   const stopHold = () => {
@@ -130,19 +219,6 @@ export const SoundDebugPanel: React.FC<SoundDebugPanelProps> = ({
         </button>
       </div>
 
-      {!soundEnabled && (
-        <div className="sound-debug-muted">
-          <span>Sound is muted.</span>
-          <button
-            type="button"
-            className="filter-pill filter-intermediate active"
-            onClick={onEnableSound}
-          >
-            Unmute
-          </button>
-        </div>
-      )}
-
       <div className="sound-debug-groups">
         {SOUND_GROUPS.map((group) => (
           <div key={group.title} className="sound-debug-group">
@@ -150,7 +226,7 @@ export const SoundDebugPanel: React.FC<SoundDebugPanelProps> = ({
             <div className="sound-debug-grid">
               {group.items.map((item) => {
                 const isHeld = activeBit === item.bit;
-                const isMuted = (mutedBits & item.bit) !== 0;
+                const isMuted = !soundEnabled || (mutedBits & item.bit) !== 0;
                 return (
                   <div
                     key={item.bit}
@@ -191,75 +267,61 @@ export const SoundDebugPanel: React.FC<SoundDebugPanelProps> = ({
 
         <div className="sound-debug-group">
           <span className="sound-debug-group-label">UI Cues (tap)</span>
-          <div className="sound-debug-grid ui-cues">
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playSell()}
-              title="Spammable soft tick · 0.022 gain · 150 ms cd"
-            >
-              Sell
-            </button>
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playUpgrade()}
-            >
-              Upgrade
-            </button>
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playDiscovery()}
-            >
-              Discovery
-            </button>
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playGateToggle(true)}
-            >
-              Gate Close
-            </button>
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playGateToggle(false)}
-            >
-              Gate Open
-            </button>
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playHardwarePlace()}
-            >
-              HW Place
-            </button>
-            <button
-              type="button"
-              className="sound-debug-btn ui"
-              onClick={() => soundEngine.playHardwareRemove()}
-            >
-              HW Remove
-            </button>
+          <div className="sound-debug-grid">
+            {UI_CUE_ITEMS.map((item) => {
+              const isMuted = !soundEnabled || (mutedUiBits & item.bit) !== 0;
+              return (
+                <div
+                  key={item.bit}
+                  className={`sound-debug-item ${isMuted ? 'muted' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="sound-debug-btn ui"
+                    onClick={item.play}
+                    title={item.hint}
+                  >
+                    {item.label}
+                  </button>
+                  <button
+                    type="button"
+                    className={`sound-mute-btn ${isMuted ? 'muted' : ''}`}
+                    aria-label={isMuted ? `Unmute ${item.label}` : `Mute ${item.label}`}
+                    aria-pressed={isMuted}
+                    title={isMuted ? `Unmute ${item.label}` : `Mute ${item.label}`}
+                    onClick={() => toggleMuteUiBit(item.bit)}
+                  >
+                    {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
 
       <div className="sound-debug-legend">
-        <span><span className="sound-kind-dot bed" /> All physics sounds use unified RMS-normalized continuous beds</span>
-        {mutedBits !== 0 && (
-          <button
-            type="button"
-            className="sound-unmute-all-btn"
-            onClick={() => {
-              setMutedBits(0);
-              soundEngine.setMutedBits(0);
-            }}
-          >
-            Unmute all
-          </button>
-        )}
+        <span><span className="sound-kind-dot bed" /> Continuous beds (RMS-normalized)</span>
+        <div className="sound-debug-bulk">
+          {!allMuted && (
+            <button
+              type="button"
+              className="sound-unmute-all-btn"
+              onClick={muteAllIndividual}
+            >
+              Mute all
+            </button>
+          )}
+          {anyMuted && (
+            <button
+              type="button"
+              className="sound-unmute-all-btn"
+              onClick={unmuteAllIndividual}
+            >
+              Unmute all
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
