@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "specVersion": "1.0.0",
+  "worldId": "world-2",
+  "title": "World 2 — Arcane Spire (Drop-Charging, Catalytic Auras, Bidirectional Leylines & Arcane Rifts)",
+  "purpose": "Machine-readable specification of World 2 mechanics, progression pacing, before/after Phase 2.3 rebalance learnings, canonical player puzzle solves, and design heuristics to guide World 3+.",
+  "sourceDocuments": [
+    "docs/world2.md",
+    "docs/archive/world2.md",
+    "docs/design/world-design-playbook.md",
+    "docs/roadmap.md",
+    "src/engine/world2.ts",
+    "src/engine/hardware.ts",
+    "src/engine/blueprints.ts"
+  ],
+  "coreEconomyInvariants": {
+    "freeStarterMaterial": "MOONSTONE",
+    "baseRule": "sellValue === buyCost && costSum === buyCost (except free starter Moonstone: buyCost=0, costSum=1, sellValue=1)",
+    "intermediateRule": "multiplier === 1 && sellValue === input costSum sum (or exact preserved costSum for 1-input drop-charge/aura transforms)",
+    "keystoneRule": "multiplier > 1 && sellValue === costSum * multiplier (1.5x -> 4x -> 4x bridge / 15x -> 35x)",
+    "nonNegativeRule": "product.sellValue >= a.sellValue + b.sellValue (and >= a.sellValue for 1-input transforms)",
+    "fullGridBlueprintConservation": "Layout Blueprints capture the entire grid (all cells + walls + drains + spouts + rifts + magic gate states) and price every saved cell at exact sellValue, conserving exact net worth on load."
+  },
+  "physicsPrimitives": [
+    {
+      "behavior": "drop_charging",
+      "motion": "Powders with dropCharge accumulate consecutive open-air vertical fall distance (dropDist) and ignite into a charged intermediate upon hitting minDrop (Moonstone 14+, Void Ash 35+). Diegetic glow warms toward target color while falling.",
+      "puzzleRole": "Rewards vertical headspace, drop towers, mound-height governance, and dropDist-preserving Arcane Rift loops; creates a dual-role tension between uncharged contact vs. charged freefall."
+    },
+    {
+      "behavior": "multi_liquid_density_ladder",
+      "motion": "Five liquids ordered strictly by density: Aether (30) < Elixir (42) < Flux (48) < Quicksilver (50) < Aetherium (54).",
+      "puzzleRole": "Elixir (42) floats between Aether (30) and Quicksilver (50), creating a self-forming reaction barrier until a catalytic Ley Rune converts Elixir into denser Aetherium (54), which sinks through Quicksilver to clear the interface and drive continuous convection."
+    },
+    {
+      "behavior": "catalytic_aura",
+      "motion": "Solid Ley Rune (4x keystone) emits an r=3 aura that stochastically transmutes nearby Elixir into Aetherium (35%/check) without consuming the Rune.",
+      "puzzleRole": "Gives a keystone permanent infrastructural value (porous rune beds, vertical stalactite curtains, sculpted diagonal bowls) rather than being purely disposable sell fodder."
+    },
+    {
+      "behavior": "bidirectional_leylines",
+      "motion": "Zephyr drifts strongly RIGHT (dir=+1, riseChance=0.45); Astral Wind rises strongly LEFT (dir=-1, riseChance=0.72).",
+      "puzzleRole": "Replaces World 1's vertical X-hourglass geometry with S-curve / Z-flow horizontal-vertical chamber routing."
+    },
+    {
+      "behavior": "magic_walls",
+      "motion": "3 independent color-coded channels (Red P2, Blue P3, Gold P4) at normalized 100/cell cost with manual Closed/Open toggles (Z/X/C). Particles inside a closed gate freeze losslessly in stasis without being deleted.",
+      "puzzleRole": "Replaces World 1 Stone Walls and Ice valves with clean multi-channel manual airlocks in Phases 2–3 and affordable static plumbing in Phase 4."
+    },
+    {
+      "behavior": "arcane_rifts",
+      "motion": "Phase 4 linked In -> Out teleporters (500M base, upgradeable r=1 -> 2 -> 4 -> 8 -> 16 doubling cost/size) with Category and Specific-material filters. Transfers cells via swapCells with a per-tick teleported stamp, preserving dropDist.",
+      "puzzleRole": "Solves 2D planar crossings, overflow recycling, and split-chamber kinetic drop acceleration (especially for 35-cell Void Ash) while remaining optional rather than mandatory."
+    }
+  ],
+  "phases": [
+    {
+      "phase": 0,
+      "name": "Phase 0 — Lunar Drop",
+      "unlockCost": 0,
+      "unlocksMaterials": ["MOONSTONE"],
+      "unlocksUpgrades": { "workspaceLevels": [0], "brushLevels": [0] },
+      "unlocksSystems": ["drop_charging", "phase_0_recipe_discovery"],
+      "playerLearningGoal": "Immediate World 2 identity from minute one: dropping free Moonstone 14+ cells charges it into glowing Comet."
+    },
+    {
+      "phase": 1,
+      "name": "Phase 1 — Aether Flow",
+      "unlockCost": 3500,
+      "unlocksMaterials": ["AETHER"],
+      "unlocksUpgrades": { "workspaceLevels": [1], "brushLevels": [1] },
+      "unlocksSystems": ["keystone_reactions", "rightward_leyline_preview"],
+      "playerLearningGoal": "Drop-charge Moonstone into Comet before landing in Aether (Glint 1.5x, lighter than Comet so Comets sink under Glint); uncharged contact introduces rightward Zephyr."
+    },
+    {
+      "phase": 2,
+      "name": "Phase 2 — Quicksilver & Magic Walls",
+      "unlockCost": 180000,
+      "unlocksMaterials": ["QUICKSILVER"],
+      "unlocksUpgrades": { "workspaceLevels": [2], "brushLevels": [2] },
+      "unlocksSystems": ["magic_walls_red", "catalytic_auras", "liquid_density_stratification"],
+      "playerLearningGoal": "Dedicated Catalytic Aura phase: Quicksilver + Moonstone builds solid Ley Rune pylons (4x), Quicksilver + Aether brews stratified Elixir, and Ley Rune auras attune Elixir into denser sinking Aetherium."
+    },
+    {
+      "phase": 3,
+      "name": "Phase 3 — Flux & Drains",
+      "unlockCost": 5500000,
+      "unlocksMaterials": ["FLUX"],
+      "unlocksUpgrades": { "workspaceLevels": [3], "brushLevels": [3] },
+      "unlocksSystems": ["hardware_tab", "drains", "magic_walls_blue", "bidirectional_leylines"],
+      "playerLearningGoal": "Focused 3-recipe Flux phase with zero dead-end intermediates: multi-liquid Starstone bridge (4x) via Aetherium + Flux, plus S-curve dual-valve Spellgem leap (15x) via reversed Astral Wind."
+    },
+    {
+      "phase": 4,
+      "name": "Phase 4 — Grand Spire Automation",
+      "unlockCost": 1000000000,
+      "unlocksMaterials": ["VOID_ASH"],
+      "unlocksUpgrades": { "workspaceLevels": [4, 5], "brushLevels": [4] },
+      "unlocksSystems": ["spouts", "arcane_rifts", "magic_walls_gold", "full_grid_blueprints"],
+      "playerLearningGoal": "Unite all 5 base materials and every World 2 mechanic into a continuous Philosopher's Stone (35x) factory; 35-cell Void Ash drop encourages dropDist-preserving Arcane Rift acceleration without forcing it."
+    }
+  ],
+  "reactionGraph": [
+    {
+      "id": "w2-comet",
+      "kind": "drop-charge",
+      "inputs": ["MOONSTONE"],
+      "product": "COMET",
+      "productBehavior": "powder",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 1,
+      "tier": 0,
+      "mechanicalTwist": "First Phase 0 mechanic; raises powder density from 60 to 86 after 14+ open-air cells."
+    },
+    {
+      "id": "w2-glint",
+      "kind": "reaction",
+      "inputs": ["COMET", "AETHER"],
+      "product": "GLINT",
+      "productBehavior": "powder",
+      "role": "keystone",
+      "multiplier": 1.5,
+      "sellValue": 46.5,
+      "tier": 1,
+      "mechanicalTwist": "Glint (density 80) is lighter than Comet (density 86), so incoming Comets push under Glint rather than getting buried like Dust under Clay."
+    },
+    {
+      "id": "w2-zephyr",
+      "kind": "reaction",
+      "inputs": ["MOONSTONE", "AETHER"],
+      "product": "ZEPHYR",
+      "productBehavior": "gas",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 31,
+      "tier": 1,
+      "mechanicalTwist": "Dual-edged: accidental 1x byproduct if Moonstone isn't drop-charged in Phase 1, then essential rightward wind fuel in Phases 3–4."
+    },
+    {
+      "id": "w2-ley-rune",
+      "kind": "reaction",
+      "inputs": ["MOONSTONE", "QUICKSILVER"],
+      "product": "LEY_RUNE",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 4.0,
+      "sellValue": 2804,
+      "tier": 2,
+      "mechanicalTwist": "Dual-role 4x keystone AND non-consumed r=3 catalytic pylon; players sculpt reusable bowls, coral beds, and stalactite curtains from it."
+    },
+    {
+      "id": "w2-elixir",
+      "kind": "reaction",
+      "inputs": ["QUICKSILVER", "AETHER"],
+      "product": "ELIXIR",
+      "productBehavior": "liquid",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 730,
+      "tier": 2,
+      "mechanicalTwist": "Intermediate density (42) floats between Aether (30) and Quicksilver (50), intentionally forming a barrier that rewards order-of-operations and sloped Ley Rune contact."
+    },
+    {
+      "id": "w2-aetherium",
+      "kind": "aura",
+      "inputs": ["ELIXIR", "LEY_RUNE"],
+      "product": "AETHERIUM",
+      "productBehavior": "liquid",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 730,
+      "tier": 2,
+      "mechanicalTwist": "Densest mid-game liquid (54 > Quicksilver 50); sinks through Quicksilver as soon as Ley Rune aura catalyzes Elixir, self-clearing the reaction boundary."
+    },
+    {
+      "id": "w2-starstone",
+      "kind": "reaction",
+      "inputs": ["AETHERIUM", "FLUX"],
+      "product": "STARSTONE",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 4.0,
+      "sellValue": 50920,
+      "tier": 3,
+      "mechanicalTwist": "Phase 3 4x bridge keystone: Flux (48) floats cleanly atop pure Aetherium (54), crystallizing a flat harvestable top crust."
+    },
+    {
+      "id": "w2-astral-wind",
+      "kind": "reaction",
+      "inputs": ["ZEPHYR", "FLUX"],
+      "product": "ASTRAL_WIND",
+      "productBehavior": "gas",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 12031,
+      "tier": 3,
+      "mechanicalTwist": "Flips rightward Zephyr into leftward-rising Astral Wind, forcing zig-zag / S-curve chamber layouts."
+    },
+    {
+      "id": "w2-spellgem",
+      "kind": "reaction",
+      "inputs": ["COMET", "ASTRAL_WIND"],
+      "product": "SPELLGEM",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 15.0,
+      "sellValue": 180480,
+      "tier": 3,
+      "mechanicalTwist": "Unites drop-charged falling Comet with leftward-rising Astral Wind via synchronized multi-channel Magic Wall airlocks."
+    },
+    {
+      "id": "w2-singularity",
+      "kind": "drop-charge",
+      "inputs": ["VOID_ASH"],
+      "product": "SINGULARITY",
+      "productBehavior": "powder",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 250000,
+      "tier": 4,
+      "mechanicalTwist": "Requires a tall 35+ cell open-air drop (density 88 -> 94), rewarding either dedicated drop shafts or dropDist-preserving Arcane Rift accelerators."
+    },
+    {
+      "id": "w2-arcana",
+      "kind": "reaction",
+      "inputs": ["SINGULARITY", "AETHERIUM"],
+      "product": "ARCANA",
+      "productBehavior": "liquid",
+      "role": "intermediate",
+      "multiplier": 1,
+      "sellValue": 250730,
+      "tier": 4,
+      "mechanicalTwist": "Densest liquid (58), combining drop-charged Void Ash with Rune-attuned Quicksilver+Aether."
+    },
+    {
+      "id": "w2-philosopher",
+      "kind": "reaction",
+      "inputs": ["ARCANA", "ASTRAL_WIND"],
+      "product": "PHILOSOPHER",
+      "productBehavior": "solid",
+      "role": "keystone",
+      "multiplier": 35.0,
+      "sellValue": 9196635,
+      "tier": 4,
+      "mechanicalTwist": "Grand synthesis uniting all 5 base materials (Moonstone, Aether, Quicksilver, Flux, Void Ash) and every World 2 physics system."
+    }
+  ],
+  "rebalanceEvolution": {
+    "summary": "Initial World 2 playtesting (docs/archive/world2.md) was fun in Phases 2–4 but revealed early-game sameness, Phase 3 back-loading, and underused Magic Wall features. The Phase 2.3 balance patch fixed every issue without increasing material count (still 18 total IDs).",
+    "beforeIssues": [
+      "Phase 0–1 (Mana Dust + Aether -> Glint) mirrored World 1 (Dust + Water -> Clay) directly, and Mana Dust was completely orphaned after Phase 1 (unused in Phases 2–4).",
+      "Phase 3 back-loaded 5 Flux reactions and 2 brand-new mechanics (Catalytic Auras + Reversed Leylines) simultaneously, including 2 intermediates (Elixir, Aetherium) that did not pay off until Phase 4.",
+      "Scaled Magic Wall costs (Red 100, Blue 2.5K, Gold 100K) discouraged using Blue/Gold channels; per-channel tick timers added UI clutter while players preferred simple manual Shut/Open toggles and steady-state Phase 4 spouts.",
+      "Void Ash's 18-cell drop threshold was easily cleared in a 171x171 grid without needing any kinetic routing hardware.",
+      "Hardware-only Blueprints discarded pre-baked Ley Rune beds/curtains, forcing players to manually rebuild catalytic infrastructure after loading."
+    ],
+    "afterFixesAndOutcomes": [
+      "Removed Mana Dust and promoted Moonstone (buy 0, sell 1) to Phase 0 with immediate drop-charging into Comet; Phase 1 gained Zephyr + Glint/Comet inverted density feel.",
+      "Added Quicksilver (700 liquid) in Phase 2 and moved Ley Rune + Elixir -> Aetherium into Phase 2, creating a 1-mechanic-per-phase curve (P0 Drop-Charge, P1 Zephyr/Glint, P2 Quicksilver/Auras, P3 Flux/Reversed Wind, P4 Void Ash/Rifts) and cutting Phase 3 from 5 to 3 recipes with zero dead-end intermediates.",
+      "All 5 base materials now contribute directly to Philosopher's Stone.",
+      "Normalized all 3 Magic Wall channels to 100/cell and removed timers, simplifying both UI and engine state.",
+      "Added Phase 4 filtered Arcane Rifts (500M base, r=1..16, preserving dropDist) and raised Void Ash's drop height to 35 cells — encouraging creative split-chamber Rift accelerators without making Rifts mandatory.",
+      "Upgraded Blueprints to save the entire grid at exact sellValue, preserving pre-baked Ley Rune infrastructure losslessly."
+    ]
+  },
+  "canonicalPuzzleSolves": [
+    {
+      "id": "starstone_density_convection",
+      "phase": 3,
+      "targetProduct": "STARSTONE",
+      "mode": "manual_batch",
+      "screenshot": "docs/world-2-solves/startstone_generation_1.png",
+      "additionalScreenshots": [
+        "docs/world-2-solves/startstone_generation_2.png",
+        "docs/world-2-solves/startstone_generation_3.png",
+        "docs/world-2-solves/startstone_generation_4.png"
+      ],
+      "challenge": "Producing bulk Aetherium without Elixir stalling the Aether/Quicksilver interface, then converting it cleanly into Starstone.",
+      "physicsConflict": [
+        "Elixir (density 42) forms an insulating horizontal band between Aether (30) and Quicksilver (50).",
+        "Ley Runes are permanent solids that must contact the Elixir layer without blocking the basin."
+      ],
+      "geometryPattern": "Sculpted diagonal Ley Rune vessel formed by pouring Quicksilver onto a natural cone of Moonstone, then clearing the Moonstone.",
+      "steps": [
+        "Build a sloped cone of free Moonstone beside a vertical Red Magic Wall and pour Quicksilver over it to crystallize a diagonal solid Ley Rune shell.",
+        "Clear the Moonstone and open the Red wall, leaving a reusable sloped Ley Rune bowl.",
+        "Fill the bowl with Quicksilver and top with Aether: Elixir forms at the boundary, touches the sloped Ley Rune wall, transmutes into denser Aetherium (54), and sinks beneath Quicksilver until the entire tank becomes pure Aetherium.",
+        "Pour Flux (48) on top of the Aetherium (54) pool to crystallize a flat surface crust of Starstone (4x) and harvest cleanly."
+      ],
+      "whyItWasFun": [
+        "Emergent 5-liquid density convection pump arising naturally from simple density ordering + catalytic auras.",
+        "Sculpting functional solid reaction chambers out of a 4x keystone feels deeply inventive."
+      ]
+    },
+    {
+      "id": "spellgem_s_curve_airlock",
+      "phase": 3,
+      "targetProduct": "SPELLGEM",
+      "mode": "manual_batch",
+      "screenshot": "docs/world-2-solves/spellgem_generation.png",
+      "challenge": "Combining rightward Zephyr, liquid Flux, and falling Comets into 15x Spellgems.",
+      "physicsConflict": [
+        "Zephyr streams right, then flips into leftward-rising Astral Wind upon touching Flux.",
+        "Comets must drop straight through the leftward Astral Wind stream rather than meeting Flux or Zephyr prematurely."
+      ],
+      "geometryPattern": "3-tier S-curve chamber with 2 horizontal Red Magic Walls, a lower-right Blue valve, an upper-left Blue valve, and a 45-degree top-left Comet funnel.",
+      "steps": [
+        "Split workspace vertically (~50/25/25) with 2 Red horizontal walls containing synchronized Blue valves on opposite sides (lower-right and upper-left), plus a 45-degree Comet funnel above the upper-left valve.",
+        "Generate rightward Zephyr in the bottom chamber, stage Flux in the middle chamber, and stage drop-charged Comets in the upper-left funnel.",
+        "Open Blue walls simultaneously: Zephyr rises on the right into Flux to become Astral Wind, which sweeps left right under the upper-left valve as Comets pour down to forge Spellgems."
+      ],
+      "whyItWasFun": [
+        "Complete spatial inversion of World 1's vertical X-hourglass into a horizontal Z-flow airlock.",
+        "Single-tap multi-valve release via Cobalt Magic Walls feels crisp and rewarding."
+      ]
+    },
+    {
+      "id": "philosopher_rift_factory",
+      "phase": 4,
+      "targetProduct": "PHILOSOPHER",
+      "mode": "automated_hardware_continuous",
+      "screenshot": "docs/world-2-solves/philosophers_stone_factory.png",
+      "saveFile": "docs/world-2-solves/philosophers_stone_factory.json",
+      "challenge": "Sustaining a continuous +2.00B/s Philosopher's Stone factory combining all 5 base materials, catalytic Ley Rune beds, 35-cell Void Ash drop-charging, and bidirectional gas counter-flow.",
+      "physicsConflict": [
+        "Void Ash needs 35 cells of open-air fall without shrinking the upper Elixir/Aetherium deck or lower gas chambers.",
+        "Singularity piles can grow upward and choke the drop shaft unless actively governed.",
+        "Arcana (liquid) and Astral Wind (leftward gas) must cross the chamber horizontally without contaminating each other or stalling."
+      ],
+      "geometryPattern": "Top Quicksilver+Aether deck over a porous Ley Rune coral bed + vertical right-chute Ley Rune curtain (D6 base skimmer); split-chamber Void Ash drop tower using Arcane Rift R1 (left mid-chamber In -> top-right Out preserving dropDist) with D4 mound-height governor; D1 blacklist membrane on the Arcana shelf; bottom-right Moonstone+Aether V-funnel routing Zephyr right around the corner into sloped S3 Flux -> leftward Astral Wind slamming into the left Arcana waterfall inside r=32 Keystone Drain D2.",
+      "whyItWasFun": [
+        "Uses all 5 base materials and every World 2 mechanic together at steady state (+2.00B/s net).",
+        "Arcane Rift R1 turns unused left-side space into a split-chamber 35-cell kinetic accelerator.",
+        "Emergent Drain patterns: D4 acts as a drop-height governor, D1 as a semi-permeable blacklist membrane, and D6 as a pre-chute purity skimmer."
+      ]
+    }
+  ],
+  "whatMadeWorld2Fun": [
+    {
+      "principle": "Front-Load World Identity in Phases 0–1",
+      "summary": "Putting Moonstone -> Comet in Phase 0 and Zephyr + inverted Glint/Comet density in Phase 1 immediately distinguishes the world from World 1.",
+      "implicationForFutureWorlds": "World 3 should debut its signature physics (e.g., top-down Sunlight + living growth) in Phases 0–1 rather than repeating a generic powder+liquid starter."
+    },
+    {
+      "principle": "One Major Mechanic Per Phase & Zero Orphaned Base Materials",
+      "summary": "Moving Quicksilver + Catalytic Auras to Phase 2 eliminated Phase 3 cognitive overload and dead-end intermediates while keeping all 5 base materials active in Phase 4.",
+      "implicationForFutureWorlds": "Budget one conceptual leap per phase, ensure Phase 3 intermediates pay off inside Phase 3, and weave every base material into the endgame keystone."
+    },
+    {
+      "principle": "Intentional Multi-Material Density Ladders",
+      "summary": "Ordering Aether (30) < Elixir (42) < Flux (48) < Quicksilver (50) < Aetherium (54) and Glint (80) < Comet (86) created self-driving convection and novel phase-1 interactions for free.",
+      "implicationForFutureWorlds": "Treat relative densities and spatial heights as first-class puzzle parameters, not arbitrary numbers."
+    },
+    {
+      "principle": "Hardware Tuned to Real Constraints (Encouraged, Not Forced)",
+      "summary": "Raising Void Ash's drop to 35 cells made dropDist-preserving Arcane Rifts genuinely exciting and useful without making non-Rift solutions impossible.",
+      "implicationForFutureWorlds": "Tune endgame constraints so world-exclusive automation hardware unlocks clever space-saving architectures while preserving multiple valid solves."
+    },
+    {
+      "principle": "Simpler, Fairly Priced Hardware Wins",
+      "summary": "Removing Magic Wall timers and normalizing all 3 gate channels to 100/cell eliminated UI clutter and artificial color taxes without sacrificing any real gameplay.",
+      "implicationForFutureWorlds": "Cut speculative automation knobs (like timers) when manual toggles or steady-state hardware already solve the flow cleanly."
+    }
+  ],
+  "uxFrictionDiscoveredAndSolved": [
+    {
+      "friction": "Hardware-only Blueprints discarded pre-baked Ley Rune beds and catalytic structures on load.",
+      "solution": "Full-grid Blueprints saving all cells + hardware at exact sellValue, conserving net worth while preserving sculpted solid infrastructure."
+    },
+    {
+      "friction": "Per-channel Magic Wall tick timers cluttered the Hardware panel and went unused in favor of manual toggles and continuous Spouts.",
+      "solution": "Removed timers in favor of clean manual Closed/Open toggles (Z/X/C) with backwards-compatible save sanitization."
+    },
+    {
+      "friction": "Escalating Magic Wall costs (100 / 2.5K / 100K) penalized players for color-coding channels.",
+      "solution": "Normalized all three Magic Wall channels to a flat 100/cell cost while keeping incremental phase unlocks."
+    },
+    {
+      "friction": "Phase 4 factories needed a way to cross 2D streams and pack tall 35-cell drop towers into compact layouts.",
+      "solution": "Added Phase 4 filtered Arcane Rifts (In -> Out pairs, r=1..16, Drain-parity Category & Specific filters, preserving dropDist)."
+    }
+  ]
+}

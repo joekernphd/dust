@@ -111,15 +111,16 @@ Smooth out the early-game similarity to World 1 and the Phase 3 complexity spike
 - **Phase 1 — Aether (`✦30`):**
   - `Comet (1) + Aether (30) → Glint` (`1.5×`, `✦46.5`) — requires drop-charging Moonstone *before* liquid contact.
   - Uncharged `Moonstone (1) + Aether (30) → Zephyr (→)` (`1×`, `✦31`) — dual-edged side effect in Phase 1 that becomes essential rightward gas fuel in Phase 3.
-- **Phase 2 — New `✦700` Base Material & Catalytic Auras:**
+- **Phase 2 — Quicksilver (`✦700`) & Catalytic Auras:**
   - Introduce **Quicksilver** (`✦700` dense metallic liquid) alongside Crimson Magic Walls.
-  - Move **Ley Rune** (`Moonstone + [P2 Base] → 4× solid, ✦2,804`, catalytic aura `r=3`), **Elixir** (`Aether + [P2 Base] → ✦730`), and **Aetherium** (`Elixir` in `Ley Rune` aura → `✦730`) into Phase 2 so Catalytic Auras get their own dedicated phase.
+  - Move **Ley Rune** (`Moonstone + Quicksilver → 4× solid, ✦2,804`, catalytic aura `r=3`), **Elixir** (`Aether + Quicksilver → ✦730`), and **Aetherium** (`Elixir` in `Ley Rune` aura → `✦730`) into Phase 2 so Catalytic Auras get their own dedicated phase.
 - **Phase 3 — Flux (`✦12,000`) & Reversed Leylines:**
   - Focus Phase 3 cleanly on `Flux` + bidirectional wind with zero unused dead-end intermediates (reducing Phase 3 from 5 reactions to 3):
     - Familiar `4×` bridge: **Starstone** = `Aetherium (730) + Flux (12,000)` (`✦50,920`).
     - Conceptual `15×` leap: `Zephyr (31) + Flux (12,000) → Astral Wind (←)` (`✦12,031`), then `Astral Wind + Comet (1) → Spellgem` (`15×`, `✦180,480`).
 - **Phase 4 — Void Ash (`✦250,000`) & Grand Synthesis:**
-  - `Void Ash` (`18+` cell drop) → **Singularity** (`✦250,000`) → `+ Aetherium (730)` → **Arcana** (`✦250,730`) → `+ Astral Wind (12,031)` → **Philosopher's Stone** (`35×`, `✦9,196,635`), uniting **all 5 base materials** and every World 2 mechanic in the endgame factory.
+  - `Void Ash` (`35+` cell drop) → **Singularity** (`✦250,000`) → `+ Aetherium (730)` → **Arcana** (`✦250,730`) → `+ Astral Wind (12,031)` → **Philosopher's Stone** (`35×`, `✦9,196,635`), uniting **all 5 base materials** and every World 2 mechanic in the endgame factory.
+  - **Full-Grid Blueprints:** Blueprints now save and restore the entire grid (all cells priced at exact `sellValue` alongside hardware) so sculpted solid infrastructure like Ley Rune beds/curtains survives blueprint swaps while strictly conserving net worth.
 
 #### Magic Wall Simplification
 - **Normalized pricing:** Standardize wall cell cost across all three Magic Wall channels (`Red`, `Blue`, `Gold`, e.g., flat `✦100/cell` each with exact refund on erase/sell) so players freely color-code builds without paying a 1,000× penalty for secondary channels.

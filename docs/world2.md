@@ -23,7 +23,7 @@ Ley runes creating Aetherium from Elixir feels surprising and fun.
 
 ## Phase 3 - Flux
 
-Having a 3rd basic liquid material is a nice touch that sets world 2 apart from world 3.
+Having a 3rd basic liquid material is a nice touch that sets world 2 apart from world 1.
 Phase 3 feels less complex that before, since we have introduced new mechanics more gradually.
 I enjoyed finding the right way to generate batches of startstone by mixing many different liquids:
 
@@ -32,5 +32,14 @@ I enjoyed finding the right way to generate batches of startstone by mixing many
 ![startstone_generation_3](.\world-2-solves\startstone_generation_3.png)
 ![startstone_generation_4](.\world-2-solves\startstone_generation_4.png)
 
-The solve for Spellgem is similar to before the patch:
+The solve for Spellgem is similar to before the patch, which is fine:
 ![spellgem_generation](.\world-2-solves\spellgem_generation.png)
+
+## Phase 4 - void ash
+
+Phase 4 also feels similar to before the patch, but it feels slightly better now that all 6 basic materials are used to generate philosophers stone. 
+
+Void ash requiring a drop of 35 cells encourages the use of rifts, but does not require them.
+
+![philosophers stone factory](.\world-2-solves\philosophers_stone_factory.png)
+[philosophers_stone_factory](.\world-2-solves\philosophers_stone_factory.json)
