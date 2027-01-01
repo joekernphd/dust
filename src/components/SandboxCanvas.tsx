@@ -15,6 +15,7 @@ import {
 import { DustSimulation, EraserFilter, HardwarePickResult } from '../engine/simulation';
 import { advanceFixedTimestep, createFixedTimestep } from '../engine/timestep';
 import { CellMaterialId, WorldDef } from '../engine/worlds';
+import { soundEngine } from '../audio/soundEngine';
 import { formatMoney } from '../utils/format';
 
 export type BrushTool =
@@ -549,9 +550,12 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
   // Main fixed 60 TPS simulation + render loop
   useEffect(() => {
     const HUD_SYNC_INTERVAL_MS = 100;
+    const SOUND_SYNC_INTERVAL_MS = 60;
     let rafId = 0;
     const timestep = createFixedTimestep();
     let hudElapsedMs = 0;
+    let soundElapsedMs = 0;
+    let pendingSoundMask = 0;
     let lastRenderedSim: DustSimulation | null = null;
     let lastRenderedVersion = -1;
     let lastRenderedImageData: ImageData | null = null;
@@ -583,6 +587,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
 
         if (!pausedRef.current) {
           const res = sim.step(moneyRef.current);
+          pendingSoundMask |= res.soundMask;
           if (res.autoSoldValue > 0 || res.autoSpentValue > 0) {
             moneyRef.current = Math.max(
               0,
@@ -638,6 +643,16 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
         }
       }
 
+      // Feed accumulated physics sound flags at ~16 Hz (quantity-independent)
+      soundElapsedMs += dtMs;
+      if (soundElapsedMs >= SOUND_SYNC_INTERVAL_MS) {
+        soundElapsedMs = 0;
+        if (!pausedRef.current) {
+          soundEngine.updatePhysics(pendingSoundMask);
+        }
+        pendingSoundMask = 0;
+      }
+
       // Sync React HUD summary ~10 times per second (or immediately when new material/recipe forms)
       hudElapsedMs += dtMs;
       if (
@@ -671,7 +686,10 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     };
 
     rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      soundEngine.silencePhysics();
+    };
   }, [simRef]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -679,6 +697,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2) {
       return;
     }
+    soundEngine.unlock();
 
     e.currentTarget.setPointerCapture(e.pointerId);
     if (e.pointerType === 'touch') {

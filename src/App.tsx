@@ -16,8 +16,11 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+import { soundEngine } from './audio/soundEngine';
 import {
   BLUEPRINT_SLOT_COUNT,
   ReactorBlueprint,
@@ -90,6 +93,7 @@ import { MaterialPalette } from './components/MaterialPalette';
 import { ShopPanel } from './components/ShopPanel';
 import { HardwarePanel } from './components/HardwarePanel';
 import { RecipeCodex } from './components/RecipeCodex';
+import { SoundDebugPanel } from './components/SoundDebugPanel';
 import { WorkspaceContents } from './components/WorkspaceContents';
 
 type SideTab = 'shop' | 'hardware' | 'recipes' | 'contents';
@@ -147,6 +151,8 @@ function createInitialState() {
       showGrid: savedApp.showGrid ?? true,
       snappingEnabled: savedApp.snappingEnabled ?? true,
       leftyMode: savedApp.leftyMode ?? false,
+      soundEnabled: savedApp.soundEnabled ?? true,
+      soundVolume: savedApp.soundVolume ?? 0.7,
       worlds: savedApp.worlds,
       sim,
       activeSave,
@@ -163,6 +169,8 @@ function createInitialState() {
     showGrid: true,
     snappingEnabled: true,
     leftyMode: false,
+    soundEnabled: true,
+    soundVolume: 0.7,
     worlds,
     sim,
     activeSave: worlds[DEFAULT_WORLD_ID],
@@ -229,6 +237,8 @@ export const App: React.FC = () => {
   const [discoveredMaterials, setDiscoveredMaterials] = useState<Set<CellMaterialId>>(
     () => new Set<CellMaterialId>(initSave.discoveredMaterials)
   );
+  const discoveredMaterialsRef = useRef<Set<CellMaterialId>>(discoveredMaterials);
+  discoveredMaterialsRef.current = discoveredMaterials;
   const [discoveredRecipes, setDiscoveredRecipes] = useState<Set<string>>(
     () => new Set<string>(initSave.discoveredRecipes)
   );
@@ -287,6 +297,7 @@ export const App: React.FC = () => {
   });
   const [sellFilterOpen, setSellFilterOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [soundDebugOpen, setSoundDebugOpen] = useState<boolean>(false);
   const [resetTaps, setResetTaps] = useState<number>(0);
   const sellPopoverRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -297,6 +308,12 @@ export const App: React.FC = () => {
   );
   const [leftyMode, setLeftyMode] = useState<boolean>(
     initialRef.current.leftyMode
+  );
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(
+    initialRef.current.soundEnabled
+  );
+  const [soundVolume, setSoundVolume] = useState<number>(
+    initialRef.current.soundVolume
   );
   const [hardwareEraseFilter, setHardwareEraseFilter] =
     useState<HardwareEraseFilter>(() => ({ ...DEFAULT_HARDWARE_ERASE_FILTER }));
@@ -363,6 +380,7 @@ export const App: React.FC = () => {
       if (pausedAtRef.current === null) {
         pausedAtRef.current = now;
       }
+      soundEngine.silencePhysics();
     } else if (pausedAtRef.current !== null) {
       const elapsed = Math.max(0, now - pausedAtRef.current);
       pausedAtRef.current = null;
@@ -373,6 +391,30 @@ export const App: React.FC = () => {
     }
     pausedRef.current = paused;
   }, [paused]);
+
+  // Keep procedural Web Audio engine synced with sound preferences and page lifecycle
+  useEffect(() => {
+    soundEngine.setEnabled(soundEnabled);
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    soundEngine.setVolume(soundVolume);
+  }, [soundVolume]);
+
+  useEffect(() => {
+    const unlock = () => soundEngine.unlock();
+    const onVisibility = () => {
+      soundEngine.setPageHidden(document.visibilityState === 'hidden');
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
   const [activeTab, setActiveTab] = useState<SideTab>('shop');
   const activeTabRef = useRef<SideTab>('shop');
   activeTabRef.current = activeTab;
@@ -511,6 +553,8 @@ export const App: React.FC = () => {
       showGrid?: boolean;
       snappingEnabled?: boolean;
       leftyMode?: boolean;
+      soundEnabled?: boolean;
+      soundVolume?: number;
       blueprints?: Array<ReactorBlueprint | null>;
       activeWorld?: WorldId;
       unlockedWorlds?: WorldId[];
@@ -529,10 +573,20 @@ export const App: React.FC = () => {
         showGrid: overrides?.showGrid ?? showGrid,
         snappingEnabled: overrides?.snappingEnabled ?? snappingEnabled,
         leftyMode: overrides?.leftyMode ?? leftyMode,
+        soundEnabled: overrides?.soundEnabled ?? soundEnabled,
+        soundVolume: overrides?.soundVolume ?? soundVolume,
         worlds: savedWorldsRef.current,
       });
     },
-    [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled, leftyMode]
+    [
+      buildCurrentWorldSnapshot,
+      wideMode,
+      showGrid,
+      snappingEnabled,
+      leftyMode,
+      soundEnabled,
+      soundVolume,
+    ]
   );
 
   const persistNowRef = useRef(persistNow);
@@ -679,6 +733,7 @@ export const App: React.FC = () => {
       setPaused(false);
       setActiveTab('shop');
       setHasUnreadRecipes(false);
+      soundEngine.silencePhysics();
       syncHardwareSnapshots();
 
       saveMultiWorldGame({
@@ -689,6 +744,8 @@ export const App: React.FC = () => {
         showGrid,
         snappingEnabled,
         leftyMode,
+        soundEnabled,
+        soundVolume,
         worlds: savedWorldsRef.current,
       });
 
@@ -701,6 +758,8 @@ export const App: React.FC = () => {
       showGrid,
       snappingEnabled,
       leftyMode,
+      soundEnabled,
+      soundVolume,
       showToast,
     ]
   );
@@ -727,6 +786,7 @@ export const App: React.FC = () => {
       setUnlockedWorlds(nextUnlocked);
 
       // Save current world with portal cost deducted, then travel to destination world
+      soundEngine.playUpgrade();
       persistNow({ money: nextMoney, unlockedWorlds: nextUnlocked });
       handleSwitchWorld(targetWorldId, nextUnlocked);
     },
@@ -803,6 +863,7 @@ export const App: React.FC = () => {
       const sim = simRef.current;
       if (!sim.world.supportsMagicWalls) return;
       sim.toggleMagicGate(channel);
+      soundEngine.playGateToggle(sim.isMagicGateClosed(channel));
       syncHardwareSnapshots();
       persistNow();
     },
@@ -861,6 +922,7 @@ export const App: React.FC = () => {
       setSelectedHardware({ kind: 'drain', id: res.node.id });
       setSelectedTool('hw-select');
       setActiveTab('hardware');
+      soundEngine.playHardwarePlace();
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
@@ -893,6 +955,7 @@ export const App: React.FC = () => {
       setSelectedHardware({ kind: 'spout', id: res.node.id });
       setSelectedTool('hw-select');
       setActiveTab('hardware');
+      soundEngine.playHardwarePlace();
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
@@ -946,6 +1009,7 @@ export const App: React.FC = () => {
       setSelectedHardware({ kind: 'rift', id: res.node.id, end: 'in' });
       setSelectedTool('hw-select');
       setActiveTab('hardware');
+      soundEngine.playHardwarePlace();
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
     },
@@ -969,6 +1033,7 @@ export const App: React.FC = () => {
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
       const tier = RIFT_SIZE_TIERS[res.node.sizeLevel];
+      soundEngine.playUpgrade();
       showToast(`Rift #${id} upgraded to ${tier.label} (r=${tier.radius})!`, '#818cf8');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
@@ -1034,6 +1099,7 @@ export const App: React.FC = () => {
       const nextMoney = moneyRef.current + refunded;
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
+      soundEngine.playHardwareRemove();
       showToast(`Removed Rift #${id} (+${formatMoney(refunded, cur)})`, '#818cf8');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
@@ -1049,6 +1115,7 @@ export const App: React.FC = () => {
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
       const tier = DRAIN_SIZE_TIERS[res.node.sizeLevel];
+      soundEngine.playUpgrade();
       showToast(`Drain #${id} upgraded to ${tier.label} (r=${tier.radius})!`, '#34d399');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
@@ -1104,6 +1171,7 @@ export const App: React.FC = () => {
       const nextMoney = moneyRef.current + refunded;
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
+      soundEngine.playHardwareRemove();
       showToast(`Removed Drain #${id} (+${formatMoney(refunded, cur)})`, '#34d399');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
@@ -1119,6 +1187,7 @@ export const App: React.FC = () => {
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
       const tier = SPOUT_THROUGHPUT_TIERS[res.node.throughputLevel];
+      soundEngine.playUpgrade();
       showToast(`Spout #${id} upgraded to ${tier.label}!`, '#c084fc');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
@@ -1132,6 +1201,7 @@ export const App: React.FC = () => {
     const nextMoney = Math.max(0, moneyRef.current - res.spent);
     moneyRef.current = nextMoney;
     setMoney(nextMoney);
+    soundEngine.playUpgrade();
     showToast(
       `Upgraded ${res.upgraded} spout${res.upgraded === 1 ? '' : 's'} (-${formatMoney(
         res.spent,
@@ -1204,6 +1274,7 @@ export const App: React.FC = () => {
       const nextMoney = moneyRef.current + refunded;
       moneyRef.current = nextMoney;
       setMoney(nextMoney);
+      soundEngine.playHardwareRemove();
       showToast(`Removed Spout #${id} (+${formatMoney(refunded, cur)})`, '#c084fc');
       syncHardwareSnapshots();
       persistNow({ money: nextMoney });
@@ -1220,6 +1291,7 @@ export const App: React.FC = () => {
     const label = simRef.current.world.supportsRifts
       ? 'Drains, Spouts & Rifts'
       : 'Drains & Spouts';
+    soundEngine.playHardwareRemove();
     showToast(`Cleared ${label} (+${formatMoney(refunded, cur)})`, '#fb923c');
     syncHardwareSnapshots();
     persistNow({ money: nextMoney });
@@ -1263,32 +1335,35 @@ export const App: React.FC = () => {
         );
       }
 
+      let discoveredNew = false;
+
       if (formedMaterials.length > 0) {
-        setDiscoveredMaterials((prev) => {
-          let changed = false;
-          const next = new Set(prev);
-          for (const matId of formedMaterials) {
-            if (!next.has(matId)) {
-              next.add(matId);
-              changed = true;
-              const def = wDef.materials[matId];
-              if (def) {
-                const badge =
-                  def.category === 'keystone'
-                    ? `Keystone ×${def.multiplier} (${formatMoney(def.sellValue, wDef.currencySymbol)})`
-                    : `Intermediate (${formatMoney(def.sellValue, wDef.currencySymbol)})`;
-                showToast(`Discovered ${def.name}! ${badge}`, def.hex);
-              }
+        const knownMats = discoveredMaterialsRef.current;
+        const newlyFormed = formedMaterials.filter((m) => !knownMats.has(m));
+        if (newlyFormed.length > 0) {
+          discoveredNew = true;
+          const next = new Set(knownMats);
+          for (const matId of newlyFormed) {
+            next.add(matId);
+            const def = wDef.materials[matId];
+            if (def) {
+              const badge =
+                def.category === 'keystone'
+                  ? `Keystone ×${def.multiplier} (${formatMoney(def.sellValue, wDef.currencySymbol)})`
+                  : `Intermediate (${formatMoney(def.sellValue, wDef.currencySymbol)})`;
+              showToast(`Discovered ${def.name}! ${badge}`, def.hex);
             }
           }
-          return changed ? next : prev;
-        });
+          discoveredMaterialsRef.current = next;
+          setDiscoveredMaterials(next);
+        }
       }
 
       if (triggeredRecipes.length > 0) {
         const known = discoveredRecipesRef.current;
         const newlyDiscovered = triggeredRecipes.filter((id) => !known.has(id));
         if (newlyDiscovered.length > 0) {
+          discoveredNew = true;
           const next = new Set(known);
           for (const recipeId of newlyDiscovered) {
             next.add(recipeId);
@@ -1309,6 +1384,10 @@ export const App: React.FC = () => {
             setHasUnreadRecipes(true);
           }
         }
+      }
+
+      if (discoveredNew) {
+        soundEngine.playDiscovery();
       }
     },
     [showToast, recomputeRates]
@@ -1370,6 +1449,9 @@ export const App: React.FC = () => {
       setSummary(simRef.current.getSummary());
     }
     setSellPop({ id: Date.now(), amount: totalRefund });
+    if (totalRefund > 0) {
+      soundEngine.playSell();
+    }
 
     persistNow({
       money: nextMoney,
@@ -1473,6 +1555,7 @@ export const App: React.FC = () => {
     setWorkspaceLevel(nextLevel);
     setMaxWorkspaceLevel(nextLevel);
     syncHardwareSnapshots();
+    soundEngine.playUpgrade();
 
     showToast(
       `Upgraded to ${nextTier.name} (${nextTier.size}×${nextTier.size})!`,
@@ -1602,6 +1685,7 @@ export const App: React.FC = () => {
     setMoney(nextMoney);
     setBrushLevel(nextLevel);
     setBrushRadius(nextBrush.radius);
+    soundEngine.playUpgrade();
 
     showToast(
       `Upgraded brush to ${nextBrush.name} (${nextBrush.label})!`,
@@ -1627,6 +1711,7 @@ export const App: React.FC = () => {
     setMoney(nextMoney);
     setPhase(newPhase);
     setDiscoveredMaterials(nextDiscovered);
+    soundEngine.playUpgrade();
 
     const firstUnlocked = nextPhase.unlocksMaterials[0];
     if (firstUnlocked !== undefined) {
@@ -1824,6 +1909,7 @@ export const App: React.FC = () => {
     setActiveTab('shop');
     setHasUnreadRecipes(false);
     setPaused(false);
+    soundEngine.silencePhysics();
     setSummary(simRef.current.getSummary());
     showToast('Progress reset. Welcome back to dust!');
   }, [showToast]);
@@ -1843,6 +1929,8 @@ export const App: React.FC = () => {
       showGrid,
       snappingEnabled,
       leftyMode,
+      soundEnabled,
+      soundVolume,
       worlds: savedWorldsRef.current,
     };
     saveMultiWorldGame(fullState);
@@ -1859,7 +1947,16 @@ export const App: React.FC = () => {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     showToast('Save exported!', '#38bdf8');
-  }, [buildCurrentWorldSnapshot, wideMode, showGrid, snappingEnabled, leftyMode, showToast]);
+  }, [
+    buildCurrentWorldSnapshot,
+    wideMode,
+    showGrid,
+    snappingEnabled,
+    leftyMode,
+    soundEnabled,
+    soundVolume,
+    showToast,
+  ]);
 
   const handleImportFile = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1902,6 +1999,13 @@ export const App: React.FC = () => {
         if (typeof parsed.leftyMode === 'boolean') {
           setLeftyMode(parsed.leftyMode);
         }
+        if (typeof parsed.soundEnabled === 'boolean') {
+          setSoundEnabled(parsed.soundEnabled);
+        }
+        if (typeof parsed.soundVolume === 'number') {
+          setSoundVolume(parsed.soundVolume);
+        }
+        soundEngine.silencePhysics();
         setMoney(incoming.money);
         setLifetimeEarned(incoming.lifetimeEarned);
         setTotalSoldParticles(incoming.totalSoldParticles);
@@ -2022,6 +2126,7 @@ export const App: React.FC = () => {
       if (e.key === 'Escape') {
         setSellFilterOpen(false);
         setSettingsOpen(false);
+        setSoundDebugOpen(false);
         setResetTaps(0);
         setPendingRiftIn(null);
         return;
@@ -2429,6 +2534,24 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
+            className={`icon-btn ${!soundEnabled ? 'active-warn' : ''}`}
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              soundEngine.setEnabled(next);
+              if (next) {
+                soundEngine.unlock();
+              }
+              persistNow({ soundEnabled: next });
+            }}
+            title={soundEnabled ? 'Mute sound' : 'Unmute sound'}
+            aria-label={soundEnabled ? 'Mute sound' : 'Unmute sound'}
+            aria-pressed={!soundEnabled}
+          >
+            {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+          </button>
+          <button
+            type="button"
             className={`icon-btn ${settingsOpen ? 'active-accent' : ''}`}
             onClick={() => {
               setSettingsOpen((o) => !o);
@@ -2450,6 +2573,19 @@ export const App: React.FC = () => {
           >
             {paused ? <Play size={16} /> : <Pause size={16} />}
           </button>
+
+          {soundDebugOpen && (
+            <SoundDebugPanel
+              soundEnabled={soundEnabled}
+              onEnableSound={() => {
+                setSoundEnabled(true);
+                soundEngine.setEnabled(true);
+                soundEngine.unlock();
+                persistNow({ soundEnabled: true });
+              }}
+              onClose={() => setSoundDebugOpen(false)}
+            />
+          )}
 
           {settingsOpen && (
             <div className="sell-filter-popover" role="group" aria-label="Settings">
@@ -2523,6 +2659,73 @@ export const App: React.FC = () => {
                   }}
                 >
                   {leftyMode ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="settings-row">
+                <span className="brush-label">Sound</span>
+                <button
+                  type="button"
+                  aria-pressed={soundEnabled}
+                  className={`filter-pill filter-intermediate ${
+                    soundEnabled ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    const next = !soundEnabled;
+                    setSoundEnabled(next);
+                    soundEngine.setEnabled(next);
+                    if (next) {
+                      soundEngine.unlock();
+                    }
+                    persistNow({ soundEnabled: next });
+                  }}
+                >
+                  {soundEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="settings-row">
+                <label className="brush-label" htmlFor="sound-volume-slider">
+                  Volume
+                </label>
+                <div className="settings-volume-control">
+                  <input
+                    id="sound-volume-slider"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(soundVolume * 100)}
+                    disabled={!soundEnabled}
+                    className="settings-volume-slider"
+                    aria-label="Sound volume"
+                    onChange={(e) => {
+                      const next = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+                      setSoundVolume(next);
+                      soundEngine.setVolume(next);
+                      persistNow({ soundVolume: next });
+                    }}
+                  />
+                  <span className="settings-volume-pct">
+                    {Math.round(soundVolume * 100)}%
+                  </span>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <span className="brush-label">Sound Debug Panel</span>
+                <button
+                  type="button"
+                  aria-pressed={soundDebugOpen}
+                  className={`filter-pill filter-intermediate ${
+                    soundDebugOpen ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setSoundDebugOpen((prev) => !prev);
+                    setSettingsOpen(false);
+                  }}
+                >
+                  {soundDebugOpen ? 'Hide' : 'Open'}
                 </button>
               </div>
 

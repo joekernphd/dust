@@ -29,6 +29,7 @@ import { BASE_MATERIAL_IDS, MATERIALS, MaterialId } from './materials';
 import { REACTIONS } from './reactions';
 import { formatEta } from '../utils/format';
 import { ALL_ERASER_FILTER, DustSimulation } from './simulation';
+import { SoundBits } from './soundEvents';
 import {
   FIXED_STEP_MS,
   MAX_STEPS_PER_FRAME,
@@ -2344,5 +2345,223 @@ describe('Phase 2.3: Rebalanced World 2 & Arcane Rifts', () => {
       wall: true,
       rift: false,
     });
+  });
+});
+
+describe('Sound event bitmask and sound settings persistence', () => {
+  it('emits zero sound flags for resting powder piles and resting liquid pools', () => {
+    const sim = new DustSimulation(12, 12, WORLD_1_DEF);
+    // Flat bottom rows of Dust and Water already settled
+    for (let x = 0; x < 6; x++) {
+      sim.setCell(sim.index(x, 11), MaterialId.DUST);
+    }
+    sim.paintWallLine(6, 10, 6, 11, 0, WALL_COST * 4, WallType.STONE);
+    for (let x = 7; x < 12; x++) {
+      sim.setCell(sim.index(x, 11), MaterialId.WATER);
+    }
+    // Let any initial horizontal leveling settle
+    for (let i = 0; i < 10; i++) sim.step(0);
+    const res = sim.step(0);
+    expect(res.soundMask).toBe(0);
+  });
+
+  it('emits distinct powder fall, landing (solid/powder/liquid), and sifting flags', () => {
+    // 1) Powder falling and landing on floor (solid)
+    const solidSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    solidSim.setCell(solidSim.index(4, 5), MaterialId.DUST);
+    const s1 = solidSim.step(0);
+    expect(s1.soundMask & SoundBits.POWDER_FALL).not.toBe(0);
+    const s2 = solidSim.step(0); // reaches y=7 (floor)
+    expect(s2.soundMask & SoundBits.POWDER_FALL).not.toBe(0);
+    const s3 = solidSim.step(0); // hits floor with dropDist > 0
+    expect(s3.soundMask & SoundBits.POWDER_LAND_SOLID).not.toBe(0);
+    const s4 = solidSim.step(0); // resting now
+    expect(s4.soundMask).toBe(0);
+
+    // 2) Powder landing on resting powder
+    const powSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 0; x < 8; x++) {
+      powSim.setCell(powSim.index(x, 7), MaterialId.DUST);
+    }
+    powSim.setCell(powSim.index(4, 4), MaterialId.DUST);
+    let sawPowLand = false;
+    for (let i = 0; i < 6; i++) {
+      const r = powSim.step(0);
+      if (r.soundMask & SoundBits.POWDER_LAND_POWDER) sawPowLand = true;
+    }
+    expect(sawPowLand).toBe(true);
+
+    // 3) Powder landing into liquid (non-reacting: Carbon onto Water)
+    const liqSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 0; x < 8; x++) {
+      liqSim.setCell(liqSim.index(x, 7), MaterialId.WATER);
+    }
+    liqSim.setCell(liqSim.index(4, 4), MaterialId.CARBON);
+    let sawLiqLand = false;
+    for (let i = 0; i < 8; i++) {
+      const r = liqSim.step(0);
+      if (r.soundMask & SoundBits.POWDER_LAND_LIQUID) sawLiqLand = true;
+    }
+    expect(sawLiqLand).toBe(true);
+
+    // 4) Heavy powder sifting through lighter powder (Comet through Moonstone)
+    const siftSim = new DustSimulation(9, 10, WORLD_2_DEF);
+    for (let y = 6; y < 10; y++) {
+      for (let x = 0; x < 9; x++) {
+        siftSim.setCell(siftSim.index(x, y), W2MaterialId.MOONSTONE);
+      }
+    }
+    for (let x = 0; x < 9; x++) {
+      siftSim.setCell(siftSim.index(x, 5), W2MaterialId.COMET);
+    }
+    let sawSift = false;
+    for (let i = 0; i < 30; i++) {
+      const r = siftSim.step(0);
+      if (r.soundMask & SoundBits.POWDER_SIFT_POWDER) {
+        sawSift = true;
+        break;
+      }
+    }
+    expect(sawSift).toBe(true);
+  });
+
+  it('emits distinct liquid fall and landing (solid/liquid/powder) flags', () => {
+    // 1) Liquid falling and landing on floor (solid)
+    const solidSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    solidSim.setCell(solidSim.index(4, 5), MaterialId.WATER);
+    let sawFall = false;
+    let sawSolidLand = false;
+    for (let i = 0; i < 5; i++) {
+      const r = solidSim.step(0);
+      if (r.soundMask & SoundBits.LIQUID_FALL) sawFall = true;
+      if (r.soundMask & SoundBits.LIQUID_LAND_SOLID) sawSolidLand = true;
+    }
+    expect(sawFall).toBe(true);
+    expect(sawSolidLand).toBe(true);
+
+    // 2) Liquid landing on liquid pool
+    const poolSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 0; x < 8; x++) {
+      poolSim.setCell(poolSim.index(x, 7), MaterialId.WATER);
+    }
+    poolSim.setCell(poolSim.index(4, 4), MaterialId.WATER);
+    let sawLiqLand = false;
+    for (let i = 0; i < 6; i++) {
+      const r = poolSim.step(0);
+      if (r.soundMask & SoundBits.LIQUID_LAND_LIQUID) sawLiqLand = true;
+    }
+    expect(sawLiqLand).toBe(true);
+
+    // 3) Liquid landing on non-reacting powder (Water onto Carbon)
+    const powSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 0; x < 8; x++) {
+      powSim.setCell(powSim.index(x, 7), MaterialId.CARBON);
+    }
+    powSim.setCell(powSim.index(4, 4), MaterialId.WATER);
+    let sawPowLand = false;
+    for (let i = 0; i < 6; i++) {
+      const r = powSim.step(0);
+      if (r.soundMask & SoundBits.LIQUID_LAND_POWDER) sawPowLand = true;
+    }
+    expect(sawPowLand).toBe(true);
+  });
+
+  it('emits phase-change reaction sound flags and World 2 special flags', () => {
+    const runUntilBit = (sim: DustSimulation, bit: number, maxTicks = 40): boolean => {
+      for (let i = 0; i < maxTicks; i++) {
+        if ((sim.step(0).soundMask & bit) !== 0) return true;
+      }
+      return false;
+    };
+
+    // Liquid + Liquid -> Gas (Water + Magma -> Steam)
+    const gasSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 1; x <= 6; x += 2) {
+      gasSim.setCell(gasSim.index(x, 7), MaterialId.WATER);
+      gasSim.setCell(gasSim.index(x + 1, 7), MaterialId.MAGMA);
+    }
+    expect(runUntilBit(gasSim, SoundBits.REACT_LIQ_LIQ_GAS)).toBe(true);
+
+    // Gas + Powder/Liquid -> Gas (Steam + Salt -> Ion Mist)
+    const ionSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 1; x <= 6; x += 2) {
+      ionSim.setCell(ionSim.index(x, 5), MaterialId.STEAM);
+      ionSim.setCell(ionSim.index(x + 1, 5), MaterialId.SALT);
+    }
+    expect(runUntilBit(ionSim, SoundBits.REACT_GAS_GAS)).toBe(true);
+
+    // Reaction -> Liquid (Salt + Water -> Brine)
+    const brineSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 1; x <= 6; x += 2) {
+      brineSim.setCell(brineSim.index(x, 7), MaterialId.SALT);
+      brineSim.setCell(brineSim.index(x + 1, 7), MaterialId.WATER);
+    }
+    expect(runUntilBit(brineSim, SoundBits.REACT_TO_LIQUID)).toBe(true);
+
+    // Reaction -> Powder (Dust + Water -> Clay)
+    const claySim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 1; x <= 6; x += 2) {
+      claySim.setCell(claySim.index(x, 7), MaterialId.DUST);
+      claySim.setCell(claySim.index(x + 1, 7), MaterialId.WATER);
+    }
+    expect(runUntilBit(claySim, SoundBits.REACT_TO_POWDER)).toBe(true);
+
+    // Reaction -> Solid (Slag + Water -> Obsidian)
+    const obsSim = new DustSimulation(8, 8, WORLD_1_DEF);
+    for (let x = 1; x <= 6; x += 2) {
+      obsSim.setCell(obsSim.index(x, 7), MaterialId.SLAG);
+      obsSim.setCell(obsSim.index(x + 1, 7), MaterialId.WATER);
+    }
+    expect(runUntilBit(obsSim, SoundBits.REACT_TO_SOLID)).toBe(true);
+
+    // World 2: Drop-charge (Moonstone dropping 14+ cells -> Comet)
+    const dropSim = new DustSimulation(8, 20, WORLD_2_DEF);
+    dropSim.setCell(dropSim.index(4, 1), W2MaterialId.MOONSTONE);
+    expect(runUntilBit(dropSim, SoundBits.DROP_CHARGE, 20)).toBe(true);
+
+    // World 2: Catalytic aura transmute (Ley Rune aura turning Elixir -> Aetherium)
+    const auraSim = new DustSimulation(7, 7, WORLD_2_DEF);
+    for (let y = 1; y <= 5; y++) {
+      for (let x = 1; x <= 5; x++) {
+        auraSim.setCell(auraSim.index(x, y), W2MaterialId.ELIXIR);
+      }
+    }
+    auraSim.setCell(auraSim.index(3, 3), W2MaterialId.LEY_RUNE);
+    expect(runUntilBit(auraSim, SoundBits.AURA_TRANSMUTE, 80)).toBe(true);
+
+    // World 2: Arcane Rift teleport
+    const riftSim = new DustSimulation(16, 16, WORLD_2_DEF);
+    riftSim.placeRift(4, 10, 12, 4, DEFAULT_RIFT_FILTER, RIFT_BASE_COST);
+    riftSim.setCell(riftSim.index(4, 10), W2MaterialId.MOONSTONE);
+    expect((riftSim.step(0).soundMask & SoundBits.RIFT_TELEPORT) !== 0).toBe(true);
+  });
+
+  it('defaults and clamps soundEnabled and soundVolume across legacy and v2 saves', () => {
+    const legacy = {
+      version: 2,
+      activeWorld: 'world1',
+      unlockedWorlds: ['world1'],
+      wideMode: true,
+      worlds: createAllEmptyWorldStates(),
+    };
+    const parsedLegacy = parseSavedAppStateJson(JSON.stringify(legacy));
+    expect(parsedLegacy).not.toBeNull();
+    expect(parsedLegacy!.soundEnabled).toBe(true);
+    expect(parsedLegacy!.soundVolume).toBe(0.7);
+
+    const exported = exportSavedGameJson({
+      ...parsedLegacy!,
+      soundEnabled: false,
+      soundVolume: 0.45,
+    });
+    const reimported = parseSavedAppStateJson(exported);
+    expect(reimported).not.toBeNull();
+    expect(reimported!.soundEnabled).toBe(false);
+    expect(reimported!.soundVolume).toBe(0.45);
+
+    const clamped = parseSavedAppStateJson(
+      JSON.stringify({ ...legacy, soundEnabled: true, soundVolume: 2.5 })
+    );
+    expect(clamped!.soundVolume).toBe(1);
   });
 });

@@ -50,6 +50,7 @@ Never violate these rules when adding or tuning materials, reactions, or tools:
 - Keep worlds data-driven via `WorldDef` / `WORLD_ORDER` / `worldRegistry.ts` and use world-agnostic `CellMaterialId` (`number`) in shared engine, persistence, and UI code — do not hardcode `'world1'`/`'world2'` branches or `as MaterialId` casts outside world-definition files.
 - Keep workspace tier sizes aligned to the `10`-cell background grid pitch (`10k + 1`: `41, 61, 81, 121, 171, 221`) so `9×9` interior boxes + `1`-cell shared borders align cleanly.
 - Keep `src/state/persistence.ts` backwards-compatible: any new saved field must have a safe default when loading older saves, and loaded hardware/blueprint costs must be normalized from canonical tier tables and masks.
+- Keep game audio procedural, quantity-independent, and clutter-free (see `docs/design/sound-design.md`): `src/engine/` emits only 32-bit `SoundBits` flags (`soundMask`) with zero Web Audio/DOM dependencies and `0` when resting; `src/audio/soundEngine.ts` uses RMS-normalized frequency-separated beds (`1 / sqrt(N)`), cooldown-gated pentatonic accents (`MAX_ACCENT_VOICES = 4`), and keeps spammable UI cues (such as Sell) ultra-subtle (`gain <= 0.025`, `<= 50 ms`, cooldown-gated `>= 140 ms`) so they never compete with gameplay physics sounds.
 - Update synchronous refs (`moneyRef`, `lifetimeEarnedRef`, `totalSoldParticlesRef`) directly before `setState` (never mutate refs inside React state updaters), and keep periodic autosave decoupled from per-tick React state updates (via `persistNowRef`) so active Drains never starve autosave.
 
 ## Platform & UI
@@ -64,6 +65,7 @@ When designing new worlds, materials, reactions, progression tiers, hardware, or
 - `docs/design/world1-spec.json` — Machine-readable specification of World 1 phases, physics primitives, reaction graph, canonical player puzzle solves, fun principles, and solved UX friction.
 - `docs/design/world2-spec.json` — Machine-readable specification of World 2 phases, physics primitives (drop-charging, 5-liquid density ladder, catalytic auras, bidirectional leylines, Magic Walls, Arcane Rifts), before/after Phase 2.3 rebalance learnings, and canonical solves.
 - `docs/design/world-design-playbook.md` — Concise design heuristics and pre-implementation checklist distilled from World 1 and World 2 playtesting (`docs/world1.md`, `docs/archive/world2.md`, `docs/world2.md`, and `docs/world-*-solves/`).
+- `docs/design/sound-design.md` — Procedural Web Audio design rules, anti-clutter mix budget, `SoundBits` palette reference, UI cue loudness/cooldown tiers, and checklist for adding new world or UI sounds.
 - `docs/roadmap.md` — Multi-world architecture plan (World 2 Fantasy/Magic, World 3 Botany).
 
 ## Verification

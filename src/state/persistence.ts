@@ -79,6 +79,8 @@ export interface SavedAppState {
   showGrid?: boolean;
   snappingEnabled?: boolean;
   leftyMode?: boolean;
+  soundEnabled?: boolean;
+  soundVolume?: number;
   worlds: Record<WorldId, SavedWorldState>;
 }
 
@@ -739,6 +741,12 @@ export function parseSavedAppStateJson(raw: string): SavedAppState | null {
           typeof parsed.snappingEnabled === 'boolean' ? parsed.snappingEnabled : true,
         leftyMode:
           typeof parsed.leftyMode === 'boolean' ? parsed.leftyMode : false,
+        soundEnabled:
+          typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+        soundVolume:
+          typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
+            ? Math.max(0, Math.min(1, parsed.soundVolume))
+            : 0.7,
         worlds,
       };
     }
@@ -755,6 +763,8 @@ export function parseSavedAppStateJson(raw: string): SavedAppState | null {
         showGrid: true,
         snappingEnabled: true,
         leftyMode: false,
+        soundEnabled: true,
+        soundVolume: 0.7,
         worlds,
       };
     }

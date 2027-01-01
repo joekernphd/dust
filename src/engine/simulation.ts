@@ -20,6 +20,7 @@ import {
   isMagicGateClosed,
 } from './hardware';
 import { MaterialCategory } from './materials';
+import { SoundBits } from './soundEvents';
 import { WORLD_1_DEF } from './world1';
 import { CellMaterialId, WorldDef, WorldMaterialDef } from './worlds';
 
@@ -50,6 +51,8 @@ export interface StepResult {
   autoSoldValue: number;
   autoSoldParticles: number;
   autoSpentValue: number;
+  /** Bitmask of active physical actions and phase changes on this tick (SoundBits) */
+  soundMask: number;
 }
 
 export interface PaintResult {
@@ -155,6 +158,7 @@ export class DustSimulation {
   private recipeIndexById: Map<string, number>;
   private formedMaterialsBuf: CellMaterialId[] = [];
   private triggeredRecipesBuf: string[] = [];
+  private soundMask = 0;
   private stepResult: StepResult = {
     reactionsCount: 0,
     formedMaterials: [],
@@ -162,6 +166,7 @@ export class DustSimulation {
     autoSoldValue: 0,
     autoSoldParticles: 0,
     autoSpentValue: 0,
+    soundMask: 0,
   };
   private lastImageData: ImageData | null = null;
   private lastPixelView: Uint32Array | null = null;
@@ -1743,6 +1748,7 @@ export class DustSimulation {
     const materials = this.world.materials;
 
     let reactionsCount = 0;
+    this.soundMask = 0;
     if (this.formedMaterialsBuf.length > 0) {
       for (let i = 0; i < this.formedMaterialsBuf.length; i++) {
         this.formedFlags[this.formedMaterialsBuf[i]] = 0;
@@ -1966,6 +1972,7 @@ export class DustSimulation {
           this.flash[tIdx] = 200;
           this.updated[tIdx] = stamp;
           this.teleported[tIdx] = stamp;
+          this.soundMask |= SoundBits.RIFT_TELEPORT;
           this._renderVersion++;
         }
       }
@@ -2014,6 +2021,7 @@ export class DustSimulation {
     out.autoSoldValue = autoSoldValue;
     out.autoSoldParticles = autoSoldParticles;
     out.autoSpentValue = autoSpentValue;
+    out.soundMask = this.soundMask;
     return out;
   }
 
@@ -2043,6 +2051,7 @@ export class DustSimulation {
         this.setCell(tIdx, aura.to);
         this.flash[tIdx] = 255;
         this.updated[tIdx] = stamp;
+        this.soundMask |= SoundBits.AURA_TRANSMUTE;
         this.recordFormed(aura.to, aura.recipeId);
         return true;
       }
@@ -2128,6 +2137,21 @@ export class DustSimulation {
           product = rule.product;
         }
 
+        const prodBeh = materials[product]?.behavior;
+        if (prodBeh === 'gas') {
+          if (matBehavior === 'liquid' && nBehavior === 'liquid') {
+            this.soundMask |= SoundBits.REACT_LIQ_LIQ_GAS;
+          } else {
+            this.soundMask |= SoundBits.REACT_GAS_GAS;
+          }
+        } else if (prodBeh === 'liquid') {
+          this.soundMask |= SoundBits.REACT_TO_LIQUID;
+        } else if (prodBeh === 'powder') {
+          this.soundMask |= SoundBits.REACT_TO_POWDER;
+        } else if (prodBeh === 'solid') {
+          this.soundMask |= SoundBits.REACT_TO_SOLID;
+        }
+
         if (this.formedFlags[product] === 0) {
           this.formedFlags[product] = 1;
           this.formedMaterialsBuf.push(product);
@@ -2185,6 +2209,23 @@ export class DustSimulation {
     return moverDensity > targetDef.density;
   }
 
+  private emitPowderLanding(belowIdx: number): void {
+    if (this.isBlockedWall(belowIdx)) {
+      this.soundMask |= SoundBits.POWDER_LAND_SOLID;
+      return;
+    }
+    const belowMat = this.cells[belowIdx];
+    if (belowMat === 0) return;
+    const b = this.world.materials[belowMat]?.behavior;
+    if (b === 'solid') {
+      this.soundMask |= SoundBits.POWDER_LAND_SOLID;
+    } else if (b === 'powder') {
+      this.soundMask |= SoundBits.POWDER_LAND_POWDER;
+    } else if (b === 'liquid') {
+      this.soundMask |= SoundBits.POWDER_LAND_LIQUID;
+    }
+  }
+
   private stepPowder(
     x: number,
     y: number,
@@ -2195,7 +2236,9 @@ export class DustSimulation {
     const w = this.width;
     const h = this.height;
     const density = def.density;
+    const wasFalling = this.dropDist[idx] > 0;
     if (y >= h - 1) {
+      if (wasFalling) this.soundMask |= SoundBits.POWDER_LAND_SOLID;
       this.dropDist[idx] = 0;
       this.updated[idx] = stamp;
       return;
@@ -2204,7 +2247,10 @@ export class DustSimulation {
     const belowIdx = idx + w;
     // 1) Fall straight down into empty air, gas, or lighter liquid
     if (this.canDisplaceFluidOrEmpty(belowIdx, density, stamp)) {
-      const belowEmpty = this.cells[belowIdx] === 0;
+      const belowMat = this.cells[belowIdx];
+      const belowEmpty = belowMat === 0;
+      const belowIsLiquid =
+        !belowEmpty && this.world.materials[belowMat]?.behavior === 'liquid';
       this.swapCells(idx, belowIdx);
       this.updated[belowIdx] = stamp;
       this.updated[idx] = stamp;
@@ -2213,13 +2259,18 @@ export class DustSimulation {
         const nextDrop = this.dropDist[belowIdx] < 255 ? this.dropDist[belowIdx] + 1 : 255;
         this.dropDist[belowIdx] = nextDrop;
         this.dropDist[idx] = 0;
+        this.soundMask |= SoundBits.POWDER_FALL;
         if (def.dropCharge && nextDrop >= def.dropCharge.minDrop) {
           const into = def.dropCharge.into;
           this.setCell(belowIdx, into);
           this.flash[belowIdx] = 255;
+          this.soundMask |= SoundBits.DROP_CHARGE;
           this.recordFormed(into, def.dropCharge.recipeId);
         }
       } else {
+        if (wasFalling && belowIsLiquid) {
+          this.soundMask |= SoundBits.POWDER_LAND_LIQUID;
+        }
         this.displaced[idx] = stamp;
         this.dropDist[belowIdx] = 0;
         this.dropDist[idx] = 0;
@@ -2235,7 +2286,12 @@ export class DustSimulation {
     if (canDiag1) {
       const diag1 = belowIdx + dir;
       if (this.canDisplaceFluidOrEmpty(diag1, density, stamp)) {
-        const diagNonEmpty = this.cells[diag1] !== 0;
+        const diagMat = this.cells[diag1];
+        const diagNonEmpty = diagMat !== 0;
+        if (wasFalling) this.emitPowderLanding(belowIdx);
+        if (diagNonEmpty && this.world.materials[diagMat]?.behavior === 'liquid') {
+          this.soundMask |= SoundBits.POWDER_LAND_LIQUID;
+        }
         this.swapCells(idx, diag1);
         if (diagNonEmpty) this.displaced[idx] = stamp;
         this.dropDist[diag1] = 0;
@@ -2252,7 +2308,12 @@ export class DustSimulation {
     if (canDiag2) {
       const diag2 = belowIdx - dir;
       if (this.canDisplaceFluidOrEmpty(diag2, density, stamp)) {
-        const diagNonEmpty = this.cells[diag2] !== 0;
+        const diagMat = this.cells[diag2];
+        const diagNonEmpty = diagMat !== 0;
+        if (wasFalling) this.emitPowderLanding(belowIdx);
+        if (diagNonEmpty && this.world.materials[diagMat]?.behavior === 'liquid') {
+          this.soundMask |= SoundBits.POWDER_LAND_LIQUID;
+        }
         this.swapCells(idx, diag2);
         if (diagNonEmpty) this.displaced[idx] = stamp;
         this.dropDist[diag2] = 0;
@@ -2271,6 +2332,8 @@ export class DustSimulation {
       if (x1 >= 0 && x1 < w && this.canDisplaceFluidOrEmpty(belowIdx + dir, belowDensity, stamp)) {
         const sideBelow = belowIdx + dir;
         const sideNonEmpty = this.cells[sideBelow] !== 0;
+        if (wasFalling) this.soundMask |= SoundBits.POWDER_LAND_POWDER;
+        this.soundMask |= SoundBits.POWDER_SIFT_POWDER;
         this.swapCells(belowIdx, sideBelow);
         this.swapCells(idx, belowIdx);
         if (sideNonEmpty) this.displaced[idx] = stamp;
@@ -2285,6 +2348,8 @@ export class DustSimulation {
       if (x2 >= 0 && x2 < w && this.canDisplaceFluidOrEmpty(belowIdx - dir, belowDensity, stamp)) {
         const sideBelow = belowIdx - dir;
         const sideNonEmpty = this.cells[sideBelow] !== 0;
+        if (wasFalling) this.soundMask |= SoundBits.POWDER_LAND_POWDER;
+        this.soundMask |= SoundBits.POWDER_SIFT_POWDER;
         this.swapCells(belowIdx, sideBelow);
         this.swapCells(idx, belowIdx);
         if (sideNonEmpty) this.displaced[idx] = stamp;
@@ -2304,6 +2369,7 @@ export class DustSimulation {
     if (this.dropDist[idx] === 0) {
       if (canDiag1 && this.canDisplacePowder(belowIdx + dir, density, stamp) && Math.random() < 0.16) {
         const diag1 = belowIdx + dir;
+        this.soundMask |= SoundBits.POWDER_SIFT_POWDER;
         this.swapCells(idx, diag1);
         this.displaced[idx] = stamp;
         this.dropDist[diag1] = 0;
@@ -2314,6 +2380,7 @@ export class DustSimulation {
       }
       if (canDiag2 && this.canDisplacePowder(belowIdx - dir, density, stamp) && Math.random() < 0.16) {
         const diag2 = belowIdx - dir;
+        this.soundMask |= SoundBits.POWDER_SIFT_POWDER;
         this.swapCells(idx, diag2);
         this.displaced[idx] = stamp;
         this.dropDist[diag2] = 0;
@@ -2323,6 +2390,7 @@ export class DustSimulation {
         return;
       }
       if (this.canDisplacePowder(belowIdx, density, stamp) && Math.random() < 0.06) {
+        this.soundMask |= SoundBits.POWDER_SIFT_POWDER;
         this.swapCells(idx, belowIdx);
         this.displaced[idx] = stamp;
         this.dropDist[belowIdx] = 0;
@@ -2333,8 +2401,26 @@ export class DustSimulation {
       }
     }
 
+    if (wasFalling) this.emitPowderLanding(belowIdx);
     this.dropDist[idx] = 0;
     this.updated[idx] = stamp;
+  }
+
+  private emitLiquidLanding(belowIdx: number): void {
+    if (this.isBlockedForFluid(belowIdx)) {
+      this.soundMask |= SoundBits.LIQUID_LAND_SOLID;
+      return;
+    }
+    const belowMat = this.cells[belowIdx];
+    if (belowMat === 0) return;
+    const b = this.world.materials[belowMat]?.behavior;
+    if (b === 'solid') {
+      this.soundMask |= SoundBits.LIQUID_LAND_SOLID;
+    } else if (b === 'liquid') {
+      this.soundMask |= SoundBits.LIQUID_LAND_LIQUID;
+    } else if (b === 'powder') {
+      this.soundMask |= SoundBits.LIQUID_LAND_POWDER;
+    }
   }
 
   private stepLiquid(
@@ -2348,16 +2434,35 @@ export class DustSimulation {
     const w = this.width;
     const h = this.height;
     const materials = this.world.materials;
+    const wasFalling = this.dropDist[idx] > 0;
 
     if (y < h - 1) {
       const belowIdx = idx + w;
       if (this.canDisplace(belowIdx, density, stamp, true)) {
-        const belowNonEmpty = this.cells[belowIdx] !== 0;
+        const belowMat = this.cells[belowIdx];
+        const belowEmpty = belowMat === 0;
+        if (wasFalling && !belowEmpty) {
+          this.emitLiquidLanding(belowIdx);
+        }
         this.swapCells(idx, belowIdx);
-        if (belowNonEmpty) this.displaced[idx] = stamp;
+        if (belowEmpty) {
+          const nextDrop = this.dropDist[belowIdx] < 255 ? this.dropDist[belowIdx] + 1 : 255;
+          this.dropDist[belowIdx] = nextDrop;
+          this.dropDist[idx] = 0;
+          this.soundMask |= SoundBits.LIQUID_FALL;
+        } else {
+          this.displaced[idx] = stamp;
+          this.dropDist[belowIdx] = 0;
+          this.dropDist[idx] = 0;
+        }
         this.updated[belowIdx] = stamp;
         this.updated[idx] = stamp;
         return;
+      }
+
+      if (wasFalling) {
+        this.emitLiquidLanding(belowIdx);
+        this.dropDist[idx] = 0;
       }
 
       const dir = Math.random() < 0.5 ? -1 : 1;
@@ -2374,12 +2479,17 @@ export class DustSimulation {
             const diagNonEmpty = this.cells[diagIdx] !== 0;
             this.swapCells(idx, diagIdx);
             if (diagNonEmpty) this.displaced[idx] = stamp;
+            this.dropDist[diagIdx] = 0;
+            this.dropDist[idx] = 0;
             this.updated[diagIdx] = stamp;
             this.updated[idx] = stamp;
             return;
           }
         }
       }
+    } else if (wasFalling) {
+      this.soundMask |= SoundBits.LIQUID_LAND_SOLID;
+      this.dropDist[idx] = 0;
     }
 
     // Horizontal flow
