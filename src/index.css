@@ -2782,21 +2782,44 @@ button {
 
   .top-bar {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'brand actions'
       'metrics metrics';
     gap: 8px;
     padding: 8px 10px;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .brand {
     grid-area: brand;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 5px 6px;
+  }
+
+  .brand .world-pill {
+    padding: 2px 6px;
+    font-size: 0.66rem;
+  }
+
+  .brand .phase-badge,
+  .brand .workspace-badge {
+    padding: 2px 6px;
+    font-size: 0.68rem;
   }
 
   .top-actions {
     grid-area: actions;
     justify-self: end;
+    align-self: start;
+    gap: 5px;
+  }
+
+  .top-actions .icon-btn {
+    width: 32px;
+    height: 32px;
   }
 
   .hud-metrics {
@@ -2805,6 +2828,7 @@ button {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
     width: 100%;
+    min-width: 0;
     margin-left: 0;
   }
 
@@ -2812,6 +2836,7 @@ button {
   .sell-cta {
     min-width: 0;
     width: 100%;
+    overflow: hidden;
   }
 
   .main-grid {
