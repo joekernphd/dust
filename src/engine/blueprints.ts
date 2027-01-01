@@ -32,6 +32,10 @@ export interface ReactorBlueprint {
   workspaceLevel: number;
   size: number;
   wallsBase64: string;
+  /** Full saved cell grid (optional for backwards compatibility with legacy ice-only blueprints) */
+  gridBase64?: string;
+  cellCount?: number;
+  cellValue?: number;
   iceBase64: string;
   wallCount: number;
   stoneWallCount?: number;
@@ -154,6 +158,37 @@ export function inspectWallMask(
   return { wallCount, stoneWallCount, magicWallCount, wallValue };
 }
 
+export function inspectCellMask(
+  rawCells: Uint8Array | null,
+  rawWalls: Uint8Array | null,
+  maxLen: number,
+  world: WorldDef
+): {
+  cellCount: number;
+  cellValue: number;
+} {
+  let cellCount = 0;
+  let cellValue = 0;
+  if (!rawCells) {
+    return { cellCount, cellValue };
+  }
+  const len = Math.min(maxLen, rawCells.length);
+  const matCount = world.materialCount;
+  const materials = world.materials;
+  for (let i = 0; i < len; i++) {
+    const mat = rawCells[i];
+    if (mat === 0 || mat >= matCount) continue;
+    if (rawWalls !== null && i < rawWalls.length && rawWalls[i] === WallType.STONE) {
+      continue;
+    }
+    const def = materials[mat];
+    if (!def) continue;
+    cellCount++;
+    cellValue += def.sellValue;
+  }
+  return { cellCount, cellValue };
+}
+
 export function computeBlueprintCost(
   wallCountOrValue: number,
   iceCount: number,
@@ -161,7 +196,8 @@ export function computeBlueprintCost(
   spouts: SpoutNode[],
   world: WorldDef = WORLD_1_DEF,
   explicitWallValue?: number,
-  rifts: RiftNode[] = []
+  rifts: RiftNode[] = [],
+  explicitCellValue?: number
 ): number {
   const dividerId = world.blueprintDividerMaterialId;
   const dividerUnitCost =
@@ -170,7 +206,11 @@ export function computeBlueprintCost(
     explicitWallValue !== undefined
       ? explicitWallValue
       : wallCountOrValue * WALL_COST;
-  let total = wallTotal + iceCount * dividerUnitCost;
+  const cellTotal =
+    explicitCellValue !== undefined
+      ? explicitCellValue
+      : iceCount * dividerUnitCost;
+  let total = wallTotal + cellTotal;
   for (const d of drains) {
     total += computeDrainInvestedCost(d.sizeLevel);
   }
@@ -184,8 +224,9 @@ export function computeBlueprintCost(
 }
 
 /**
- * Captures placed hardware (Stone/Magic Walls, Drains, Spouts, Magic Gate configs)
- * plus solid divider material (Ice in World 1). Loose reaction products are excluded.
+ * Captures the entire grid (all cells, Stone/Magic Walls, Drains, Spouts, Rifts,
+ * and Magic Gate configs). Cell values are priced at exact sellValue so loading
+ * strictly conserves net worth (zero dollars created or destroyed).
  */
 export function captureBlueprint(
   sim: DustSimulation,
@@ -195,18 +236,6 @@ export function captureBlueprint(
 ): ReactorBlueprint {
   const world = sim.world;
   const len = sim.width * sim.height;
-  const dividerId = world.blueprintDividerMaterialId;
-  const iceMask = new Uint8Array(len);
-  let iceCount = 0;
-
-  if (dividerId !== null) {
-    for (let i = 0; i < len; i++) {
-      if (sim.cells[i] === dividerId && sim.walls[i] !== WallType.STONE) {
-        iceMask[i] = 1;
-        iceCount++;
-      }
-    }
-  }
 
   const wallStats = inspectWallMask(
     sim.walls,
@@ -214,6 +243,7 @@ export function captureBlueprint(
     world.supportsMagicWalls,
     world.supportsStoneWalls
   );
+  const cellStats = inspectCellMask(sim.cells, sim.walls, len, world);
 
   const drains: DrainNode[] = sim.drains.map((d) => ({
     ...d,
@@ -237,12 +267,13 @@ export function captureBlueprint(
 
   const totalCost = computeBlueprintCost(
     wallStats.wallCount,
-    iceCount,
+    0,
     drains,
     spouts,
     world,
     wallStats.wallValue,
-    rifts
+    rifts,
+    cellStats.cellValue
   );
 
   return {
@@ -251,12 +282,15 @@ export function captureBlueprint(
     workspaceLevel,
     size: sim.width,
     wallsBase64: wallStats.wallCount > 0 ? encodeUint8Base64(sim.walls) : '',
-    iceBase64: iceCount > 0 ? encodeUint8Base64(iceMask) : '',
+    gridBase64: cellStats.cellCount > 0 ? encodeUint8Base64(sim.cells) : '',
+    cellCount: cellStats.cellCount,
+    cellValue: cellStats.cellValue,
+    iceBase64: '',
     wallCount: wallStats.wallCount,
     stoneWallCount: wallStats.stoneWallCount,
     magicWallCount: wallStats.magicWallCount,
     wallValue: wallStats.wallValue,
-    iceCount,
+    iceCount: 0,
     drains,
     spouts,
     rifts: rifts.length > 0 ? rifts : undefined,
@@ -427,8 +461,25 @@ export function applyBlueprint(
   );
 
   let placedDivider = 0;
+  let placedCellValue: number | undefined = undefined;
   const dividerId = world.blueprintDividerMaterialId;
-  if (bp.iceBase64 && dividerId !== null) {
+  if (bp.gridBase64 !== undefined) {
+    placedCellValue = 0;
+    if (bp.gridBase64) {
+      const rawCells = decodeUint8Base64(bp.gridBase64);
+      const len = Math.min(sim.width * sim.height, rawCells.length);
+      const matCount = world.materialCount;
+      for (let i = 0; i < len; i++) {
+        const mat = rawCells[i];
+        if (mat > 0 && mat < matCount && sim.walls[i] !== WallType.STONE) {
+          const def = world.materials[mat];
+          if (!def) continue;
+          sim.setCell(i, mat);
+          placedCellValue += def.sellValue;
+        }
+      }
+    }
+  } else if (bp.iceBase64 && dividerId !== null) {
     const rawIce = decodeUint8Base64(bp.iceBase64);
     const len = Math.min(sim.width * sim.height, rawIce.length);
     for (let i = 0; i < len; i++) {
@@ -446,7 +497,8 @@ export function applyBlueprint(
     sim.spouts,
     world,
     sim.getWallValue(),
-    sim.rifts
+    sim.rifts,
+    placedCellValue
   );
 
   return {

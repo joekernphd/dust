@@ -613,13 +613,13 @@ describe('Phase 1B hardware (Walls, Drains, Spouts, Hardware Eraser)', () => {
 });
 
 describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
-  it('captures Walls, Drains, Spouts, and Ice while excluding loose reaction products', () => {
+  it('captures the entire grid along with Walls, Drains, Spouts, and prices every cell at exact sellValue', () => {
     const sim = new DustSimulation(56, 56);
     sim.paintWallDisc(10, 20, 0, WALL_COST);
     sim.paintWallDisc(11, 20, 0, WALL_COST);
     sim.setCell(sim.index(20, 20), MaterialId.ICE);
-    sim.setCell(sim.index(21, 20), MaterialId.DIAMOND); // loose keystone — must NOT be saved!
-    sim.setCell(sim.index(22, 20), MaterialId.DUST); // loose dust — must NOT be saved!
+    sim.setCell(sim.index(21, 20), MaterialId.DIAMOND);
+    sim.setCell(sim.index(22, 20), MaterialId.DUST);
 
     const drain = sim.placeDrain(
       15,
@@ -636,21 +636,67 @@ describe('Phase 1C Reactor Blueprints (economy-safe save/load)', () => {
     expect(bp.name).toBe('Diamond Funnel');
     expect(bp.size).toBe(56);
     expect(bp.wallCount).toBe(2);
-    expect(bp.iceCount).toBe(1);
+    expect(bp.cellCount).toBe(3);
+    expect(bp.gridBase64).toBeTruthy();
     expect(bp.drains.length).toBe(1);
     expect(bp.drains[0].sizeLevel).toBe(1);
     expect(bp.spouts.length).toBe(1);
     expect(bp.spouts[0].throughputLevel).toBe(1);
     expect(bp.spouts[0].materialId).toBe(MaterialId.CARBON);
 
+    const expectedCellValue =
+      MATERIALS[MaterialId.ICE].sellValue +
+      MATERIALS[MaterialId.DIAMOND].sellValue +
+      MATERIALS[MaterialId.DUST].sellValue;
+    expect(bp.cellValue).toBe(expectedCellValue);
+
     const expectedCost =
       2 * WALL_COST +
-      MATERIALS[MaterialId.ICE].buyCost! +
+      expectedCellValue +
       DRAIN_BASE_COST +
       DRAIN_SIZE_TIERS[1].upgradeCost +
       SPOUT_BASE_COST +
       SPOUT_THROUGHPUT_TIERS[1].upgradeCost;
     expect(bp.totalCost).toBe(expectedCost);
+
+    // Loading restores ALL cells (including Diamond and Dust) and conserves exact net worth
+    const target = new DustSimulation(56, 56);
+    const startingMoney = expectedCost + 1000;
+    const applied = applyBlueprint(target, bp);
+    expect(target.getCount(MaterialId.ICE)).toBe(1);
+    expect(target.getCount(MaterialId.DIAMOND)).toBe(1);
+    expect(target.getCount(MaterialId.DUST)).toBe(1);
+    expect(
+      startingMoney +
+        applied.netMoneyDelta +
+        target.getSummary().totalValue +
+        computeHardwareRefundValue(target)
+    ).toBe(startingMoney);
+  });
+
+  it('keeps legacy iceBase64-only blueprints backwards-compatible on load', () => {
+    const ws0Len = WORKSPACE_TIERS[0].size * WORKSPACE_TIERS[0].size;
+    const iceMask = new Uint8Array(ws0Len);
+    iceMask[5] = 1;
+    const legacyBp = {
+      slotIndex: 0,
+      name: 'Legacy Ice',
+      workspaceLevel: 0,
+      size: WORKSPACE_TIERS[0].size,
+      wallsBase64: '',
+      iceBase64: encodeUint8Base64(iceMask),
+      wallCount: 0,
+      iceCount: 1,
+      drains: [],
+      spouts: [],
+      totalCost: MATERIALS[MaterialId.ICE].buyCost!,
+      savedAt: 0,
+    };
+
+    const target = new DustSimulation(WORKSPACE_TIERS[0].size, WORKSPACE_TIERS[0].size);
+    const applied = applyBlueprint(target, legacyBp);
+    expect(applied.blueprintCost).toBe(MATERIALS[MaterialId.ICE].buyCost!);
+    expect(target.getCount(MaterialId.ICE)).toBe(1);
   });
 
   it('validates phase, workspace size, and funds and conserves exact net worth on load', () => {
@@ -1097,29 +1143,37 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     }
   });
 
-  it('drop-charges Moonstone into Comet after falling 14+ cells and Void Ash into Singularity after 18+ cells', () => {
-    const sim = new DustSimulation(20, 36, WORLD_2_DEF);
+  it('drop-charges Moonstone into Comet after falling 14+ cells and Void Ash into Singularity after 35+ cells', () => {
+    const sim = new DustSimulation(20, 42, WORLD_2_DEF);
     sim.setCell(sim.index(10, 2), W2MaterialId.MOONSTONE);
     sim.setCell(sim.index(14, 2), W2MaterialId.VOID_ASH);
 
-    // After 10 ticks, Moonstone has fallen < 14 cells -> not yet charged
+    // After 10 ticks, neither has fallen past its threshold
     for (let i = 0; i < 10; i++) {
       sim.step(0);
     }
     expect(sim.getCount(W2MaterialId.COMET)).toBe(0);
     expect(sim.getCount(W2MaterialId.SINGULARITY)).toBe(0);
 
-    // After 12 more ticks (22 total), both have dropped past their thresholds
+    // After 10 more ticks (20 total), Moonstone -> Comet (14+), Void Ash still charging (< 35)
     let cometDiscovered = false;
     let singularityDiscovered = false;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 10; i++) {
       const res = sim.step(0);
       if (res.triggeredRecipes.includes('w2-comet')) cometDiscovered = true;
       if (res.triggeredRecipes.includes('w2-singularity')) singularityDiscovered = true;
     }
     expect(sim.getCount(W2MaterialId.COMET)).toBe(1);
-    expect(sim.getCount(W2MaterialId.SINGULARITY)).toBe(1);
+    expect(sim.getCount(W2MaterialId.SINGULARITY)).toBe(0);
     expect(cometDiscovered).toBe(true);
+    expect(singularityDiscovered).toBe(false);
+
+    // After 18 more ticks (38 total), Void Ash has dropped 35+ cells -> Singularity
+    for (let i = 0; i < 18; i++) {
+      const res = sim.step(0);
+      if (res.triggeredRecipes.includes('w2-singularity')) singularityDiscovered = true;
+    }
+    expect(sim.getCount(W2MaterialId.SINGULARITY)).toBe(1);
     expect(singularityDiscovered).toBe(true);
   });
 
@@ -1202,16 +1256,20 @@ describe('Phase 2: Multi-World Engine & World 2 (Fantasy & Magic)', () => {
     sim.toggleMagicGate(1);
     expect(sim.isMagicGateClosed(1)).toBe(true);
 
-    // Blueprint capture/apply conserves exact net worth for Magic Walls + gate configs
+    // Blueprint capture/apply conserves exact net worth for Magic Walls + cells + gate configs
     sim.setMagicGateConfig(1, { mode: 'open' });
     const bp = captureBlueprint(sim, 0, 0, 'Gate Shutter');
     expect(bp.magicWallCount).toBe(3);
-    expect(bp.totalCost).toBe(3 * MAGIC_WALL_COST);
+    const expectedCellValue =
+      WORLD_2_DEF.materials[W2MaterialId.MOONSTONE].sellValue +
+      WORLD_2_DEF.materials[W2MaterialId.VOID_ASH].sellValue;
+    expect(bp.totalCost).toBe(3 * MAGIC_WALL_COST + expectedCellValue);
 
     const target = new DustSimulation(20, 20, WORLD_2_DEF);
     const applied = applyBlueprint(target, bp);
-    expect(applied.blueprintCost).toBe(3 * MAGIC_WALL_COST);
+    expect(applied.blueprintCost).toBe(3 * MAGIC_WALL_COST + expectedCellValue);
     expect(target.getWallValue()).toBe(3 * MAGIC_WALL_COST);
+    expect(target.getCount(W2MaterialId.VOID_ASH)).toBe(1);
     expect(target.magicGates[1].mode).toBe('open');
     expect(target.clearHardware()).toBe(3 * MAGIC_WALL_COST);
   });
@@ -2112,7 +2170,12 @@ describe('Phase 2.3: Rebalanced World 2 & Arcane Rifts', () => {
     expect(bp.rifts?.length).toBe(1);
     expect(bp.rifts![0].sizeLevel).toBe(1);
     expect(bp.rifts![0].materialFilter).toEqual([W2MaterialId.VOID_ASH]);
-    expect(bp.totalCost).toBe(RIFT_BASE_COST + RIFT_SIZE_TIERS[1].upgradeCost);
+    const expectedRiftCellsValue =
+      WORLD_2_DEF.materials[W2MaterialId.COMET].sellValue +
+      WORLD_2_DEF.materials[W2MaterialId.AETHER].sellValue;
+    expect(bp.totalCost).toBe(
+      RIFT_BASE_COST + RIFT_SIZE_TIERS[1].upgradeCost + expectedRiftCellsValue
+    );
 
     expect(
       canLoadBlueprint(bp, { phase: 3, maxWorkspaceLevel: 0, money: bp.totalCost, sim }).ok

@@ -103,22 +103,17 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
   const fillPct =
     summary.capacity > 0 ? (summary.totalParticles / summary.capacity) * 100 : 0;
 
-  const dividerId = world.blueprintDividerMaterialId;
-  const dividerName =
-    dividerId !== null ? world.materials[dividerId]?.name ?? null : null;
   const wallTerm = world.supportsStoneWalls
     ? world.supportsMagicWalls
       ? 'Walls & Magic Walls'
       : 'Walls'
     : 'Magic Walls';
-  const dividerCount =
-    dividerId !== null ? (summary.counts[dividerId] ?? 0) : 0;
   const hasSavableLayout =
+    summary.totalParticles > 0 ||
     summary.wallCount > 0 ||
     summary.drainCount > 0 ||
     summary.spoutCount > 0 ||
-    summary.riftCount > 0 ||
-    dividerCount > 0;
+    summary.riftCount > 0;
   const hasAnythingInSpace =
     summary.totalParticles > 0 ||
     summary.wallCount > 0 ||
@@ -143,14 +138,10 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
           <span>Layout Blueprints</span>
         </div>
         <p className="section-hint">
-          Saves placed {wallTerm}, Drains
-          {world.supportsRifts
-            ? ', Spouts & Arcane Rifts'
-            : dividerName
-              ? `, Spouts & ${dividerName} dividers`
-              : ' & Spouts'}
-          . Loading sells current materials and refunds existing hardware before building
-          the saved layout.
+          Saves the entire grid (all materials, {wallTerm}, Drains
+          {world.supportsRifts ? ', Spouts & Arcane Rifts' : ' & Spouts'}). Loading sells
+          current materials and refunds existing hardware before restoring the saved
+          layout.
         </p>
 
         <div className="bp-list">
@@ -171,12 +162,8 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
                     onClick={() => onSaveBlueprint(slotIndex)}
                     title={
                       hasSavableLayout
-                        ? `Save current ${wallTerm}, Drains${
-                            dividerName ? `, Spouts & ${dividerName} dividers` : ' & Spouts'
-                          }`
-                        : `Place ${wallTerm}, Drains, Spouts${
-                            dividerName ? `, or ${dividerName}` : ''
-                          } first`
+                        ? 'Save the entire grid and all placed hardware'
+                        : 'Add materials or hardware first'
                     }
                   >
                     <Save size={13} /> Save Current Layout
@@ -191,7 +178,9 @@ export const WorkspaceContents: React.FC<WorkspaceContentsProps> = ({
               bp.spouts.length > 0 && `${bp.spouts.length}S`,
               bp.rifts && bp.rifts.length > 0 && `${bp.rifts.length}R`,
               bp.wallCount > 0 && `${bp.wallCount}W`,
-              bp.iceCount > 0 && `${bp.iceCount} Ice`,
+              bp.cellCount && bp.cellCount > 0
+                ? `${formatCount(bp.cellCount)} cells`
+                : bp.iceCount > 0 && `${bp.iceCount} Ice`,
             ]
               .filter(Boolean)
               .join(' · ');

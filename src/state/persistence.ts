@@ -7,6 +7,7 @@ import {
   computeSpoutInvestedCost,
   decodeUint8Base64,
   encodeUint8Base64,
+  inspectCellMask,
   inspectWallMask,
 } from '../engine/blueprints';
 import {
@@ -499,7 +500,14 @@ export function sanitizeWorldState(
         world.supportsStoneWalls
       );
 
-      const rawIce = iceBase64 ? decodeUint8Base64(iceBase64) : null;
+      const hasGridField = typeof rawBp.gridBase64 === 'string';
+      const gridBase64 = hasGridField ? rawBp.gridBase64! : undefined;
+      const rawCells = gridBase64 ? decodeUint8Base64(gridBase64) : null;
+      const cellStats = hasGridField
+        ? inspectCellMask(rawCells, rawWalls, bpLen, world)
+        : null;
+
+      const rawIce = !hasGridField && iceBase64 ? decodeUint8Base64(iceBase64) : null;
       let iceCount = 0;
       if (rawIce && world.blueprintDividerMaterialId !== null) {
         const iLen = Math.min(bpLen, rawIce.length);
@@ -523,12 +531,19 @@ export function sanitizeWorldState(
         workspaceLevel: bpWsLevel,
         size: bpSize,
         wallsBase64: wallStats.wallCount > 0 ? wallsBase64 : '',
-        iceBase64: iceCount > 0 ? iceBase64 : '',
+        ...(hasGridField
+          ? {
+              gridBase64: cellStats!.cellCount > 0 ? gridBase64 : '',
+              cellCount: cellStats!.cellCount,
+              cellValue: cellStats!.cellValue,
+            }
+          : {}),
+        iceBase64: !hasGridField && iceCount > 0 ? iceBase64 : '',
         wallCount: wallStats.wallCount,
         stoneWallCount: wallStats.stoneWallCount,
         magicWallCount: wallStats.magicWallCount,
         wallValue: wallStats.wallValue,
-        iceCount,
+        iceCount: hasGridField ? 0 : iceCount,
         drains: bpDrains,
         spouts: bpSpouts,
         rifts: bpRifts.length > 0 ? bpRifts : undefined,
@@ -537,12 +552,13 @@ export function sanitizeWorldState(
           : undefined,
         totalCost: computeBlueprintCost(
           wallStats.wallCount,
-          iceCount,
+          hasGridField ? 0 : iceCount,
           bpDrains,
           bpSpouts,
           world,
           wallStats.wallValue,
-          bpRifts
+          bpRifts,
+          hasGridField ? cellStats!.cellValue : undefined
         ),
         savedAt: Number(rawBp.savedAt) || Date.now(),
       };

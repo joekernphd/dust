@@ -146,9 +146,9 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     shimmer: true,
     hex: '#624c86',
     description:
-      'Ultra-dense cosmic ash. Drop 18+ cells through open air to ignite into Singularity.',
+      'Ultra-dense cosmic ash. Drop 35+ cells through open air to ignite into Singularity.',
     dropCharge: {
-      minDrop: 18,
+      minDrop: 35,
       into: W2MaterialId.SINGULARITY,
       recipeId: 'w2-singularity',
     },
@@ -265,7 +265,7 @@ export const W2_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 24,
     shimmer: true,
     hex: '#a855f7',
-    description: 'Hyper-charged Void Ash from an 18+ cell drop. Plunge into Aetherium.',
+    description: 'Hyper-charged Void Ash from a 35+ cell drop. Plunge into Aetherium.',
   },
   [W2MaterialId.ARCANA]: {
     id: W2MaterialId.ARCANA,
@@ -498,10 +498,10 @@ export const W2_REACTIONS: WorldReactionDef[] = [
     b: W2MaterialId.VOID_ASH,
     product: W2MaterialId.SINGULARITY,
     kind: 'drop-charge',
-    mechanicBadge: 'Drop 18+ cells',
+    mechanicBadge: 'Drop 35+ cells',
     chance: 1,
     tier: 4,
-    tip: 'Drop Void Ash 18+ cells through open air (or loop through an Arcane Rift!) to ignite Singularity.',
+    tip: 'Drop Void Ash 35+ cells through open air (or loop through an Arcane Rift!) to ignite Singularity.',
   },
   {
     id: 'w2-arcana',
