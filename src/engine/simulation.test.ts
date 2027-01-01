@@ -2719,8 +2719,22 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     for (let t = 0; t < 50; t++) sim.step(0);
     expect(sim.getCount(W3MaterialId.MYCELIUM)).toBe(1);
 
-    sim.setCell(sim.index(4, 13), W3MaterialId.HUMUS);
-    sim.setCell(sim.index(5, 15), W3MaterialId.HUMUS);
+    // Find the exact cell where Mycelium formed (Mulch/Humus contact can occur on row 14 or 15)
+    let mycX = -1;
+    let mycY = -1;
+    for (let y = 0; y < sim.height && mycX === -1; y++) {
+      for (let x = 0; x < sim.width; x++) {
+        if (sim.cells[sim.index(x, y)] === W3MaterialId.MYCELIUM) {
+          mycX = x;
+          mycY = y;
+          break;
+        }
+      }
+    }
+    expect(mycX).toBeGreaterThanOrEqual(0);
+    // Feed Humus on both sides of the Mycelium cell so it stays in contact
+    sim.setCell(sim.index(mycX - 1, mycY), W3MaterialId.HUMUS);
+    sim.setCell(sim.index(mycX + 1, mycY), W3MaterialId.HUMUS);
     for (let t = 0; t < 60; t++) sim.step(0);
     expect(sim.getCount(W3MaterialId.MOONCAP)).toBeGreaterThan(0);
 
