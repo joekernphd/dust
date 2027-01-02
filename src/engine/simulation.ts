@@ -160,7 +160,7 @@ export class DustSimulation {
   private stockpileMask: Uint8Array;
   private plantFamilyMask: Uint8Array;
   private sunlightDirty = true;
-  private bfsQueue = new Int32Array(256);
+  private bfsQueue = new Int32Array(512);
   private bfsVisited: Uint32Array;
   private bfsStamp = 0;
   private wallCount = 0;
@@ -2378,7 +2378,7 @@ export class DustSimulation {
       const heightMat = matchedRule.requireMaterialInFamily ?? matchedRule.stemId ?? -1;
       let matMinY = h;
       let matMaxY = -1;
-      const MAX_PLANT_TRACE = 48;
+      const MAX_PLANT_TRACE = this.bfsQueue.length;
 
       const needsSun = matchedRule.requiresLight === 'sun';
       const sun = this.sunlight;
@@ -2403,16 +2403,16 @@ export class DustSimulation {
           const tx = cx + DX[d];
           const ty = cy + DY[d];
           if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
-          // Scope sunlit vertical vines to their local column so adjacent floor Sprouts
-          // still grow their own independent vines instead of being capped by a distant bush.
-          if (needsSun && Math.abs(tx - x) > 3) continue;
           const tIdx = ty * w + tx;
           if (visited[tIdx] === bStamp) continue;
           const tMat = cells[tIdx];
-          if (tMat !== 0 && famMask[tMat] !== 0) {
-            visited[tIdx] = bStamp;
-            queue[qTail++] = tIdx;
-          }
+          if (tMat === 0 || famMask[tMat] === 0) continue;
+          // Scope floor Sprout carpets to a local column so adjacent Sprouts still grow
+          // independent vines, while always tracing connected stem cells (e.g. Sun Vines)
+          // fully so leaning/branching stalks never misreport height < maxStemHeight.
+          if (needsSun && tMat !== heightMat && Math.abs(tx - x) > 3) continue;
+          visited[tIdx] = bStamp;
+          queue[qTail++] = tIdx;
         }
       }
 
@@ -2423,64 +2423,28 @@ export class DustSimulation {
             : 0
           : maxY - minY + 1;
 
-      // Decide whether to attempt stem growth or fruit blossoming
+      // Decide whether to attempt stem growth or fruit blossoming.
+      // Below maxStemHeight, prioritize stem growth directly; at/above maxStemHeight,
+      // slow overgrowth only rolls when the plant is actively fruiting (so blocked or
+      // submerged vines never get free re-rolls every tick).
       const underMaxStem =
         matchedRule.maxStemHeight === undefined ||
         height < matchedRule.maxStemHeight;
-      const canGrowStem =
+      const canGrowUnderMax =
         matchedRule.stemId !== undefined &&
         underMaxStem &&
         (height < matchedRule.minHeightForFruit ||
           matchedRule.fruitId === undefined ||
           Math.random() < (matchedRule.stemChanceBetween ?? 0.45));
 
-      if (canGrowStem && matchedRule.stemId !== undefined) {
-        let bestStemSpot = -1;
-        let bestStemPri = -1;
-        let stemTies = 0;
-        const branchBias = Math.random() < 0.28;
-
-        for (let q = 0; q < qTail; q++) {
-          const pIdx = queue[q];
-          const py = (pIdx / w) | 0;
-          if (py > minY + 1) continue;
-          const px = pIdx - py * w;
-          const pLit = (sun[pIdx] & SunlightBits.LIT) !== 0;
-
-          for (let s = 0; s < 3; s++) {
-            const sdx = s === 0 ? 0 : s === 1 ? -1 : 1;
-            const sx = px + sdx;
-            const sy = py - 1;
-            if (sx < 0 || sx >= w || sy < 0) continue;
-            const sIdx = sy * w + sx;
-            const sMat = cells[sIdx];
-            if (
-              (sMat !== 0 && sMat !== matchedRule.nutrientId) ||
-              this.isBlockedWall(sIdx)
-            ) {
-              continue;
-            }
-            const sLit = (sun[sIdx] & SunlightBits.LIT) !== 0;
-            if (needsSun ? !pLit && !sLit : pLit || sLit) continue;
-
-            // Prefer open air & top-most tips, mostly upright with occasional 1px organic branching
-            const airBonus = sMat === 0 ? 4 : 0;
-            const topBonus = py === minY ? 4 : 0;
-            const dirBonus = sdx === 0 ? (branchBias ? 1 : 2) : branchBias ? 2 : 1;
-            const pri = airBonus + topBonus + dirBonus;
-            if (pri > bestStemPri) {
-              bestStemPri = pri;
-              bestStemSpot = sIdx;
-              stemTies = 1;
-            } else if (pri === bestStemPri) {
-              stemTies++;
-              if (Math.random() * stemTies < 1) {
-                bestStemSpot = sIdx;
-              }
-            }
-          }
-        }
-
+      if (canGrowUnderMax && matchedRule.stemId !== undefined) {
+        const bestStemSpot = this.findBestPlantStemSpot(
+          qTail,
+          minY,
+          needsSun,
+          matchedRule.nutrientId,
+          true
+        );
         if (bestStemSpot !== -1) {
           if (cells[bestStemSpot] !== matchedRule.nutrientId) {
             this.setCell(nIdx, 0);
@@ -2527,6 +2491,28 @@ export class DustSimulation {
             const fLit = (sun[fIdx] & SunlightBits.LIT) !== 0;
             if (needsSun ? !pLit && !fLit : fLit) continue;
 
+            // Block fruiting inside temporary air pockets submerged under liquid
+            // (e.g. right after Sell or a Drain removes berries underwater), looking
+            // past same-plant overhangs and light-permeable powders until sky or wall.
+            if (needsSun) {
+              let submerged = false;
+              const materials = this.world.materials;
+              for (let uy = fy - 1; uy >= 0; uy--) {
+                const uIdx = uy * w + fx;
+                if (this.isBlockedWall(uIdx)) break;
+                const uMat = cells[uIdx];
+                if (uMat === 0) continue;
+                if (famMask[uMat] !== 0) continue;
+                const uBehavior = materials[uMat]?.behavior;
+                if (uBehavior === 'powder') continue;
+                if (uBehavior === 'liquid') {
+                  submerged = true;
+                }
+                break;
+              }
+              if (submerged) continue;
+            }
+
             // Sunlit fruits prefer side/hanging underside cells so ripe berries tumble off cleanly;
             // Shaded mushrooms prefer upper/side cells above the mycelium mat.
             let pri = 1;
@@ -2552,6 +2538,36 @@ export class DustSimulation {
         }
 
         if (bestFruitSpot !== -1) {
+          // Only roll slow overgrowth above maxStemHeight when water is actually absorbed
+          // into a fruiting canopy (exact 1:199 vine-to-fruit ratio, zero free re-rolls when blocked).
+          if (
+            !underMaxStem &&
+            matchedRule.stemId !== undefined &&
+            matchedRule.stemChanceAboveMax !== undefined &&
+            Math.random() < matchedRule.stemChanceAboveMax
+          ) {
+            const overgrowthSpot = this.findBestPlantStemSpot(
+              qTail,
+              minY,
+              needsSun,
+              matchedRule.nutrientId,
+              false
+            );
+            if (overgrowthSpot !== -1) {
+              this.setCell(nIdx, 0);
+              this.flash[nIdx] = 120;
+              this.updated[nIdx] = stamp;
+              this.setCell(overgrowthSpot, matchedRule.stemId);
+              this.flash[overgrowthSpot] = 240;
+              this.updated[overgrowthSpot] = stamp;
+              this.soundMask |= SoundBits.PLANT_GROW;
+              if (matchedRule.stemRecipeId) {
+                this.recordFormed(matchedRule.stemId, matchedRule.stemRecipeId);
+              }
+              return true;
+            }
+          }
+
           this.setCell(nIdx, 0);
           this.flash[nIdx] = 120;
           this.updated[nIdx] = stamp;
@@ -2583,6 +2599,64 @@ export class DustSimulation {
     }
 
     return false;
+  }
+
+  private findBestPlantStemSpot(
+    qTail: number,
+    minY: number,
+    needsSun: boolean,
+    nutrientId: number,
+    allowNutrientCell: boolean
+  ): number {
+    const w = this.width;
+    const cells = this.cells;
+    const sun = this.sunlight;
+    const queue = this.bfsQueue;
+    let bestSpot = -1;
+    let bestPri = -1;
+    let ties = 0;
+    const branchBias = Math.random() < 0.28;
+
+    for (let q = 0; q < qTail; q++) {
+      const pIdx = queue[q];
+      const py = (pIdx / w) | 0;
+      if (py > minY + 1) continue;
+      const px = pIdx - py * w;
+      const pLit = (sun[pIdx] & SunlightBits.LIT) !== 0;
+
+      for (let s = 0; s < 3; s++) {
+        const sdx = s === 0 ? 0 : s === 1 ? -1 : 1;
+        const sx = px + sdx;
+        const sy = py - 1;
+        if (sx < 0 || sx >= w || sy < 0) continue;
+        const sIdx = sy * w + sx;
+        const sMat = cells[sIdx];
+        if (
+          (sMat !== 0 && (!allowNutrientCell || sMat !== nutrientId)) ||
+          this.isBlockedWall(sIdx)
+        ) {
+          continue;
+        }
+        const sLit = (sun[sIdx] & SunlightBits.LIT) !== 0;
+        if (needsSun ? !pLit && !sLit : pLit || sLit) continue;
+
+        const airBonus = sMat === 0 ? 4 : 0;
+        const topBonus = py === minY ? 4 : 0;
+        const dirBonus = sdx === 0 ? (branchBias ? 1 : 2) : branchBias ? 2 : 1;
+        const pri = airBonus + topBonus + dirBonus;
+        if (pri > bestPri) {
+          bestPri = pri;
+          bestSpot = sIdx;
+          ties = 1;
+        } else if (pri === bestPri) {
+          ties++;
+          if (Math.random() * ties < 1) {
+            bestSpot = sIdx;
+          }
+        }
+      }
+    }
+    return bestSpot;
   }
 
   private tryAuraTransmute(

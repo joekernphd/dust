@@ -2807,6 +2807,109 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     }
     expect(leftVines).toBeGreaterThanOrEqual(3);
 
+    // Regression: submerged Sun Vines must NOT spawn Sunberries into temporary air pockets
+    // left behind right after selling/removing berries under a Rainwater tank.
+    const floodedSim = new DustSimulation(10, 12, WORLD_3_DEF);
+    floodedSim.setCell(floodedSim.index(5, 11), W3MaterialId.SPROUT);
+    for (let y = 6; y <= 10; y++) {
+      floodedSim.setCell(floodedSim.index(5, y), W3MaterialId.SUN_VINE);
+    }
+    for (let x = 0; x < 10; x++) {
+      for (let y = 2; y <= 11; y++) {
+        if (floodedSim.cells[floodedSim.index(x, y)] === 0) {
+          floodedSim.setCell(floodedSim.index(x, y), W3MaterialId.RAINWATER);
+        }
+      }
+    }
+    // Simulate a Sell clearing empty pockets right around the submerged vine canopy
+    floodedSim.setCell(floodedSim.index(4, 6), 0);
+    floodedSim.setCell(floodedSim.index(6, 6), 0);
+    floodedSim.setCell(floodedSim.index(4, 7), 0);
+    floodedSim.setCell(floodedSim.index(6, 7), 0);
+    floodedSim.setCell(floodedSim.index(5, 5), 0);
+    // Also create a pocket tucked directly under a submerged Sun Vine overhang
+    floodedSim.setCell(floodedSim.index(4, 5), W3MaterialId.SUN_VINE);
+    floodedSim.setCell(floodedSim.index(4, 6), 0);
+    for (let t = 0; t < 20; t++) floodedSim.step(0);
+    expect(floodedSim.getCount(W3MaterialId.SUNBERRY)).toBe(0);
+
+    // Mature Sun Vine (height >= 5) still has a slow indefinite overgrowth chance (1/200 = 0.5%) in open air
+    const rainRule = WORLD_3_DEF.materials[W3MaterialId.SUN_VINE].plantGrowth?.find(
+      (r) => r.nutrientId === W3MaterialId.RAINWATER
+    );
+    expect(rainRule?.stemChanceBetween).toBe(1);
+    expect(rainRule?.stemChanceAboveMax).toBe(0.005);
+    const tallVineSim = new DustSimulation(10, 14, WORLD_3_DEF);
+    tallVineSim.setCell(tallVineSim.index(5, 13), W3MaterialId.SPROUT);
+    for (let y = 8; y <= 12; y++) {
+      tallVineSim.setCell(tallVineSim.index(5, y), W3MaterialId.SUN_VINE);
+    }
+    tallVineSim.setCell(tallVineSim.index(4, 13), W3MaterialId.RAINWATER);
+    const origRandom = Math.random;
+    Math.random = () => 0; // deterministically triggers overgrowth roll
+    try {
+      tallVineSim.step(0);
+    } finally {
+      Math.random = origRandom;
+    }
+    expect(tallVineSim.getCount(W3MaterialId.SUN_VINE)).toBe(6);
+
+    // Regression: a diagonally leaning mature Sun Vine (height 6, spanning > 3px horizontally)
+    // watered at the top must NOT falsely misreport height < 5 and force overgrowth.
+    const leanSim = new DustSimulation(14, 14, WORLD_3_DEF);
+    leanSim.setCell(leanSim.index(2, 13), W3MaterialId.SPROUT);
+    leanSim.setCell(leanSim.index(2, 12), W3MaterialId.SUN_VINE);
+    leanSim.setCell(leanSim.index(3, 11), W3MaterialId.SUN_VINE);
+    leanSim.setCell(leanSim.index(4, 10), W3MaterialId.SUN_VINE);
+    leanSim.setCell(leanSim.index(5, 9), W3MaterialId.SUN_VINE);
+    leanSim.setCell(leanSim.index(6, 8), W3MaterialId.SUN_VINE);
+    leanSim.setCell(leanSim.index(7, 7), W3MaterialId.SUN_VINE);
+    leanSim.setCell(leanSim.index(8, 7), W3MaterialId.RAINWATER);
+    const origRand2 = Math.random;
+    Math.random = () => 0.5; // well above 0.005 overgrowth chance -> must fruit, not overgrow
+    try {
+      leanSim.step(0);
+    } finally {
+      Math.random = origRand2;
+    }
+    expect(leanSim.getCount(W3MaterialId.SUN_VINE)).toBe(6);
+    expect(leanSim.getCount(W3MaterialId.SUNBERRY)).toBe(1);
+
+    // Regression: a mature vine whose fruiting canopy is blocked (submerged in water or
+    // surrounded so bestFruitSpot === -1) must NOT get free overgrowth rolls every tick.
+    const chokedSim = new DustSimulation(10, 14, WORLD_3_DEF);
+    chokedSim.setCell(chokedSim.index(5, 13), W3MaterialId.SPROUT);
+    for (let y = 8; y <= 12; y++) {
+      chokedSim.setCell(chokedSim.index(5, y), W3MaterialId.SUN_VINE);
+    }
+    for (let x = 0; x < 10; x++) {
+      for (let y = 6; y <= 13; y++) {
+        if (chokedSim.cells[chokedSim.index(x, y)] === 0) {
+          chokedSim.setCell(chokedSim.index(x, y), W3MaterialId.RAINWATER);
+        }
+      }
+    }
+    const berryChokedSim = new DustSimulation(10, 14, WORLD_3_DEF);
+    berryChokedSim.setCell(berryChokedSim.index(5, 13), W3MaterialId.SPROUT);
+    for (let y = 8; y <= 12; y++) {
+      berryChokedSim.setCell(berryChokedSim.index(5, y), W3MaterialId.SUN_VINE);
+    }
+    for (let y = 7; y <= 11; y++) {
+      berryChokedSim.setCell(berryChokedSim.index(4, y), W3MaterialId.RAINWATER);
+      berryChokedSim.setCell(berryChokedSim.index(6, y), W3MaterialId.RAINWATER);
+    }
+    berryChokedSim.setCell(berryChokedSim.index(5, 7), W3MaterialId.RAINWATER);
+    const origRand3 = Math.random;
+    Math.random = () => 0; // would trigger overgrowth if free re-rolls existed
+    try {
+      chokedSim.step(0);
+      berryChokedSim.step(0);
+    } finally {
+      Math.random = origRand3;
+    }
+    expect(chokedSim.getCount(W3MaterialId.SUN_VINE)).toBe(5);
+    expect(berryChokedSim.getCount(W3MaterialId.SUN_VINE)).toBe(5);
+
     // Irrigate the sunlit Sprout with Rainwater -> grows Sun Vine upward and blossoms Sunberries
     for (let x = 9; x <= 13; x++) {
       for (let y = 13; y <= 15; y++) {

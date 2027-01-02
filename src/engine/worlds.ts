@@ -47,6 +47,8 @@ export interface PlantGrowthRule {
   maxStemHeight?: number;
   /** Probability (0..1) of growing stem instead of fruiting between minHeightForFruit and maxStemHeight */
   stemChanceBetween?: number;
+  /** Optional probability (0..1) of slowly growing another stem cell even at or above maxStemHeight */
+  stemChanceAboveMax?: number;
   /** Optional fruit material produced when mature */
   fruitId?: number;
   /** Material IDs belonging to the same connected plant structure (for capillary tracing) */

@@ -48,6 +48,7 @@ const SHARED_SUN_VINE_GROWTH_RULES: PlantGrowthRule[] = [
     minHeightForFruit: 2,
     maxStemHeight: 5,
     stemChanceBetween: 1,
+    stemChanceAboveMax: 0.005,
     fruitId: W3MaterialId.SUNBERRY,
     plantFamilyIds: SUN_PLANT_FAMILY,
     requireMaterialInFamily: W3MaterialId.SUN_VINE,
