@@ -44,6 +44,7 @@ export interface HoverInspectInfo {
   wallType: number;
   isWall: boolean;
   sunlit?: boolean;
+  roofShaded?: boolean;
   hardware: SelectedHardware;
 }
 
@@ -459,7 +460,8 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
       materialId: sim.cells[idx],
       wallType: wt,
       isWall: wt !== 0,
-      sunlit: sim.world.supportsSunlight ? sim.sunlight[idx] !== 0 : undefined,
+      sunlit: sim.world.supportsSunlight ? sim.isLit(idx) : undefined,
+      roofShaded: sim.world.supportsSunlight ? sim.isRoofShaded(idx) : undefined,
       hardware: hwHit,
     });
   };
@@ -1334,7 +1336,7 @@ export const SandboxCanvas: React.FC<SandboxCanvasProps> = ({
                       color: palette.badgeText,
                     }}
                   >
-                    {d.mode === 'stockpile' ? `H${d.id}` : `D${d.id}`}
+                    D{d.id}
                   </div>
                 </React.Fragment>
               );

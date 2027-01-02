@@ -401,6 +401,11 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.sell-cta-harvest {
+  font-size: 0.78em;
+  opacity: 0.85;
+}
+
 .top-actions {
   position: relative;
   display: flex;
@@ -2912,30 +2917,6 @@ button {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.stockpile-harvest-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1.5px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-muted);
-  border-radius: 9px;
-  padding: 5px 10px;
-  font-size: 0.74rem;
-  font-weight: 700;
-  transition: border-color 0.14s, background 0.14s, color 0.14s;
-}
-
-.stockpile-harvest-btn.has-crops {
-  border-color: rgba(74, 222, 128, 0.65);
-  background: rgba(74, 222, 128, 0.16);
-  color: #dcfce7;
-}
-
-.stockpile-harvest-btn.has-crops:hover:not(:disabled) {
-  background: rgba(74, 222, 128, 0.28);
 }
 
 .stockpile-crops {

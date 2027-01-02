@@ -17,27 +17,26 @@ export const W3MaterialId = {
   HUMUS: 3,
   NECTAR_DEW: 4,
   HEARTWOOD_SAP: 5,
-  // Intermediates (6)
+  // Intermediates (5)
   SPROUT: 6,
   MULCH: 7,
   SUN_VINE: 8,
   MYCELIUM: 9,
-  ANCIENT_SAP: 10,
-  VITAL_SAP: 11,
+  VITAL_SAP: 10,
   // Layer-1 Keystone Fruits — Curated Stockpile Crops (4)
-  SUNBERRY: 12,
-  MOONCAP: 13,
-  STARFRUIT: 14,
-  WORLDFRUIT: 15,
-  // Layer-2 Processed Keystones — M1 x M2 (3)
-  GROVE_ELIXIR: 16,
-  ROYAL_WINE: 17,
-  AMBROSIA: 18,
+  SUNBERRY: 11,
+  MOONCAP: 12,
+  STARFRUIT: 13,
+  WORLDFRUIT: 14,
+  // Chained Brewed Liquid Keystones (3: Grove Elixir -> Royal Wine -> Ambrosia)
+  GROVE_ELIXIR: 15,
+  ROYAL_WINE: 16,
+  AMBROSIA: 17,
 } as const;
 
 export type W3MaterialId = (typeof W3MaterialId)[keyof typeof W3MaterialId];
 
-export const W3_MATERIAL_COUNT = 19;
+export const W3_MATERIAL_COUNT = 18;
 
 const SUN_PLANT_FAMILY: number[] = [W3MaterialId.SPROUT, W3MaterialId.SUN_VINE];
 
@@ -52,18 +51,18 @@ const SHARED_SUN_VINE_GROWTH_RULES: PlantGrowthRule[] = [
     fruitId: W3MaterialId.SUNBERRY,
     plantFamilyIds: SUN_PLANT_FAMILY,
     requireMaterialInFamily: W3MaterialId.SUN_VINE,
-    chance: 0.55,
+    chance: 0.75,
     stemRecipeId: 'w3-sun-vine',
     fruitRecipeId: 'w3-sunberry',
   },
   {
     nutrientId: W3MaterialId.NECTAR_DEW,
     requiresLight: 'sun',
-    minHeightForFruit: 2,
+    minHeightForFruit: 3,
     fruitId: W3MaterialId.STARFRUIT,
     plantFamilyIds: SUN_PLANT_FAMILY,
     requireMaterialInFamily: W3MaterialId.SUN_VINE,
-    chance: 0.55,
+    chance: 0.75,
     fruitRecipeId: 'w3-starfruit',
   },
   {
@@ -73,7 +72,7 @@ const SHARED_SUN_VINE_GROWTH_RULES: PlantGrowthRule[] = [
     fruitId: W3MaterialId.WORLDFRUIT,
     plantFamilyIds: SUN_PLANT_FAMILY,
     requireMaterialInFamily: W3MaterialId.SUN_VINE,
-    chance: 0.6,
+    chance: 0.8,
     fruitRecipeId: 'w3-worldfruit',
   },
 ];
@@ -100,7 +99,8 @@ const MYCELIUM_GROWTH_RULES: PlantGrowthRule[] = [
     minHeightForFruit: 1,
     fruitId: W3MaterialId.MOONCAP,
     plantFamilyIds: [W3MaterialId.MYCELIUM],
-    chance: 0.5,
+    chance: 0.75,
+    inPlaceFallback: true,
     fruitRecipeId: 'w3-mooncap',
   },
 ];
@@ -139,7 +139,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 18,
     hex: '#bed672',
     description:
-      'Free living seed. Rests in Sunlight to germinate into Sprout, or composts with Rainwater in Shade.',
+      'Free living seed. Rests on solid ground, walls, or Greenhouse Glass in Sunlight to germinate into Sprout, or composts with Rainwater in Shade.',
     sunlightTransform: {
       requires: 'sun',
       into: W3MaterialId.SPROUT,
@@ -181,7 +181,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 16,
     hex: '#845a3e',
     description:
-      'Rich forest soil. Colonizes shaded Mulch into Mycelium, feeds Mooncaps, and enriches Heartwood Sap.',
+      'Rich forest soil. Colonizes shaded Mulch into Mycelium and feeds dense shaded beds to erupt Mooncaps.',
   },
   [W3MaterialId.NECTAR_DEW]: {
     id: W3MaterialId.NECTAR_DEW,
@@ -194,13 +194,12 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     sellValue: 12_000,
     density: 38,
     dispersion: 4,
-    color: [250, 212, 86],
+    color: [244, 114, 182],
     colorJitter: 16,
     shimmer: true,
-    hex: '#fad456',
-    sunlightTransparent: true,
+    hex: '#f472b6',
     description:
-      'Sun-clear golden dew. Irrigates mature sunlit Sun Vines to blossom high-value Starfruit.',
+      'Rich opaque floral nectar that blocks Sunlight below it. Irrigate the roots of mature sunlit Sun Vines (height 4+) to blossom Starfruit.',
   },
   [W3MaterialId.HEARTWOOD_SAP]: {
     id: W3MaterialId.HEARTWOOD_SAP,
@@ -211,17 +210,17 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     costSum: 250_000,
     multiplier: 1,
     sellValue: 250_000,
-    density: 52,
+    density: 58,
     dispersion: 3,
     color: [217, 119, 44],
     colorJitter: 18,
     shimmer: true,
     hex: '#d9772c',
     description:
-      'Dense ancient tree sap. Blend with Humus and Mulch to brew Vital Sap for Worldfruit.',
+      'Heavy ancient tree sap. Flow past shaded Mycelium under a Timber roof to enrich into buoyant Vital Sap.',
   },
 
-  // --- INTERMEDIATES (6 — sell = exact input costSum) ---
+  // --- INTERMEDIATES (5 — sell = exact input costSum) ---
   [W3MaterialId.SPROUT]: {
     id: W3MaterialId.SPROUT,
     name: 'Sprout',
@@ -254,8 +253,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     color: [98, 72, 54],
     colorJitter: 14,
     hex: '#624836',
-    description:
-      'Shaded organic compost. Feeds shaded Humus into Mycelium and enriches Ancient Sap.',
+    description: 'Shaded organic compost. Combine with Humus in Shade to colonize Mycelium.',
   },
   [W3MaterialId.SUN_VINE]: {
     id: W3MaterialId.SUN_VINE,
@@ -272,7 +270,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     colorJitter: 20,
     hex: '#22b256',
     description:
-      'Living sunlit vine stem. Conducts Rainwater, Nectar Dew, or Vital Sap upward to blossom Fruits (tall 5+ vines bear Worldfruit).',
+      'Living sunlit vine stem. Conducts Rainwater, Nectar Dew (height 4+), or Vital Sap (height 5+) upward to blossom Fruits.',
     plantGrowth: SHARED_SUN_VINE_GROWTH_RULES,
   },
   [W3MaterialId.MYCELIUM]: {
@@ -291,26 +289,16 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     shimmer: true,
     hex: '#a48ae0',
     description:
-      'Living shade-dwelling fungal bed. Absorbs Humus in Shade to sprout Mooncaps.',
+      'Living shade-dwelling fungal bed. Converts Humus beds into rising Mooncaps and enriches Heartwood Sap into Vital Sap under a Timber roof.',
     plantGrowth: MYCELIUM_GROWTH_RULES,
-  },
-  [W3MaterialId.ANCIENT_SAP]: {
-    id: W3MaterialId.ANCIENT_SAP,
-    name: 'Ancient Sap',
-    category: 'intermediate',
-    behavior: 'liquid',
-    buyCost: null,
-    costSum: 250_700, // Heartwood Sap (250,000) + Humus (700)
-    multiplier: 1,
-    sellValue: 250_700,
-    density: 56,
-    dispersion: 3,
-    color: [192, 92, 48],
-    colorJitter: 18,
-    shimmer: true,
-    hex: '#c05c30',
-    description:
-      'Soil-enriched Heartwood Sap. Blend with Mulch to formulate Vital Sap.',
+    auraTransmute: {
+      radius: 2,
+      from: W3MaterialId.HEARTWOOD_SAP,
+      to: W3MaterialId.VITAL_SAP,
+      chance: 0.6,
+      recipeId: 'w3-vital-sap',
+      requiresLight: 'roof-shade',
+    },
   },
   [W3MaterialId.VITAL_SAP]: {
     id: W3MaterialId.VITAL_SAP,
@@ -318,17 +306,23 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'intermediate',
     behavior: 'liquid',
     buyCost: null,
-    costSum: 250_731, // Ancient Sap (250,700) + Mulch (31)
+    costSum: 250_000, // Catalytically enriched from Heartwood Sap (250,000)
     multiplier: 1,
-    sellValue: 250_731,
-    density: 60,
+    sellValue: 250_000,
+    density: 52,
     dispersion: 3,
     color: [52, 224, 168],
     colorJitter: 22,
     shimmer: true,
     hex: '#34e0a8',
     description:
-      'Hyper-dense living elixir. Irrigate tall sunlit Sun Vines (height 5+) to blossom Worldfruit.',
+      'Mycorrhiza-enriched sap. Shield from Sunlight (which reverts it to Heartwood Sap) and pipe to tall sunlit Sun Vines (height 5+) for Worldfruit.',
+    sunlightTransform: {
+      requires: 'sun',
+      into: W3MaterialId.HEARTWOOD_SAP,
+      chance: 0.08,
+      recipeId: 'w3-vital-decay',
+    },
   },
 
   // --- LAYER-1 KEYSTONE FRUITS (4 — Curated Stockpile Crops) ---
@@ -349,7 +343,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     hex: '#f44e60',
     stockpileCrop: true,
     description:
-      'Layer-1 sunlit fruit (1.5×). Stockpile to brew with Mooncap, or sell directly.',
+      'Stockpile sunlit fruit (1.5×). Press with Mooncap into Grove Elixir, or sell from your Stockpile.',
   },
   [W3MaterialId.MOONCAP]: {
     id: W3MaterialId.MOONCAP,
@@ -360,7 +354,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     costSum: 700, // From Humus (700)
     multiplier: 2.0,
     sellValue: 1_400,
-    density: 68,
+    density: 58,
     dispersion: 1,
     color: [186, 220, 255],
     colorJitter: 18,
@@ -368,7 +362,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     hex: '#badcff',
     stockpileCrop: true,
     description:
-      'Layer-1 shade mushroom (2×). Combine with Sunberry or ferment with Starfruit in Shade.',
+      'Light shade mushroom (2×) that bubbles upward through Humus beds. Press with Sunberry into Grove Elixir.',
   },
   [W3MaterialId.STARFRUIT]: {
     id: W3MaterialId.STARFRUIT,
@@ -387,7 +381,7 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     hex: '#fde047',
     stockpileCrop: true,
     description:
-      'Layer-1 golden fruit (4×). Sell for fast capital or stockpile for Royal Wine & Ambrosia.',
+      'Stockpile golden fruit (4×). Sell for fast capital or ferment with Grove Elixir under a Timber roof into Royal Wine.',
   },
   [W3MaterialId.WORLDFRUIT]: {
     id: W3MaterialId.WORLDFRUIT,
@@ -395,9 +389,9 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     category: 'keystone',
     behavior: 'powder',
     buyCost: null,
-    costSum: 250_731, // From Vital Sap (250,731)
+    costSum: 250_000, // From Vital Sap (250,000)
     multiplier: 5.0,
-    sellValue: 1_253_655,
+    sellValue: 1_250_000,
     density: 88,
     dispersion: 1,
     color: [251, 146, 60],
@@ -406,10 +400,10 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     hex: '#fb923c',
     stockpileCrop: true,
     description:
-      'Layer-1 grand canopy fruit (5×). Ferment with Starfruit in Shade to craft Ambrosia.',
+      'Heavy grand canopy fruit (5×). Sun-distill with Royal Wine to synthesize Ambrosia.',
   },
 
-  // --- LAYER-2 PROCESSED KEYSTONES (3 — M1 x M2) ---
+  // --- CHAINED BREWED LIQUID KEYSTONES (3 — Descending Density Ladder: 48 -> 42 -> 36) ---
   [W3MaterialId.GROVE_ELIXIR]: {
     id: W3MaterialId.GROVE_ELIXIR,
     name: 'Grove Elixir',
@@ -417,52 +411,54 @@ export const W3_MATERIALS: Record<number, WorldMaterialDef> = {
     behavior: 'liquid',
     buyCost: null,
     costSum: 730, // Sunberry (30) + Mooncap (700)
-    multiplier: 4.0, // Layer 2 (2x * 2x)
+    multiplier: 4.0,
     sellValue: 2_920,
-    density: 46,
+    density: 48,
     dispersion: 4,
     color: [74, 240, 142],
     colorJitter: 20,
     shimmer: true,
     hex: '#4af08e',
     description:
-      'Layer-2 pressed botanical infusion (4×). Rises cleanly above crushed Sunberries & Mooncaps.',
+      'Pressed botanical infusion (4×). Rises cleanly above crushed Sunberries & Mooncaps; base liquid for Royal Wine.',
   },
   [W3MaterialId.ROYAL_WINE]: {
     id: W3MaterialId.ROYAL_WINE,
     name: 'Royal Wine',
     category: 'keystone',
-    behavior: 'solid',
+    behavior: 'liquid',
     buyCost: null,
-    costSum: 12_700, // Starfruit (12,000) + Mooncap (700)
-    multiplier: 15.0, // Layer 2 (4x * 3.75x)
-    sellValue: 190_500,
-    density: 100,
-    dispersion: 0,
-    color: [192, 54, 152],
+    costSum: 12_730, // Starfruit (12,000) + Grove Elixir (730)
+    multiplier: 15.0,
+    sellValue: 190_950,
+    density: 42,
+    dispersion: 4,
+    color: [190, 24, 93],
     colorJitter: 22,
     shimmer: true,
-    hex: '#c03698',
+    hex: '#be185d',
+    sunlightTransparent: true,
     description:
-      'Layer-2 cellar-aged vintage (15×). Crystallizes when Starfruit and Mooncap ferment in Shade.',
+      'Cellar-aged vintage (15×). Ferments from Starfruit & Grove Elixir under a Timber roof and floats cleanly above Grove Elixir.',
   },
   [W3MaterialId.AMBROSIA]: {
     id: W3MaterialId.AMBROSIA,
     name: 'Ambrosia',
     category: 'keystone',
-    behavior: 'solid',
+    behavior: 'liquid',
     buyCost: null,
-    costSum: 262_731, // Worldfruit (250,731) + Starfruit (12,000)
-    multiplier: 35.0, // Layer 2 (5x * 7x)
-    sellValue: 9_195_585,
-    density: 100,
-    dispersion: 0,
-    color: [255, 215, 96],
-    colorJitter: 28,
+    costSum: 262_730, // Worldfruit (250,000) + Royal Wine (12,730)
+    multiplier: 35.0,
+    sellValue: 9_195_550,
+    density: 36,
+    dispersion: 4,
+    color: [254, 250, 224],
+    colorJitter: 26,
     shimmer: true,
-    hex: '#ffd760',
+    hex: '#fefce8',
+    sunlightTransparent: true,
     description:
-      'Grand Layer-2 synthesis (35×) uniting all 5 base materials, sunlit canopies, shaded cellars, and Collect & Replace logistics.',
+      'Sun-distilled grand nectar (35×). Floats cleanly above Royal Wine, uniting all 4 crops, Mycelium cellars, and sunlit Glasshouses.',
   },
 };
 
@@ -493,7 +489,7 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     mechanicBadge: 'Sunlight',
     chance: 0.25,
     tier: 0,
-    tip: 'Let free Wild Seed settle under open Sunlight to germinate into an anchored Sprout.',
+    tip: 'Let free Wild Seed settle on solid ground, walls, or Greenhouse Glass under open Sunlight to germinate into an anchored Sprout.',
   },
 
   // Phase 1 — Irrigation, Living Vines, First Fruit & Shade Compost
@@ -505,7 +501,7 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     kind: 'growth',
     requiresLight: 'sun',
     mechanicBadge: 'Sunlight',
-    chance: 0.55,
+    chance: 0.75,
     tier: 1,
     tip: 'Irrigate a sunlit Sprout with Rainwater to grow tall living Sun Vines upward.',
   },
@@ -517,7 +513,7 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     kind: 'growth',
     requiresLight: 'sun',
     mechanicBadge: 'Sunlight',
-    chance: 0.55,
+    chance: 0.75,
     tier: 1,
     tip: 'Continue irrigating mature sunlit Sun Vines with Rainwater to blossom detaching Sunberries (1.5×).',
   },
@@ -534,7 +530,7 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     tip: 'Wild Seed + Rainwater mixed in Shade (under canopies or walls) composts into fertile Mulch.',
   },
 
-  // Phase 2 — Shade Fungi & First Layer-2 Infusion (4x)
+  // Phase 2 — Shade Fungi & First Brew (4x)
   {
     id: 'w3-mycelium',
     a: W3MaterialId.MULCH,
@@ -555,9 +551,9 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     kind: 'growth',
     requiresLight: 'shade',
     mechanicBadge: 'Shade',
-    chance: 0.5,
+    chance: 0.75,
     tier: 2,
-    tip: 'Feed Humus to shaded Mycelium to sprout detaching Mooncaps (2×).',
+    tip: 'Pour Humus beds over shaded Mycelium to erupt buoyant Mooncaps (2×) right up through the soil.',
   },
   {
     id: 'w3-grove-elixir',
@@ -565,12 +561,12 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     b: W3MaterialId.MOONCAP,
     product: W3MaterialId.GROVE_ELIXIR,
     kind: 'reaction',
-    chance: 0.55,
+    chance: 0.6,
     tier: 2,
-    tip: 'Combine harvested Sunberries and Mooncaps to press luminous Layer-2 Grove Elixir (4×).',
+    tip: 'Combine stockpiled Sunberries and Mooncaps to press luminous liquid Grove Elixir (4×).',
   },
 
-  // Phase 3 — Greenhouse Glass, Stockpile Harvesters, Starfruit (4x) & Royal Wine (15x)
+  // Phase 3 — Greenhouse Glass, Opaque Nectar Dew, Starfruit (4x) & Timber-Roof Royal Wine (15x)
   {
     id: 'w3-starfruit',
     a: W3MaterialId.SUN_VINE,
@@ -578,44 +574,48 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     product: W3MaterialId.STARFRUIT,
     kind: 'growth',
     requiresLight: 'sun',
-    mechanicBadge: 'Sunlight',
-    chance: 0.55,
+    mechanicBadge: 'Sun · Height 4+',
+    chance: 0.75,
     tier: 3,
-    tip: 'Irrigate mature sunlit Sun Vines with Nectar Dew (stack farms with Greenhouse Glass!) to grow Starfruit (4×).',
+    tip: 'Nectar Dew blocks Sunlight — irrigate the roots of mature sunlit Sun Vines (height 4+, stacked on Greenhouse Glass) to grow Starfruit (4×).',
   },
   {
     id: 'w3-royal-wine',
     a: W3MaterialId.STARFRUIT,
-    b: W3MaterialId.MOONCAP,
+    b: W3MaterialId.GROVE_ELIXIR,
     product: W3MaterialId.ROYAL_WINE,
     kind: 'reaction',
-    requiresLight: 'shade',
-    mechanicBadge: 'Shade',
-    chance: 0.6,
+    requiresLight: 'roof-shade',
+    mechanicBadge: 'Timber Roof',
+    chance: 0.65,
     tier: 3,
-    tip: 'Ferment Starfruit and Mooncap together inside a Shaded Cellar to crystallize Royal Wine (15×).',
+    tip: 'Drop Starfruit into Grove Elixir beneath a Timber Wall roof to ferment buoyant Royal Wine (15×).',
   },
 
-  // Phase 4 — Grand Canopy & Automated Farm + Brewery (35x)
-  {
-    id: 'w3-ancient-sap',
-    a: W3MaterialId.HEARTWOOD_SAP,
-    b: W3MaterialId.HUMUS,
-    product: W3MaterialId.ANCIENT_SAP,
-    kind: 'reaction',
-    chance: 0.55,
-    tier: 4,
-    tip: 'Enrich Heartwood Sap with Humus to form dense Ancient Sap.',
-  },
+  // Phase 4 — Mycorrhizal Cellars, Sunlight Decay Hazard, Worldfruit (5x) & Sun-Distilled Ambrosia (35x)
   {
     id: 'w3-vital-sap',
-    a: W3MaterialId.ANCIENT_SAP,
-    b: W3MaterialId.MULCH,
+    a: W3MaterialId.HEARTWOOD_SAP,
+    b: W3MaterialId.MYCELIUM,
     product: W3MaterialId.VITAL_SAP,
-    kind: 'reaction',
-    chance: 0.55,
+    kind: 'aura',
+    requiresLight: 'roof-shade',
+    mechanicBadge: 'Timber Roof',
+    chance: 0.6,
     tier: 4,
-    tip: 'Blend Ancient Sap with shaded Mulch to create hyper-dense Vital Sap.',
+    tip: 'Flow heavy Heartwood Sap over living Mycelium beneath a Timber roof to catalytically enrich buoyant Vital Sap.',
+  },
+  {
+    id: 'w3-vital-decay',
+    a: W3MaterialId.VITAL_SAP,
+    b: W3MaterialId.VITAL_SAP,
+    product: W3MaterialId.HEARTWOOD_SAP,
+    kind: 'sunlight',
+    requiresLight: 'sun',
+    mechanicBadge: 'Sunlight Decay',
+    chance: 0.08,
+    tier: 4,
+    tip: 'Exposed Sunlight losslessly reverts Vital Sap back into heavier Heartwood Sap — pipe it under Timber or vine canopies.',
   },
   {
     id: 'w3-worldfruit',
@@ -625,21 +625,21 @@ export const W3_REACTIONS: WorldReactionDef[] = [
     kind: 'growth',
     requiresLight: 'sun',
     mechanicBadge: 'Sun · Height 5+',
-    chance: 0.6,
+    chance: 0.8,
     tier: 4,
-    tip: 'Irrigate tall sunlit Sun Vines (height 5+) with Vital Sap to blossom heavy Worldfruit (5×).',
+    tip: 'Pipe shaded Vital Sap to the roots of tall sunlit Sun Vines (height 5+) to blossom heavy Worldfruit (5×).',
   },
   {
     id: 'w3-ambrosia',
     a: W3MaterialId.WORLDFRUIT,
-    b: W3MaterialId.STARFRUIT,
+    b: W3MaterialId.ROYAL_WINE,
     product: W3MaterialId.AMBROSIA,
     kind: 'reaction',
-    requiresLight: 'shade',
-    mechanicBadge: 'Shade',
+    requiresLight: 'sun',
+    mechanicBadge: 'Sunlight',
     chance: 0.65,
     tier: 4,
-    tip: 'Dispense stockpiled Worldfruit and Starfruit into a Shaded Brewery to synthesize Ambrosia (35×).',
+    tip: 'Overflow Royal Wine out from under its Timber roof into Sunlight and drop in Worldfruit to distill radiant Ambrosia (35×).',
   },
 ];
 
@@ -675,7 +675,7 @@ export const W3_PHASES: WorldPhaseTier[] = [
   },
   {
     phase: 3,
-    name: 'Phase 3 — Glasshouse & Harvesters',
+    name: 'Phase 3 — Glasshouse & Drains',
     cost: 5_500_000,
     unlocksMaterials: [W3MaterialId.NECTAR_DEW],
     unlocksHardwareTab: true,
@@ -704,7 +704,7 @@ export const WORLD_3_DEF: WorldDef = {
   name: 'World 3 — Verdant Conservatory',
   shortName: 'World 3',
   badgeLabel: 'W3',
-  subtitle: 'Sunlight rays, living growth, stockpiles & botanical brewing',
+  subtitle: 'Sunlight rays, living growth, stockpiles & botanical distillation',
   themeClass: 'world-3',
   accentColor: '#4ade80',
   currencySymbol: '✿',

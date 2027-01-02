@@ -288,8 +288,6 @@ export const SPOUT_THROUGHPUT_TIERS: SpoutThroughputTier[] = [
   },
 ];
 
-export type DrainMode = 'sell' | 'stockpile';
-
 export interface DrainNode {
   id: number;
   x: number;
@@ -298,8 +296,6 @@ export interface DrainNode {
   filter: HardwareFilter;
   /** When set, collects ONLY these exact material IDs instead of using category `filter` */
   materialFilter?: CellMaterialId[];
-  /** 'sell' (default) auto-sells matching particles; 'stockpile' harvests eligible Layer-1 crops */
-  mode?: DrainMode;
   investedCost: number;
 }
 

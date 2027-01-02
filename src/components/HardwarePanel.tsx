@@ -14,7 +14,6 @@ import {
   Lock,
   MousePointerClick,
   Orbit,
-  Package,
   Pause,
   Play,
   Redo2,
@@ -31,7 +30,6 @@ import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
-  DrainMode,
   DrainNode,
   GLASS_UNLOCK_PHASE,
   GLASS_WALL_COST,
@@ -81,8 +79,6 @@ interface HardwarePanelProps {
   onSelectHardware: (target: SelectedHardware) => void;
   placementDrainFilter: HardwareFilter;
   onTogglePlacementDrainFilter: (category: MaterialCategory) => void;
-  placementDrainMode: DrainMode;
-  onSetPlacementDrainMode: (mode: DrainMode) => void;
   placementSpoutMaterial: CellMaterialId;
   onSelectPlacementSpoutMaterial: (matId: CellMaterialId) => void;
   placementRiftFilter: HardwareFilter;
@@ -93,7 +89,6 @@ interface HardwarePanelProps {
   onDowngradeDrain: (id: number) => void;
   onToggleDrainFilter: (id: number, category: MaterialCategory) => void;
   onSetDrainMaterialFilter: (id: number, mats: CellMaterialId[] | undefined) => void;
-  onSetDrainMode: (id: number, mode: DrainMode) => void;
   onRemoveDrain: (id: number) => void;
   stockpile: Record<number, number>;
   onUpgradeSpout: (id: number) => void;
@@ -145,8 +140,6 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onSelectHardware,
   placementDrainFilter,
   onTogglePlacementDrainFilter,
-  placementDrainMode,
-  onSetPlacementDrainMode,
   placementSpoutMaterial,
   onSelectPlacementSpoutMaterial,
   placementRiftFilter,
@@ -157,7 +150,6 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
   onDowngradeDrain,
   onToggleDrainFilter,
   onSetDrainMaterialFilter,
-  onSetDrainMode,
   onRemoveDrain,
   stockpile,
   onUpgradeSpout,
@@ -349,29 +341,8 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 </div>
 
                 {world.supportsStockpile && (
-                  <div className="drain-mode-header">
-                    <span className="hw-config-label">Drain Action</span>
-                    <div className="drain-mode-toggle" role="group" aria-label="Drain output mode">
-                      <button
-                        type="button"
-                        className={`drain-mode-btn ${
-                          selectedDrain.mode !== 'stockpile' ? 'active' : ''
-                        }`}
-                        onClick={() => onSetDrainMode(selectedDrain.id, 'sell')}
-                      >
-                        Sell
-                      </button>
-                      <button
-                        type="button"
-                        className={`drain-mode-btn ${
-                          selectedDrain.mode === 'stockpile' ? 'active' : ''
-                        }`}
-                        onClick={() => onSetDrainMode(selectedDrain.id, 'stockpile')}
-                        title="Harvester mode: collects Layer-1 crops into Stockpile instead of selling"
-                      >
-                        <Package size={11} /> Stockpile
-                      </button>
-                    </div>
+                  <div className="hw-config-label">
+                    Crops go to Stockpile; other matches sell directly
                   </div>
                 )}
 
@@ -1301,32 +1272,10 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
           <div className="upgrade-card hw-config-box">
             <div className="hw-config-label">
               New Drain — tap canvas to place ({formatMoney(DRAIN_BASE_COST, cur)})
+              {world.supportsStockpile
+                ? ' · crops auto-stockpile, other matches sell'
+                : ''}
             </div>
-            {world.supportsStockpile && (
-              <div className="drain-mode-header">
-                <span className="hw-config-label">Action</span>
-                <div className="drain-mode-toggle" role="group" aria-label="New drain action">
-                  <button
-                    type="button"
-                    className={`drain-mode-btn ${
-                      placementDrainMode !== 'stockpile' ? 'active' : ''
-                    }`}
-                    onClick={() => onSetPlacementDrainMode('sell')}
-                  >
-                    Sell
-                  </button>
-                  <button
-                    type="button"
-                    className={`drain-mode-btn ${
-                      placementDrainMode === 'stockpile' ? 'active' : ''
-                    }`}
-                    onClick={() => onSetPlacementDrainMode('stockpile')}
-                  >
-                    <Package size={11} /> Stockpile
-                  </button>
-                </div>
-              </div>
-            )}
             <div className="eraser-filter-pills">
               {FILTER_CATEGORIES.map((cat) => {
                 const active = placementDrainFilter[cat.key];
@@ -1487,9 +1436,7 @@ export const HardwarePanel: React.FC<HardwarePanelProps> = ({
                 >
                   <span className="hw-device-left">
                     <Filter size={13} className="hw-icon green" />
-                    <strong>
-                      {d.mode === 'stockpile' ? `Harvester #${d.id}` : `Drain #${d.id}`}
-                    </strong>
+                    <strong>Drain #{d.id}</strong>
                     <span className="tier-pill">{tier.label}</span>
                   </span>
                   <span className="hw-device-right">

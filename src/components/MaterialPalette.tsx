@@ -6,7 +6,6 @@ import {
   Lock,
   MousePointerClick,
   Orbit,
-  Package,
   Redo2,
   Slash,
   Square,
@@ -81,8 +80,6 @@ interface MaterialPaletteProps {
   magicGateClosed: [boolean, boolean, boolean];
   onToggleMagicGate: (channel: MagicWallChannel) => void;
   stockpile: Record<number, number>;
-  gridCropCount: number;
-  onHarvestStockpile: () => void;
   onSellStockpileCrop: (matId: CellMaterialId) => void;
 }
 
@@ -113,8 +110,6 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   magicGateClosed,
   onToggleMagicGate,
   stockpile,
-  gridCropCount,
-  onHarvestStockpile,
   onSellStockpileCrop,
 }) => {
   const cur = world.currencySymbol;
@@ -314,69 +309,57 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
         </div>
       )}
 
-      {/* World 3 Stockpile strip: Harvest ripe Layer-1 crops & dispense or liquidate anytime */}
-      {world.supportsStockpile &&
-        (discoveredStockpileCrops.length > 0 || gridCropCount > 0) && (
-          <div className="stockpile-strip" role="group" aria-label="Crop Stockpile">
-            <button
-              type="button"
-              className={`stockpile-harvest-btn ${gridCropCount > 0 ? 'has-crops' : ''}`}
-              disabled={gridCropCount === 0}
-              onClick={onHarvestStockpile}
-              title="Harvest all ripe Layer-1 crops on the grid into your Stockpile (Hotkey: H)"
-            >
-              <Package size={13} />
-              <span>Harvest{gridCropCount > 0 ? ` (${gridCropCount})` : ''}</span>
-            </button>
-
-            <div className="stockpile-crops">
-              {discoveredStockpileCrops.map((cropId) => {
-                const mat = world.materials[cropId];
-                if (!mat) return null;
-                const count = stockpile[cropId] ?? 0;
-                const isSelected = selectedTool === cropId;
-                return (
-                  <div
-                    key={cropId}
-                    className={`stockpile-chip ${isSelected ? 'selected' : ''} ${
-                      count === 0 ? 'empty' : ''
-                    }`}
+      {/* World 3 Stockpile strip: Dispense or liquidate harvested Layer-1 crops (Sell automatically harvests) */}
+      {world.supportsStockpile && discoveredStockpileCrops.length > 0 && (
+        <div className="stockpile-strip" role="group" aria-label="Crop Stockpile">
+          <div className="stockpile-crops">
+            {discoveredStockpileCrops.map((cropId) => {
+              const mat = world.materials[cropId];
+              if (!mat) return null;
+              const count = stockpile[cropId] ?? 0;
+              const isSelected = selectedTool === cropId;
+              return (
+                <div
+                  key={cropId}
+                  className={`stockpile-chip ${isSelected ? 'selected' : ''} ${
+                    count === 0 ? 'empty' : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    className="stockpile-paint-btn"
+                    onClick={() => onSelectTool(cropId)}
+                    title={`Paint ${mat.name} from Stockpile (Free from Stockpile · ${count} stored · Sells ${formatMoney(
+                      mat.sellValue,
+                      cur
+                    )} each)`}
                   >
+                    <span
+                      className="swatch-dot"
+                      style={{ backgroundColor: mat.hex }}
+                    />
+                    <span className="stockpile-name">{mat.name}</span>
+                    <span className="stockpile-count">×{count}</span>
+                  </button>
+                  {count > 0 && (
                     <button
                       type="button"
-                      className="stockpile-paint-btn"
-                      onClick={() => onSelectTool(cropId)}
-                      title={`Paint ${mat.name} from Stockpile (Free from Stockpile · ${count} stored · Sells ${formatMoney(
-                        mat.sellValue,
+                      className="stockpile-sell-btn"
+                      onClick={() => onSellStockpileCrop(cropId)}
+                      title={`Sell all ${count} stockpiled ${mat.name} for ${formatMoney(
+                        count * mat.sellValue,
                         cur
-                      )} each)`}
+                      )}`}
                     >
-                      <span
-                        className="swatch-dot"
-                        style={{ backgroundColor: mat.hex }}
-                      />
-                      <span className="stockpile-name">{mat.name}</span>
-                      <span className="stockpile-count">×{count}</span>
+                      Sell
                     </button>
-                    {count > 0 && (
-                      <button
-                        type="button"
-                        className="stockpile-sell-btn"
-                        onClick={() => onSellStockpileCrop(cropId)}
-                        title={`Sell all ${count} stockpiled ${mat.name} for ${formatMoney(
-                          count * mat.sellValue,
-                          cur
-                        )}`}
-                      >
-                        Sell
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        )}
+        </div>
+      )}
 
       {/* Always-visible Hardware quick selectors (only unlocked hardware) */}
       {(drainUnlocked || stoneWallUnlocked || timberUnlocked) && (

@@ -1,7 +1,6 @@
 import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
-  DrainMode,
   DrainNode,
   HardwareEraseFilter,
   HardwareFilter,
@@ -25,7 +24,9 @@ import { SoundBits } from './soundEvents';
 import { WORLD_1_DEF } from './world1';
 import {
   CellMaterialId,
+  LightCondition,
   PlantGrowthRule,
+  SunlightBits,
   WorldDef,
   WorldMaterialDef,
 } from './worlds';
@@ -60,12 +61,6 @@ export interface StepResult {
   autoSpentValue: number;
   /** Bitmask of active physical actions and phase changes on this tick (SoundBits) */
   soundMask: number;
-}
-
-export interface HarvestResult {
-  collected: number;
-  totalValue: number;
-  breakdown: Array<{ materialId: CellMaterialId; count: number; value: number }>;
 }
 
 export interface PaintResult {
@@ -126,6 +121,7 @@ export type HardwarePickResult =
 export interface SellResult {
   totalValue: number;
   particlesSold: number;
+  harvestedCrops?: number;
   breakdown: Array<{ materialId: CellMaterialId; count: number; value: number }>;
 }
 
@@ -256,8 +252,10 @@ export class DustSimulation {
 
   /**
    * Recomputes top-down sunlight rays column by column (zero allocations).
+   * Encodes `SunlightBits.LIT` (bit 0) for open Sunlight and `SunlightBits.ROOF_SHADE` (bit 1)
+   * for structural shade cast by opaque walls (Timber/Stone).
    * Empty cells, Greenhouse Glass, Grates, and sunlightTransparent liquids pass rays through;
-   * opaque walls (Timber/Stone) and opaque particles absorb the ray and cast shade below.
+   * opaque walls block rays and cast structural roof shade below; opaque particles cast shade below.
    */
   recomputeSunlight(): void {
     if (!this.world.supportsSunlight) return;
@@ -270,6 +268,7 @@ export class DustSimulation {
     const materials = this.world.materials;
     for (let x = 0; x < w; x++) {
       let lit = 1;
+      let roofShaded = 0;
       for (let y = 0; y < h; y++) {
         const idx = y * w + x;
         const wt = walls[idx];
@@ -279,11 +278,12 @@ export class DustSimulation {
           wt !== WallType.GRATE &&
           wallSolid[wt] !== 0
         ) {
-          sun[idx] = 0;
+          sun[idx] = SunlightBits.ROOF_SHADE;
           lit = 0;
+          roofShaded = SunlightBits.ROOF_SHADE;
           continue;
         }
-        sun[idx] = lit;
+        sun[idx] = (lit !== 0 ? SunlightBits.LIT : 0) | roofShaded;
         if (lit !== 0) {
           const mat = cells[idx];
           if (mat !== 0 && !materials[mat]?.sunlightTransparent) {
@@ -293,6 +293,21 @@ export class DustSimulation {
       }
     }
     this.sunlightDirty = false;
+  }
+
+  isLit(idx: number): boolean {
+    return (this.sunlight[idx] & SunlightBits.LIT) !== 0;
+  }
+
+  isRoofShaded(idx: number): boolean {
+    return (this.sunlight[idx] & SunlightBits.ROOF_SHADE) !== 0;
+  }
+
+  private matchesLight(idx: number, req: LightCondition): boolean {
+    const bits = this.sunlight[idx];
+    if (req === 'sun') return (bits & SunlightBits.LIT) !== 0;
+    if (req === 'roof-shade') return (bits & SunlightBits.ROOF_SHADE) !== 0;
+    return (bits & SunlightBits.LIT) === 0;
   }
 
   isStockpileMaterial(mat: CellMaterialId): boolean {
@@ -346,47 +361,6 @@ export class DustSimulation {
         this.stockpile[id] = val;
       }
     }
-  }
-
-  /**
-   * Sweeps ripe Layer-1 Keystone crops from the grid directly into the Stockpile
-   * (100% net-worth conserving: grid value drops by V, stockpile value rises by V).
-   */
-  harvestStockpile(materialId?: CellMaterialId): HarvestResult {
-    const breakdown: HarvestResult['breakdown'] = [];
-    if (!this.world.supportsStockpile) {
-      return { collected: 0, totalValue: 0, breakdown };
-    }
-    const matCount = this.world.materialCount;
-    const materials = this.world.materials;
-    const harvestedByMat = new Uint32Array(matCount);
-    let collected = 0;
-    let totalValue = 0;
-
-    for (let i = 0; i < this.cells.length; i++) {
-      const mat = this.cells[i];
-      if (mat === 0 || !this.isStockpileMaterial(mat)) continue;
-      if (materialId !== undefined && mat !== materialId) continue;
-
-      this.setCell(i, 0);
-      this.flash[i] = 140;
-      this.stockpile[mat]++;
-      harvestedByMat[mat]++;
-      collected++;
-      totalValue += materials[mat]?.sellValue ?? 0;
-    }
-
-    for (const id of this.world.stockpileMaterialIds) {
-      const count = harvestedByMat[id];
-      if (count > 0) {
-        breakdown.push({
-          materialId: id,
-          count,
-          value: count * (materials[id]?.sellValue ?? 0),
-        });
-      }
-    }
-    return { collected, totalValue, breakdown };
   }
 
   /**
@@ -1652,22 +1626,18 @@ export class DustSimulation {
     x: number,
     y: number,
     filter: HardwareFilter,
-    availableFunds: number,
-    mode: DrainMode = 'sell'
+    availableFunds: number
   ): { node: DrainNode; spent: number } | null {
     if (!this.inBounds(x, y)) return null;
     if (availableFunds < DRAIN_BASE_COST) return null;
     if (this.hasNodeNear(x, y, 2)) return null;
 
-    const effectiveMode: DrainMode =
-      mode === 'stockpile' && this.world.supportsStockpile ? 'stockpile' : 'sell';
     const node: DrainNode = {
       id: this.getLowestAvailableId(this.drains),
       x,
       y,
       sizeLevel: 0,
       filter: { ...filter },
-      mode: effectiveMode,
       investedCost: DRAIN_BASE_COST,
     };
     this.drains.push(node);
@@ -1737,14 +1707,6 @@ export class DustSimulation {
     const drain = this.drains.find((d) => d.id === id);
     if (!drain) return false;
     drain.materialFilter = materialFilter ? Array.from(new Set(materialFilter)) : undefined;
-    return true;
-  }
-
-  setDrainMode(id: number, mode: DrainMode): boolean {
-    if (mode === 'stockpile' && !this.world.supportsStockpile) return false;
-    const drain = this.drains.find((d) => d.id === id);
-    if (!drain) return false;
-    drain.mode = mode;
     return true;
   }
 
@@ -2085,15 +2047,14 @@ export class DustSimulation {
       }
     }
 
-    // Pass 3: Filtered Drains (instant collection every tick: Sell or Harvester Stockpile)
+    // Pass 3: Filtered Drains (instant collection every tick: Stockpile Layer-1 crops, Sell everything else)
     let autoSoldValue = 0;
     let autoSoldParticles = 0;
     let autoStockpiledParticles = 0;
     const drains = this.drains;
+    const supportsStockpile = this.world.supportsStockpile;
     for (let dIdx = 0; dIdx < drains.length; dIdx++) {
       const drain = drains[dIdx];
-      const isHarvester =
-        drain.mode === 'stockpile' && this.world.supportsStockpile;
       const tier = DRAIN_SIZE_TIERS[drain.sizeLevel] ?? DRAIN_SIZE_TIERS[0];
       const r = tier.radius;
       const rSq = (r + 0.35) * (r + 0.35);
@@ -2113,8 +2074,6 @@ export class DustSimulation {
           const mat = this.cells[idx];
           if (mat === 0) continue;
 
-          if (isHarvester && !this.isStockpileMaterial(mat)) continue;
-
           const def = materials[mat];
           if (!def) continue;
           if (mf !== undefined) {
@@ -2130,7 +2089,7 @@ export class DustSimulation {
             continue;
           }
 
-          if (isHarvester) {
+          if (supportsStockpile && this.isStockpileMaterial(mat)) {
             this.stockpile[mat]++;
             autoStockpiledParticles++;
           } else {
@@ -2303,13 +2262,16 @@ export class DustSimulation {
     rule: NonNullable<WorldMaterialDef['sunlightTransform']>,
     stamp: number
   ): boolean {
-    const lit = this.sunlight[idx] !== 0;
-    if (rule.requires === 'sun' ? !lit : lit) return false;
+    if (!this.matchesLight(idx, rule.requires)) return false;
     if (rule.requireSupported) {
       if (this.dropDist[idx] > 0) return false;
       if (y < this.height - 1) {
         const belowIdx = (y + 1) * this.width + x;
-        if (this.cells[belowIdx] === 0 && !this.isBlockedWall(belowIdx)) {
+        const belowMat = this.cells[belowIdx];
+        const belowSolid =
+          this.isBlockedWall(belowIdx) ||
+          (belowMat !== 0 && this.world.materials[belowMat]?.behavior === 'solid');
+        if (!belowSolid) {
           return false;
         }
       }
@@ -2318,7 +2280,11 @@ export class DustSimulation {
     this.setCell(idx, rule.into);
     this.flash[idx] = 240;
     this.updated[idx] = stamp;
-    this.soundMask |= SoundBits.PLANT_GROW;
+    const targetDef = this.world.materials[rule.into];
+    this.soundMask |=
+      targetDef?.behavior === 'solid'
+        ? SoundBits.PLANT_GROW
+        : SoundBits.REACT_TO_LIQUID;
     this.recordFormed(rule.into, rule.recipeId);
     return true;
   }
@@ -2452,7 +2418,7 @@ export class DustSimulation {
           const py = (pIdx / w) | 0;
           if (py > minY + 1) continue;
           const px = pIdx - py * w;
-          const pLit = sun[pIdx] !== 0;
+          const pLit = (sun[pIdx] & SunlightBits.LIT) !== 0;
 
           for (let s = 0; s < 3; s++) {
             const sdx = s === 0 ? 0 : s === 1 ? -1 : 1;
@@ -2461,7 +2427,7 @@ export class DustSimulation {
             if (sx < 0 || sx >= w || sy < 0) continue;
             const sIdx = sy * w + sx;
             if (cells[sIdx] !== 0 || this.isBlockedWall(sIdx)) continue;
-            const sLit = sun[sIdx] !== 0;
+            const sLit = (sun[sIdx] & SunlightBits.LIT) !== 0;
             if (needsSun ? !pLit && !sLit : pLit || sLit) continue;
 
             // Prefer top-most tips, mostly upright with occasional 1px organic branching
@@ -2511,7 +2477,7 @@ export class DustSimulation {
           const py = (pIdx / w) | 0;
           if (needsSun && py > minY + 2) continue;
           const px = pIdx - py * w;
-          const pLit = sun[pIdx] !== 0;
+          const pLit = (sun[pIdx] & SunlightBits.LIT) !== 0;
           if (!needsSun && pLit) continue;
 
           for (let d = 0; d < 8; d++) {
@@ -2522,7 +2488,7 @@ export class DustSimulation {
             if (fx < 0 || fx >= w || fy < 0 || fy >= h) continue;
             const fIdx = fy * w + fx;
             if (cells[fIdx] !== 0 || this.isBlockedWall(fIdx)) continue;
-            const fLit = sun[fIdx] !== 0;
+            const fLit = (sun[fIdx] & SunlightBits.LIT) !== 0;
             if (needsSun ? !pLit && !fLit : fLit) continue;
 
             // Sunlit fruits prefer side/shoulder cells so ripe berries immediately tumble off;
@@ -2562,6 +2528,21 @@ export class DustSimulation {
           }
           return true;
         }
+
+        // In-place fallback (e.g., shaded Mycelium erupting Mooncaps inside buried Humus beds)
+        if (
+          matchedRule.inPlaceFallback &&
+          this.matchesLight(nIdx, matchedRule.requiresLight)
+        ) {
+          this.setCell(nIdx, matchedRule.fruitId);
+          this.flash[nIdx] = 255;
+          this.updated[nIdx] = stamp;
+          this.soundMask |= SoundBits.PLANT_GROW;
+          if (matchedRule.fruitRecipeId) {
+            this.recordFormed(matchedRule.fruitId, matchedRule.fruitRecipeId);
+          }
+          return true;
+        }
       }
     }
 
@@ -2589,6 +2570,13 @@ export class DustSimulation {
       const tIdx = ny * this.width + nx;
       if (this.isBlockedWall(tIdx)) continue;
       if (this.cells[tIdx] !== aura.from) continue;
+      if (
+        aura.requiresLight &&
+        this.world.supportsSunlight &&
+        !this.matchesLight(tIdx, aura.requiresLight)
+      ) {
+        continue;
+      }
 
       if (Math.random() < aura.chance) {
         this.setCell(tIdx, aura.to);
@@ -2653,9 +2641,11 @@ export class DustSimulation {
 
       if (rule.requiresLight && this.world.supportsSunlight) {
         if (rule.requiresLight === 'sun') {
-          if (this.sunlight[idx] === 0 && this.sunlight[nIdx] === 0) continue;
+          if (!this.isLit(idx) && !this.isLit(nIdx)) continue;
+        } else if (rule.requiresLight === 'roof-shade') {
+          if (!this.isRoofShaded(idx) || !this.isRoofShaded(nIdx)) continue;
         } else {
-          if (this.sunlight[idx] !== 0 || this.sunlight[nIdx] !== 0) continue;
+          if (this.isLit(idx) || this.isLit(nIdx)) continue;
         }
       }
 
@@ -3279,10 +3269,16 @@ export class DustSimulation {
 
   /**
    * Sells loose materials matching `filter` (or exact `materialFilter` when set) while leaving
-   * placed hardware intact. When both filters are omitted (or all categories are enabled without
-   * `materialFilter`), clears all loose materials.
+   * placed hardware intact. When `options.harvestStockpileCrops` is true in a Stockpile world,
+   * matching Layer-1 Stockpile crops are routed into the Stockpile instead of sold for cash.
    */
-  sellAll(filter?: EraserFilter, materialFilter?: CellMaterialId[]): SellResult {
+  sellAll(
+    filter?: EraserFilter,
+    materialFilter?: CellMaterialId[],
+    options?: { harvestStockpileCrops?: boolean }
+  ): SellResult {
+    const harvestCrops =
+      Boolean(options?.harvestStockpileCrops) && this.world.supportsStockpile;
     const sellAllCategories =
       materialFilter === undefined &&
       (!filter || (filter.base && filter.intermediate && filter.keystone));
@@ -3291,10 +3287,13 @@ export class DustSimulation {
 
     let totalValue = 0;
     let particlesSold = 0;
+    let harvestedCrops = 0;
     const breakdown: SellResult['breakdown'] = [];
 
     if (materialFilter !== undefined && materialFilter.length === 0) {
-      return { totalValue, particlesSold, breakdown };
+      return harvestCrops
+        ? { totalValue, particlesSold, harvestedCrops, breakdown }
+        : { totalValue, particlesSold, breakdown };
     }
 
     if (sellAllCategories) {
@@ -3302,10 +3301,15 @@ export class DustSimulation {
         const matId = id;
         const count = this.counts[id];
         if (count > 0) {
-          const value = count * materials[id].sellValue;
-          totalValue += value;
-          particlesSold += count;
-          breakdown.push({ materialId: matId, count, value });
+          if (harvestCrops && this.isStockpileMaterial(matId)) {
+            this.stockpile[matId] += count;
+            harvestedCrops += count;
+          } else {
+            const value = count * materials[id].sellValue;
+            totalValue += value;
+            particlesSold += count;
+            breakdown.push({ materialId: matId, count, value });
+          }
         }
       }
 
@@ -3318,7 +3322,8 @@ export class DustSimulation {
       this.teleported.fill(0);
       this.counts.fill(0);
       this.counts[0] = this.capacity;
-      if (particlesSold > 0) {
+      if (particlesSold > 0 || harvestedCrops > 0) {
+        this.sunlightDirty = true;
         this._renderVersion++;
       }
     } else {
@@ -3336,9 +3341,14 @@ export class DustSimulation {
 
         this.setCell(i, 0);
         this.flash[i] = 0;
-        soldByMat[matId]++;
-        particlesSold++;
-        totalValue += def.sellValue;
+        if (harvestCrops && this.isStockpileMaterial(matId)) {
+          this.stockpile[matId]++;
+          harvestedCrops++;
+        } else {
+          soldByMat[matId]++;
+          particlesSold++;
+          totalValue += def.sellValue;
+        }
       }
 
       for (let id = 1; id < matCount; id++) {
@@ -3355,7 +3365,9 @@ export class DustSimulation {
     }
 
     breakdown.sort((a, b) => b.value - a.value);
-    return { totalValue, particlesSold, breakdown };
+    return harvestCrops
+      ? { totalValue, particlesSold, harvestedCrops, breakdown }
+      : { totalValue, particlesSold, breakdown };
   }
 
   /**
@@ -3556,10 +3568,6 @@ export class DustSimulation {
         sizeLevel: Math.max(0, Math.min(DRAIN_SIZE_TIERS.length - 1, d.sizeLevel)),
         filter: { ...d.filter },
         materialFilter: d.materialFilter ? [...d.materialFilter] : undefined,
-        mode:
-          d.mode === 'stockpile' && this.world.supportsStockpile
-            ? 'stockpile'
-            : 'sell',
       }));
 
     this.spouts = spouts
@@ -3650,7 +3658,7 @@ export class DustSimulation {
         // Sunlight-transparent Greenhouse Glass (solid to particles, lets Sunlight straight through)
         if (wt === WallType.GLASS) {
           const pane = ((x + y) & 3) === 0;
-          const litBoost = hasSunlight && sun[idx] !== 0 ? 22 : 0;
+          const litBoost = hasSunlight && (sun[idx] & SunlightBits.LIT) !== 0 ? 22 : 0;
           const r = Math.min(255, (pane ? 158 : 108) + litBoost);
           const g = Math.min(255, (pane ? 226 : 186) + litBoost);
           const b = Math.min(255, (pane ? 236 : 206) + (litBoost >> 1));
@@ -3711,12 +3719,19 @@ export class DustSimulation {
             b = bgOdd[2];
           }
 
-          // Subtle warm top-down Sunlight beam tint on sunlit empty cells (makes Sun vs. Shade readable)
-          if (hasSunlight && sun[idx] !== 0) {
-            const rayShimmer = ((x + (y >> 2)) & 3) === 0 ? 4 : 0;
-            r = Math.min(255, r + 15 + rayShimmer);
-            g = Math.min(255, g + 16 + rayShimmer);
-            b = Math.min(255, b + 5);
+          // Subtle warm top-down Sunlight beam tint on sunlit empty cells & cooler cellar tint under Timber roofs
+          if (hasSunlight) {
+            const sBits = sun[idx];
+            if ((sBits & SunlightBits.LIT) !== 0) {
+              const rayShimmer = ((x + (y >> 2)) & 3) === 0 ? 4 : 0;
+              r = Math.min(255, r + 15 + rayShimmer);
+              g = Math.min(255, g + 16 + rayShimmer);
+              b = Math.min(255, b + 5);
+            } else if ((sBits & SunlightBits.ROOF_SHADE) !== 0) {
+              r = Math.max(0, r - 3);
+              g = Math.max(0, g - 3);
+              b = Math.min(255, b + 2);
+            }
           }
 
           // Open Magic Wall: faint translucent dashed tint so gate layout stays visible

@@ -199,5 +199,5 @@ Informed by full World 3 playtesting ([world3.md](./world3.md) and `docs/world-3
 - [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$1T portal, 3-color Magic Walls)
 - [x] **Phase 2.3** — World 2 iteration (Moonstone Phase 0 starter + Quicksilver Phase 2 liquid, smoothed Phase 0–3 aura/leyline pacing, normalized timer-free Magic Walls, and Phase 4 filtered & upgradeable Arcane Rifts preserving `dropDist`)
 - [x] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)
-- [ ] **Phase 3.2** — World 3 iteration (Unified Sell/Harvest & Drains-only, solid-supported germination, Mooncap soil eruption, opaque Nectar Dew + Glass trellises, chained liquid distillery `Grove Elixir → Timber-roof Royal Wine → Sunlit Ambrosia`, Mycorrhizal `Heartwood Sap → Vital Sap` with lossless Sunlight decay hazard & palette refresh)
+- [x] **Phase 3.2** — World 3 iteration (Unified Sell/Harvest & Drains-only, solid-supported germination, Mooncap soil eruption, opaque Nectar Dew + Glass trellises, chained liquid distillery `Grove Elixir → Timber-roof Royal Wine → Sunlit Ambrosia`, Mycorrhizal `Heartwood Sap → Vital Sap` with lossless Sunlight decay hazard & palette refresh)
 - [ ] **Cross-World Hardware Polish** — High-tier Spout throughput regulation *(Worlds 1, 2 & 3)*

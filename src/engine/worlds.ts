@@ -23,7 +23,16 @@ export interface WorldCanvasBg {
   odd: [number, number, number];
 }
 
-export type LightCondition = 'sun' | 'shade';
+export type LightCondition = 'sun' | 'shade' | 'roof-shade';
+
+/** Bitmask values stored inside flat `sunlight: Uint8Array` (zero extra buffers). */
+export const SunlightBits = {
+  SHADE: 0,
+  /** Cell receives open top-down Sunlight (unblocked by walls or opaque particles). */
+  LIT: 1,
+  /** Cell sits under an opaque structural wall (e.g. Timber Wall). */
+  ROOF_SHADE: 2,
+} as const;
 
 export interface PlantGrowthRule {
   /** Nutrient material absorbed by this living plant */
@@ -46,6 +55,8 @@ export interface PlantGrowthRule {
   requireMaterialInFamily?: number;
   /** Probability per tick check when nutrient touches the plant (0..1) */
   chance: number;
+  /** When true and no adjacent empty air cell is open, converts the consumed nutrient cell in-place */
+  inPlaceFallback?: boolean;
   /** Recipe ID recorded when growing stem */
   stemRecipeId?: string;
   /** Recipe ID recorded when blossoming fruit */
@@ -78,6 +89,8 @@ export interface WorldMaterialDef extends Omit<MaterialDef, 'id'> {
     to: number;
     chance: number;
     recipeId: string;
+    /** Optional light condition required at the transmuted particle */
+    requiresLight?: LightCondition;
   };
   /** Whether top-down sunlight passes through this material without being blocked */
   sunlightTransparent?: boolean;

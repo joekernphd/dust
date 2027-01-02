@@ -36,7 +36,6 @@ import {
   DRAIN_BASE_COST,
   DRAIN_SIZE_TIERS,
   DRAIN_UNLOCK_PHASE,
-  DrainMode,
   DrainNode,
   GLASS_UNLOCK_PHASE,
   GLASS_WALL_COST,
@@ -84,6 +83,7 @@ import {
   decodeGrid,
   encodeGrid,
   exportSavedGameJson,
+  getWorldSchemaVersion,
   loadMultiWorldGame,
   parseSavedAppStateJson,
   saveMultiWorldGame,
@@ -357,7 +357,6 @@ export const App: React.FC = () => {
   const [stockpile, setStockpile] = useState<Record<number, number>>(() =>
     simRef.current.getStockpileSnapshot()
   );
-  const [placementDrainMode, setPlacementDrainMode] = useState<DrainMode>('sell');
   const [magicGateClosed, setMagicGateClosed] = useState<[boolean, boolean, boolean]>(
     () => [
       simRef.current.isMagicGateClosed(0),
@@ -485,6 +484,7 @@ export const App: React.FC = () => {
         overrides?.maxWorkspaceLevel ?? maxWorkspaceLevel
       );
       return {
+        schemaVersion: getWorldSchemaVersion(sim.world),
         money: overrides?.money ?? moneyRef.current,
         lifetimeEarned: overrides?.lifetimeEarned ?? lifetimeEarnedRef.current,
         totalSoldParticles:
@@ -736,7 +736,6 @@ export const App: React.FC = () => {
       };
       setSellFilterOpen(false);
       setSelectedTool(nextWorldDef.starterMaterialId);
-      setPlacementDrainMode('sell');
       setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
       setPendingRiftIn(null);
       setSelectedHardware(null);
@@ -924,8 +923,7 @@ export const App: React.FC = () => {
         x,
         y,
         placementDrainFilter,
-        moneyRef.current,
-        placementDrainMode
+        moneyRef.current
       );
       if (!res) {
         showToast('Too close to another device', '#fb923c');
@@ -943,37 +941,12 @@ export const App: React.FC = () => {
     },
     [
       placementDrainFilter,
-      placementDrainMode,
       cur,
       showToast,
       syncHardwareSnapshots,
       persistNow,
     ]
   );
-
-  const handleSetDrainMode = useCallback(
-    (id: number, mode: DrainMode) => {
-      if (!simRef.current.setDrainMode(id, mode)) return;
-      syncHardwareSnapshots();
-      persistNow();
-    },
-    [syncHardwareSnapshots, persistNow]
-  );
-
-  const handleHarvestStockpile = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim.world.supportsStockpile) return;
-    const res = sim.harvestStockpile();
-    if (res.collected === 0) return;
-    soundEngine.playHardwarePlace();
-    setStockpile(sim.getStockpileSnapshot());
-    setSummary(sim.getSummary());
-    showToast(
-      `Harvested ${res.collected.toLocaleString()} crops into Stockpile`,
-      sim.world.accentColor
-    );
-    persistNow();
-  }, [showToast, persistNow]);
 
   const handleSellStockpileCrop = useCallback(
     (matId: CellMaterialId) => {
@@ -1504,15 +1477,6 @@ export const App: React.FC = () => {
   const hardwareTabUnlocked =
     drainUnlocked || magicWallsUnlocked || stoneWallUnlocked || timberUnlocked;
 
-  const gridCropCount = useMemo(() => {
-    if (!world.supportsStockpile) return 0;
-    let total = 0;
-    for (const cropId of world.stockpileMaterialIds) {
-      total += summary.counts[cropId] ?? 0;
-    }
-    return total;
-  }, [world, summary]);
-
   const effectiveSellHardwareFilter = useMemo<HardwareEraseFilter>(
     () => ({
       drain: drainUnlocked && sellHardwareFilter.drain,
@@ -1534,15 +1498,21 @@ export const App: React.FC = () => {
   );
 
   const handleSellWorkspace = useCallback(() => {
-    const result = simRef.current.sellAll(sellFilter, sellMaterialFilter);
-    const hwResult = simRef.current.sellHardware(effectiveSellHardwareFilter);
+    const sim = simRef.current;
+    const result = sim.sellAll(sellFilter, sellMaterialFilter, {
+      harvestStockpileCrops: true,
+    });
+    const hwResult = sim.sellHardware(effectiveSellHardwareFilter);
     const totalRefund = result.totalValue + hwResult.refunded;
+    const harvestedCrops = result.harvestedCrops ?? 0;
     const hwRemovedCount =
       hwResult.removedWalls +
       hwResult.removedDrains +
       hwResult.removedSpouts +
       hwResult.removedRifts;
-    if (result.particlesSold === 0 && hwRemovedCount === 0) return;
+    if (result.particlesSold === 0 && harvestedCrops === 0 && hwRemovedCount === 0) {
+      return;
+    }
 
     const nextMoney = moneyRef.current + totalRefund;
     moneyRef.current = nextMoney;
@@ -1554,14 +1524,27 @@ export const App: React.FC = () => {
     setMoney(nextMoney);
     setLifetimeEarned(nextLifetime);
     setTotalSoldParticles(nextSold);
+    if (harvestedCrops > 0) {
+      setStockpile(sim.getStockpileSnapshot());
+    }
     if (hwRemovedCount > 0) {
       syncHardwareSnapshots();
     } else {
-      setSummary(simRef.current.getSummary());
+      setSummary(sim.getSummary());
     }
-    setSellPop({ id: Date.now(), amount: totalRefund });
     if (totalRefund > 0) {
+      setSellPop({ id: Date.now(), amount: totalRefund });
       soundEngine.playSell();
+    } else if (harvestedCrops > 0) {
+      soundEngine.playHardwarePlace();
+    }
+    if (harvestedCrops > 0 && totalRefund === 0) {
+      showToast(
+        phase <= 1
+          ? `Harvested ${harvestedCrops.toLocaleString()} crops to Stockpile — click Sell on a crop to cash out`
+          : `Harvested ${harvestedCrops.toLocaleString()} crops into Stockpile`,
+        sim.world.accentColor
+      );
     }
 
     persistNow({
@@ -1573,6 +1556,8 @@ export const App: React.FC = () => {
     sellFilter,
     sellMaterialFilter,
     effectiveSellHardwareFilter,
+    phase,
+    showToast,
     syncHardwareSnapshots,
     persistNow,
   ]);
@@ -2003,7 +1988,6 @@ export const App: React.FC = () => {
     setSellHardwareFilter({ ...DEFAULT_HARDWARE_ERASE_FILTER });
     setSellFilterOpen(false);
     setPlacementDrainFilter({ ...DEFAULT_DRAIN_FILTER });
-    setPlacementDrainMode('sell');
     setPlacementRiftFilter({ ...DEFAULT_RIFT_FILTER });
     setPendingRiftIn(null);
     setPlacementSpoutMaterial(defaultWorldDef.starterMaterialId);
@@ -2160,7 +2144,6 @@ export const App: React.FC = () => {
         setSettingsOpen(false);
         setResetTaps(0);
         setSelectedTool(nextWorldDef.starterMaterialId);
-        setPlacementDrainMode('sell');
         setPlacementSpoutMaterial(nextWorldDef.starterMaterialId);
         setPendingRiftIn(null);
         setSelectedHardware(null);
@@ -2272,12 +2255,6 @@ export const App: React.FC = () => {
         e.preventDefault();
         handleSellWorkspace();
       } else if (
-        world.supportsStockpile &&
-        (e.key === 'h' || e.key === 'H')
-      ) {
-        e.preventDefault();
-        handleHarvestStockpile();
-      } else if (
         magicWallsUnlocked &&
         phase >= MAGIC_WALL_META[0].unlockPhase &&
         (e.key === 'z' || e.key === 'Z')
@@ -2318,7 +2295,6 @@ export const App: React.FC = () => {
     handleRedoWalls,
     handleNudgeHardware,
     handleSellWorkspace,
-    handleHarvestStockpile,
     handleToggleMagicGate,
   ]);
 
@@ -2386,6 +2362,7 @@ export const App: React.FC = () => {
 
   let filteredSellValue = 0;
   let filteredSellCount = 0;
+  let filteredHarvestCount = 0;
   for (const mat of world.allNonEmptyMaterials) {
     if (sellMaterialFilter !== undefined) {
       if (!sellMaterialFilter.includes(mat.id)) continue;
@@ -2395,7 +2372,11 @@ export const App: React.FC = () => {
     const c = summary.counts[mat.id] ?? 0;
     if (c > 0) {
       filteredSellCount += c;
-      filteredSellValue += c * mat.sellValue;
+      if (world.supportsStockpile && world.stockpileMaterialIds.includes(mat.id)) {
+        filteredHarvestCount += c;
+      } else {
+        filteredSellValue += c * mat.sellValue;
+      }
     }
   }
   if (effectiveSellHardwareFilter.drain && drains.length > 0) {
@@ -2417,9 +2398,15 @@ export const App: React.FC = () => {
 
   const hoverReadout = (() => {
     if (!hoverInspect) return null;
-    const { x, y, materialId, wallType, sunlit, hardware } = hoverInspect;
+    const { x, y, materialId, wallType, sunlit, roofShaded, hardware } = hoverInspect;
     const lightTag =
-      sunlit !== undefined ? (sunlit ? ' · Sun' : ' · Shade') : '';
+      sunlit !== undefined
+        ? sunlit
+          ? ' · Sun'
+          : roofShaded
+            ? ' · Roof Shade'
+            : ' · Shade'
+        : '';
     if (hardware) {
       if (hardware.kind === 'drain') {
         const d = drains.find((item) => item.id === hardware.id);
@@ -2439,8 +2426,7 @@ export const App: React.FC = () => {
                 ]
                   .filter(Boolean)
                   .join('/') || 'Off';
-          const prefix = d.mode === 'stockpile' ? `Harvester #${d.id}` : `Drain #${d.id}`;
-          return `${prefix} · ${f} · ${tier.label} @ (${d.x},${d.y})`;
+          return `Drain #${d.id} · ${f} · ${tier.label} @ (${d.x},${d.y})`;
         }
       } else if (hardware.kind === 'spout') {
         const s = spouts.find((item) => item.id === hardware.id);
@@ -2500,7 +2486,7 @@ export const App: React.FC = () => {
       return `${m.name} (${formatMoney(m.sellValue, cur)})${lightTag} @ (${x},${y})`;
     }
     if (sunlit !== undefined) {
-      return `${sunlit ? 'Sunlight' : 'Shade'} @ (${x},${y})`;
+      return `${sunlit ? 'Sunlight' : roofShaded ? 'Roof Shade' : 'Shade'} @ (${x},${y})`;
     }
     return null;
   })();
@@ -2636,14 +2622,30 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className={`sell-cta ${filteredSellValue > 0 ? 'ready' : ''}`}
+            className={`sell-cta ${
+              filteredSellValue > 0 || filteredHarvestCount > 0 ? 'ready' : ''
+            }`}
             disabled={filteredSellCount === 0}
             onClick={handleSellWorkspace}
-            title="Sell materials matching your Sell filter (S)"
+            title={
+              world.supportsStockpile
+                ? 'Sell materials matching your Sell filter (S) · Layer-1 crops harvest into Stockpile'
+                : 'Sell materials matching your Sell filter (S)'
+            }
           >
             <span>Sell</span>
             <strong className="sell-cta-val">
-              {formatMoney(filteredSellValue, cur)}
+              {filteredSellValue > 0
+                ? formatMoney(filteredSellValue, cur)
+                : filteredHarvestCount > 0
+                  ? `+${filteredHarvestCount.toLocaleString()} crops`
+                  : formatMoney(0, cur)}
+              {filteredSellValue > 0 && filteredHarvestCount > 0 && (
+                <span className="sell-cta-harvest">
+                  {' '}
+                  +{filteredHarvestCount.toLocaleString()}
+                </span>
+              )}
             </strong>
           </button>
         </div>
@@ -3245,7 +3247,13 @@ export const App: React.FC = () => {
                             <span>{matB.name}</span>
                             {rule.requiresLight && (
                               <span className="op">
-                                ({rule.requiresLight === 'sun' ? 'Sun' : 'Shade'})
+                                (
+                                {rule.requiresLight === 'sun'
+                                  ? 'Sun'
+                                  : rule.requiresLight === 'roof-shade'
+                                    ? 'Timber Roof'
+                                    : 'Shade'}
+                                )
                               </span>
                             )}
                           </>
@@ -3328,8 +3336,6 @@ export const App: React.FC = () => {
               magicGateClosed={magicGateClosed}
               onToggleMagicGate={handleToggleMagicGate}
               stockpile={stockpile}
-              gridCropCount={gridCropCount}
-              onHarvestStockpile={handleHarvestStockpile}
               onSellStockpileCrop={handleSellStockpileCrop}
             />
           </div>
@@ -3424,8 +3430,6 @@ export const App: React.FC = () => {
                 onSelectHardware={setSelectedHardware}
                 placementDrainFilter={placementDrainFilter}
                 onTogglePlacementDrainFilter={handleTogglePlacementDrainFilter}
-                placementDrainMode={placementDrainMode}
-                onSetPlacementDrainMode={setPlacementDrainMode}
                 placementSpoutMaterial={placementSpoutMaterial}
                 onSelectPlacementSpoutMaterial={setPlacementSpoutMaterial}
                 placementRiftFilter={placementRiftFilter}
@@ -3436,7 +3440,6 @@ export const App: React.FC = () => {
                 onDowngradeDrain={handleDowngradeDrain}
                 onToggleDrainFilter={handleToggleDrainFilter}
                 onSetDrainMaterialFilter={handleSetDrainMaterialFilter}
-                onSetDrainMode={handleSetDrainMode}
                 onRemoveDrain={handleRemoveDrain}
                 stockpile={stockpile}
                 onUpgradeSpout={handleUpgradeSpout}

@@ -33,9 +33,11 @@ const RecipeCard: React.FC<{
   const isDropCharge = rule.kind === 'drop-charge';
   const isAura = rule.kind === 'aura';
   const isSunlight = rule.kind === 'sunlight';
+  const isSunlightDecay = isSunlight && prod.category === 'base';
   const isGrowth = rule.kind === 'growth';
   const needsSun = rule.requiresLight === 'sun';
-  const needsShade = rule.requiresLight === 'shade';
+  const needsRoofShade = rule.requiresLight === 'roof-shade';
+  const needsShade = rule.requiresLight === 'shade' || needsRoofShade;
 
   return (
     <div
@@ -77,7 +79,8 @@ const RecipeCard: React.FC<{
               {(needsSun || needsShade) && (
                 <span className="mechanic-inline-badge">
                   {needsSun ? <Sun size={10} /> : <Moon size={10} />}
-                  {rule.mechanicBadge ?? (needsSun ? 'Sunlight' : 'Shade')}
+                  {rule.mechanicBadge ??
+                    (needsSun ? 'Sunlight' : needsRoofShade ? 'Timber Roof' : 'Shade')}
                 </span>
               )}
             </>
@@ -116,7 +119,11 @@ const RecipeCard: React.FC<{
           ) : isDropCharge ? (
             'Drop-Charge (Kinetic)'
           ) : isAura ? (
-            'Catalytic Aura (Preserves Rune)'
+            'Catalytic Aura (Preserves Catalyst)'
+          ) : isSunlightDecay ? (
+            <>
+              <Sun size={11} /> Sunlight Decay (Lossless)
+            </>
           ) : isSunlight ? (
             <>
               <Sun size={11} /> Germination (Sunlight)
@@ -163,9 +170,11 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
   const isDropCharge = rule.kind === 'drop-charge';
   const isAura = rule.kind === 'aura';
   const isSunlight = rule.kind === 'sunlight';
+  const isSunlightDecay = isSunlight && prod.category === 'base';
   const isGrowth = rule.kind === 'growth';
   const needsSun = rule.requiresLight === 'sun';
-  const needsShade = rule.requiresLight === 'shade';
+  const needsRoofShade = rule.requiresLight === 'roof-shade';
+  const needsShade = rule.requiresLight === 'shade' || needsRoofShade;
 
   return (
     <div
@@ -195,7 +204,7 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
               {(needsSun || needsShade) && (
                 <span className="mechanic-inline-badge">
                   {needsSun ? <Sun size={10} /> : <Moon size={10} />}
-                  {needsSun ? 'Sunlight' : 'Shade'}
+                  {needsSun ? 'Sunlight' : needsRoofShade ? 'Timber Roof' : 'Shade'}
                 </span>
               )}
             </>
@@ -224,6 +233,8 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
             'Drop-Charge (Kinetic)'
           ) : isAura ? (
             'Catalytic Aura'
+          ) : isSunlightDecay ? (
+            'Sunlight Decay (Lossless)'
           ) : isSunlight ? (
             'Germination (Sunlight)'
           ) : isGrowth && prod.category === 'keystone' ? (
@@ -247,16 +258,24 @@ const LockedRecipeCard: React.FC<{ world: WorldDef; rule: WorldReactionDef }> = 
         {isDropCharge
           ? 'Try dropping heavy magical ore from high up through open air.'
           : isAura
-            ? 'Try flowing liquid near a solid rune crystal.'
-            : isSunlight
-              ? 'Try letting seeds settle under open Sunlight.'
-              : isGrowth
-                ? needsShade
-                  ? 'Try feeding living fungi inside Shade.'
-                  : 'Try irrigating sunlit living plants.'
-                : needsShade
-                  ? 'Try combining these materials inside Shade.'
-                  : 'Experiment with materials to reveal this recipe.'}
+            ? needsRoofShade
+              ? 'Try flowing dense sap near living fungi beneath a Timber roof.'
+              : 'Try flowing liquid near a solid catalyst.'
+            : isSunlightDecay
+              ? 'Try exposing enriched sap to direct Sunlight.'
+              : isSunlight
+                ? 'Try letting seeds settle on solid ground under open Sunlight.'
+                : isGrowth
+                  ? needsShade
+                    ? 'Try feeding living fungi inside Shade.'
+                    : 'Try irrigating sunlit living plants.'
+                  : needsRoofShade
+                    ? 'Try combining these materials beneath a Timber roof.'
+                    : needsShade
+                      ? 'Try combining these materials inside Shade.'
+                      : needsSun
+                        ? 'Try combining these materials under open Sunlight.'
+                        : 'Experiment with materials to reveal this recipe.'}
       </div>
     </div>
   );

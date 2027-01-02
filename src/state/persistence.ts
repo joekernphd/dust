@@ -40,6 +40,8 @@ const LEGACY_W1_ICE_ID = 17;
 const LEGACY_W1_ICE_REFUND = 30;
 
 export interface SavedWorldState {
+  /** Per-world material schema version for lossless backwards-compatible migrations */
+  schemaVersion?: number;
   money: number;
   lifetimeEarned: number;
   totalSoldParticles: number;
@@ -207,10 +209,22 @@ function sanitizeRifts(raw: unknown, world: WorldDef): RiftNode[] {
     });
 }
 
+export function getWorldSchemaVersion(world: WorldDef): number {
+  return world.id === 'world3' ? 2 : 1;
+}
+
+/** Remaps legacy World 3 v1 material IDs (which had ANCIENT_SAP = 10) to v2 IDs */
+function remapLegacyW3MaterialId(id: number): number {
+  if (id === 10) return 10; // retired ANCIENT_SAP -> VITAL_SAP
+  if (id >= 11 && id <= 18) return id - 1;
+  return id;
+}
+
 export function createEmptyWorldState(world: WorldDef): SavedWorldState {
   const starterSize = world.workspaceTiers[0].size;
   const starterMat = world.starterMaterialId;
   return {
+    schemaVersion: getWorldSchemaVersion(world),
     money: 0,
     lifetimeEarned: 0,
     totalSoldParticles: 0,
@@ -253,12 +267,19 @@ export function sanitizeWorldState(
     return createEmptyWorldState(world);
   }
 
+  const currentSchemaVersion = getWorldSchemaVersion(world);
+  const needsLegacyW3Remap =
+    world.id === 'world3' && (Number(parsed.schemaVersion) || 1) < 2;
+  const mapMatId = (id: number): number =>
+    needsLegacyW3Remap ? remapLegacyW3MaterialId(id) : id;
+
   const validSpoutMats = getWorldValidSpoutMaterials(world);
   const starterMat = world.starterMaterialId;
-  const sanitizeSpoutMat = (matId: unknown): CellMaterialId =>
-    typeof matId === 'number' && validSpoutMats.has(matId)
-      ? matId
-      : starterMat;
+  const sanitizeSpoutMat = (matId: unknown): CellMaterialId => {
+    if (typeof matId !== 'number') return starterMat;
+    const mapped = mapMatId(matId);
+    return validSpoutMats.has(mapped) ? mapped : starterMat;
+  };
 
   const workspaceLevel = Math.max(
     0,
@@ -299,10 +320,10 @@ export function sanitizeWorldState(
         new Set([
           starterMat,
           ...unlockedMaterials,
-          ...parsed.discoveredMaterials.filter(
-            (id): id is CellMaterialId =>
-              typeof id === 'number' && id > 0 && id < world.materialCount
-          ),
+          ...parsed.discoveredMaterials
+            .filter((id): id is CellMaterialId => typeof id === 'number')
+            .map(mapMatId)
+            .filter((id) => id > 0 && id < world.materialCount),
         ])
       )
     : [...unlockedMaterials];
@@ -354,17 +375,13 @@ export function sanitizeWorldState(
             materialFilter: Array.isArray(d.materialFilter)
               ? Array.from(
                   new Set(
-                    d.materialFilter.filter(
-                      (id): id is CellMaterialId =>
-                        typeof id === 'number' && id > 0 && id < world.materialCount
-                    )
+                    d.materialFilter
+                      .filter((id): id is CellMaterialId => typeof id === 'number')
+                      .map(mapMatId)
+                      .filter((id) => id > 0 && id < world.materialCount)
                   )
                 )
               : undefined,
-            mode:
-              d.mode === 'stockpile' && world.supportsStockpile
-                ? 'stockpile'
-                : 'sell',
             investedCost: computeDrainInvestedCost(sizeLevel),
           };
         })
@@ -439,17 +456,13 @@ export function sanitizeWorldState(
                 materialFilter: Array.isArray(d.materialFilter)
                   ? Array.from(
                       new Set(
-                        d.materialFilter.filter(
-                          (id): id is CellMaterialId =>
-                            typeof id === 'number' && id > 0 && id < world.materialCount
-                        )
+                        d.materialFilter
+                          .filter((id): id is CellMaterialId => typeof id === 'number')
+                          .map(mapMatId)
+                          .filter((id) => id > 0 && id < world.materialCount)
                       )
                     )
                   : undefined,
-                mode:
-                  d.mode === 'stockpile' && world.supportsStockpile
-                    ? 'stockpile'
-                    : 'sell',
                 investedCost: computeDrainInvestedCost(sizeLevel),
               };
             })
@@ -525,8 +538,24 @@ export function sanitizeWorldState(
       );
 
       const hasGridField = typeof rawBp.gridBase64 === 'string';
-      const gridBase64 = hasGridField ? rawBp.gridBase64! : undefined;
+      let gridBase64 = hasGridField ? rawBp.gridBase64! : undefined;
       const rawCells = gridBase64 ? decodeUint8Base64(gridBase64) : null;
+      if (rawCells && needsLegacyW3Remap) {
+        let remapped = false;
+        const cLen = Math.min(bpLen, rawCells.length);
+        for (let i = 0; i < cLen; i++) {
+          const v = rawCells[i];
+          if (v === 0) continue;
+          const next = remapLegacyW3MaterialId(v);
+          if (next !== v) {
+            rawCells[i] = next;
+            remapped = true;
+          }
+        }
+        if (remapped) {
+          gridBase64 = encodeUint8Base64(rawCells);
+        }
+      }
       const cellStats = hasGridField
         ? inspectCellMask(rawCells, rawWalls, bpLen, world)
         : null;
@@ -628,10 +657,21 @@ export function sanitizeWorldState(
     typeof parsed.stockpile === 'object'
   ) {
     const rawSp = parsed.stockpile as Record<string, unknown>;
-    for (const cropId of world.stockpileMaterialIds) {
-      const val = Math.floor(Number(rawSp[cropId] ?? rawSp[String(cropId)]) || 0);
-      if (val > 0) {
-        stockpile[cropId] = val;
+    if (needsLegacyW3Remap) {
+      for (const [k, rawVal] of Object.entries(rawSp)) {
+        const mappedId = remapLegacyW3MaterialId(Number(k));
+        if (!world.stockpileMaterialIds.includes(mappedId)) continue;
+        const val = Math.floor(Number(rawVal) || 0);
+        if (val > 0) {
+          stockpile[mappedId] = (stockpile[mappedId] ?? 0) + val;
+        }
+      }
+    } else {
+      for (const cropId of world.stockpileMaterialIds) {
+        const val = Math.floor(Number(rawSp[cropId] ?? rawSp[String(cropId)]) || 0);
+        if (val > 0) {
+          stockpile[cropId] = val;
+        }
       }
     }
   }
@@ -652,9 +692,25 @@ export function sanitizeWorldState(
     if (strippedIce) {
       sanitizedGridBase64 = encodeUint8Base64(decodedGrid);
     }
+  } else if (sanitizedGridBase64 && needsLegacyW3Remap) {
+    const decodedGrid = decodeUint8Base64(sanitizedGridBase64);
+    let remapped = false;
+    for (let i = 0; i < decodedGrid.length; i++) {
+      const v = decodedGrid[i];
+      if (v === 0) continue;
+      const next = remapLegacyW3MaterialId(v);
+      if (next !== v) {
+        decodedGrid[i] = next;
+        remapped = true;
+      }
+    }
+    if (remapped) {
+      sanitizedGridBase64 = encodeUint8Base64(decodedGrid);
+    }
   }
 
   return {
+    schemaVersion: currentSchemaVersion,
     money:
       Math.max(0, Number(parsed.money) || 0) +
       refundedLegacyHardware +
@@ -688,13 +744,15 @@ export function sanitizeWorldState(
     sellMaterialFilter: Array.isArray(parsed.sellMaterialFilter)
       ? Array.from(
           new Set(
-            parsed.sellMaterialFilter.filter(
-              (id): id is number =>
-                typeof id === 'number' &&
-                id > 0 &&
-                id < world.materialCount &&
-                Boolean(world.materials[id])
-            )
+            parsed.sellMaterialFilter
+              .filter((id): id is number => typeof id === 'number')
+              .map(mapMatId)
+              .filter(
+                (id) =>
+                  id > 0 &&
+                  id < world.materialCount &&
+                  Boolean(world.materials[id])
+              )
           )
         )
       : undefined,
