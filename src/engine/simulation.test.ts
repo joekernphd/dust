@@ -2701,6 +2701,30 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     }
     expect(sim.getCount(W3MaterialId.SUN_VINE)).toBeGreaterThanOrEqual(2);
     expect(sim.getCount(W3MaterialId.SUNBERRY)).toBeGreaterThan(0);
+
+    // Regression: a tall pure-Sprout stack (height >= 5) must grow Sun Vines first
+    // rather than skipping straight to Sunberries directly from Sprouts, and must then
+    // support Starfruit via Nectar Dew.
+    const tallSproutSim = new DustSimulation(16, 16, WORLD_3_DEF);
+    // Keep liquid contained next to the Sprout base so it stays in contact
+    tallSproutSim.paintWallLine(6, 14, 6, 15, 0, 10_000, WallType.GLASS);
+    for (let y = 11; y <= 15; y++) {
+      tallSproutSim.setCell(tallSproutSim.index(8, y), W3MaterialId.SPROUT);
+    }
+    // Feed 1 Rainwater: must become a Sun Vine, never a Sunberry directly from Sprouts
+    tallSproutSim.setCell(tallSproutSim.index(7, 15), W3MaterialId.RAINWATER);
+    for (let t = 0; t < 40; t++) tallSproutSim.step(0);
+    expect(tallSproutSim.getCount(W3MaterialId.SUN_VINE)).toBe(1);
+    expect(tallSproutSim.getCount(W3MaterialId.SUNBERRY)).toBe(0);
+
+    // Feed 1 more Rainwater -> 2nd Sun Vine, then Nectar Dew -> Starfruit
+    tallSproutSim.setCell(tallSproutSim.index(7, 15), W3MaterialId.RAINWATER);
+    for (let t = 0; t < 40; t++) tallSproutSim.step(0);
+    expect(tallSproutSim.getCount(W3MaterialId.SUN_VINE)).toBe(2);
+
+    tallSproutSim.setCell(tallSproutSim.index(7, 15), W3MaterialId.NECTAR_DEW);
+    for (let t = 0; t < 50; t++) tallSproutSim.step(0);
+    expect(tallSproutSim.getCount(W3MaterialId.STARFRUIT)).toBe(1);
   });
 
   it('grows shaded Mulch -> Mycelium -> Mooncap and gates Royal Wine & Ambrosia to Shade', () => {

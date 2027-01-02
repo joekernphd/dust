@@ -2388,6 +2388,9 @@ export class DustSimulation {
       let maxY = y;
       let hasRequiredMat = matchedRule.requireMaterialInFamily === undefined;
       const reqMat = matchedRule.requireMaterialInFamily ?? -1;
+      const heightMat = matchedRule.requireMaterialInFamily ?? matchedRule.stemId ?? -1;
+      let matMinY = h;
+      let matMaxY = -1;
       const MAX_PLANT_TRACE = 48;
 
       while (qHead < qTail) {
@@ -2400,6 +2403,10 @@ export class DustSimulation {
         const cx = cur - cy * w;
         if (cy < minY) minY = cy;
         if (cy > maxY) maxY = cy;
+        if (heightMat !== -1 && curMat === heightMat) {
+          if (cy < matMinY) matMinY = cy;
+          if (cy > matMaxY) matMaxY = cy;
+        }
 
         if (qTail >= MAX_PLANT_TRACE) continue;
         for (let d = 0; d < 8 && qTail < MAX_PLANT_TRACE; d++) {
@@ -2416,7 +2423,12 @@ export class DustSimulation {
         }
       }
 
-      const height = maxY - minY + 1;
+      const height =
+        heightMat !== -1
+          ? matMinY <= matMaxY
+            ? matMaxY - matMinY + 1
+            : 0
+          : maxY - minY + 1;
       const needsSun = matchedRule.requiresLight === 'sun';
       const sun = this.sunlight;
 
