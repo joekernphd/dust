@@ -2749,6 +2749,64 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     const restRes = sim.step(0);
     expect(restRes.soundMask).toBe(SoundBits.NONE);
 
+    // Regression: pouring Wild Seed in open space strictly enforces maxStemHeight (3) for Sprouts
+    const capSim = new DustSimulation(12, 14, WORLD_3_DEF);
+    for (let x = 2; x <= 9; x++) {
+      for (let y = 9; y <= 13; y++) {
+        capSim.setCell(capSim.index(x, y), W3MaterialId.WILD_SEED);
+      }
+    }
+    for (let t = 0; t < 160; t++) capSim.step(0);
+    let minSproutY = capSim.height;
+    for (let y = 0; y < capSim.height; y++) {
+      for (let x = 0; x < capSim.width; x++) {
+        if (capSim.cells[capSim.index(x, y)] === W3MaterialId.SPROUT && y < minSproutY) {
+          minSproutY = y;
+        }
+      }
+    }
+    expect(capSim.getCount(W3MaterialId.SPROUT)).toBeGreaterThanOrEqual(1);
+    expect(minSproutY).toBeGreaterThanOrEqual(capSim.height - 3);
+
+    // Regression: floor Sprout submerged in shallow Rainwater grows Sun Vines up through water into open air
+    const puddleSim = new DustSimulation(10, 12, WORLD_3_DEF);
+    puddleSim.setCell(puddleSim.index(5, 11), W3MaterialId.SPROUT);
+    for (let x = 0; x < 10; x++) {
+      for (let y = 9; y <= 11; y++) {
+        if (puddleSim.cells[puddleSim.index(x, y)] === 0) {
+          puddleSim.setCell(puddleSim.index(x, y), W3MaterialId.RAINWATER);
+        }
+      }
+    }
+    for (let t = 0; t < 140; t++) puddleSim.step(0);
+    expect(puddleSim.getCount(W3MaterialId.SUN_VINE)).toBeGreaterThanOrEqual(2);
+    expect(puddleSim.getCount(W3MaterialId.SUNBERRY)).toBeGreaterThan(0);
+
+    // Regression: a distant mature Sun Vine connected via a floor Sprout carpet must NOT
+    // prevent other Sprouts on the carpet from drinking Rainwater and growing their own Sun Vines
+    const carpetSim = new DustSimulation(20, 12, WORLD_3_DEF);
+    for (let x = 0; x < 20; x++) {
+      carpetSim.setCell(carpetSim.index(x, 11), W3MaterialId.SPROUT);
+    }
+    // Mature 5-tall Sun Vine on the right at x = 14
+    for (let y = 6; y <= 10; y++) {
+      carpetSim.setCell(carpetSim.index(14, y), W3MaterialId.SUN_VINE);
+    }
+    // Rainwater pooled on far-left Sprouts (x = 1..5)
+    carpetSim.paintWallLine(6, 9, 6, 10, 0, 10_000, WallType.GLASS);
+    for (let x = 1; x <= 5; x++) {
+      carpetSim.setCell(carpetSim.index(x, 10), W3MaterialId.RAINWATER);
+      carpetSim.setCell(carpetSim.index(x, 9), W3MaterialId.RAINWATER);
+    }
+    for (let t = 0; t < 100; t++) carpetSim.step(0);
+    let leftVines = 0;
+    for (let y = 0; y < 11; y++) {
+      for (let x = 0; x <= 5; x++) {
+        if (carpetSim.cells[carpetSim.index(x, y)] === W3MaterialId.SUN_VINE) leftVines++;
+      }
+    }
+    expect(leftVines).toBeGreaterThanOrEqual(3);
+
     // Irrigate the sunlit Sprout with Rainwater -> grows Sun Vine upward and blossoms Sunberries
     for (let x = 9; x <= 13; x++) {
       for (let y = 13; y <= 15; y++) {
@@ -2760,7 +2818,7 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     for (let t = 0; t < 160; t++) {
       sim.step(0);
     }
-    expect(sim.getCount(W3MaterialId.SUN_VINE)).toBeGreaterThanOrEqual(2);
+    expect(sim.getCount(W3MaterialId.SUN_VINE)).toBeGreaterThanOrEqual(5);
     expect(sim.getCount(W3MaterialId.SUNBERRY)).toBeGreaterThan(0);
 
     // Regression: tall pure-Sprout stack grows Sun Vines first, and Starfruit requires height >= 3 Sun Vines

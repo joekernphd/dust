@@ -2275,9 +2275,23 @@ export class DustSimulation {
       if (y < this.height - 1) {
         const belowIdx = (y + 1) * this.width + x;
         const belowMat = this.cells[belowIdx];
+        const belowDef = belowMat !== 0 ? this.world.materials[belowMat] : undefined;
+        let belowSamePlant = belowMat === rule.into;
+        if (!belowSamePlant && belowDef?.plantGrowth) {
+          const rules = belowDef.plantGrowth;
+          for (let r = 0; r < rules.length && !belowSamePlant; r++) {
+            const fam = rules[r].plantFamilyIds;
+            for (let f = 0; f < fam.length; f++) {
+              if (fam[f] === rule.into) {
+                belowSamePlant = true;
+                break;
+              }
+            }
+          }
+        }
         const belowSolid =
           this.isBlockedWall(belowIdx) ||
-          (belowMat !== 0 && this.world.materials[belowMat]?.behavior === 'solid');
+          (belowDef?.behavior === 'solid' && !belowSamePlant);
         if (!belowSolid) {
           return false;
         }
@@ -2366,6 +2380,9 @@ export class DustSimulation {
       let matMaxY = -1;
       const MAX_PLANT_TRACE = 48;
 
+      const needsSun = matchedRule.requiresLight === 'sun';
+      const sun = this.sunlight;
+
       while (qHead < qTail) {
         const cur = queue[qHead++];
         const curMat = cells[cur];
@@ -2386,6 +2403,9 @@ export class DustSimulation {
           const tx = cx + DX[d];
           const ty = cy + DY[d];
           if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
+          // Scope sunlit vertical vines to their local column so adjacent floor Sprouts
+          // still grow their own independent vines instead of being capped by a distant bush.
+          if (needsSun && Math.abs(tx - x) > 3) continue;
           const tIdx = ty * w + tx;
           if (visited[tIdx] === bStamp) continue;
           const tMat = cells[tIdx];
@@ -2402,17 +2422,17 @@ export class DustSimulation {
             ? matMaxY - matMinY + 1
             : 0
           : maxY - minY + 1;
-      const needsSun = matchedRule.requiresLight === 'sun';
-      const sun = this.sunlight;
 
       // Decide whether to attempt stem growth or fruit blossoming
+      const underMaxStem =
+        matchedRule.maxStemHeight === undefined ||
+        height < matchedRule.maxStemHeight;
       const canGrowStem =
         matchedRule.stemId !== undefined &&
+        underMaxStem &&
         (height < matchedRule.minHeightForFruit ||
-          (matchedRule.maxStemHeight !== undefined &&
-            height < matchedRule.maxStemHeight &&
-            (matchedRule.fruitId === undefined ||
-              Math.random() < (matchedRule.stemChanceBetween ?? 0.45))));
+          matchedRule.fruitId === undefined ||
+          Math.random() < (matchedRule.stemChanceBetween ?? 0.45));
 
       if (canGrowStem && matchedRule.stemId !== undefined) {
         let bestStemSpot = -1;
@@ -2433,14 +2453,21 @@ export class DustSimulation {
             const sy = py - 1;
             if (sx < 0 || sx >= w || sy < 0) continue;
             const sIdx = sy * w + sx;
-            if (cells[sIdx] !== 0 || this.isBlockedWall(sIdx)) continue;
+            const sMat = cells[sIdx];
+            if (
+              (sMat !== 0 && sMat !== matchedRule.nutrientId) ||
+              this.isBlockedWall(sIdx)
+            ) {
+              continue;
+            }
             const sLit = (sun[sIdx] & SunlightBits.LIT) !== 0;
             if (needsSun ? !pLit && !sLit : pLit || sLit) continue;
 
-            // Prefer top-most tips, mostly upright with occasional 1px organic branching
+            // Prefer open air & top-most tips, mostly upright with occasional 1px organic branching
+            const airBonus = sMat === 0 ? 4 : 0;
             const topBonus = py === minY ? 4 : 0;
             const dirBonus = sdx === 0 ? (branchBias ? 1 : 2) : branchBias ? 2 : 1;
-            const pri = topBonus + dirBonus;
+            const pri = airBonus + topBonus + dirBonus;
             if (pri > bestStemPri) {
               bestStemPri = pri;
               bestStemSpot = sIdx;
@@ -2455,9 +2482,11 @@ export class DustSimulation {
         }
 
         if (bestStemSpot !== -1) {
-          this.setCell(nIdx, 0);
-          this.flash[nIdx] = 120;
-          this.updated[nIdx] = stamp;
+          if (cells[bestStemSpot] !== matchedRule.nutrientId) {
+            this.setCell(nIdx, 0);
+            this.flash[nIdx] = 120;
+            this.updated[nIdx] = stamp;
+          }
           this.setCell(bestStemSpot, matchedRule.stemId);
           this.flash[bestStemSpot] = 240;
           this.updated[bestStemSpot] = stamp;
@@ -2498,12 +2527,12 @@ export class DustSimulation {
             const fLit = (sun[fIdx] & SunlightBits.LIT) !== 0;
             if (needsSun ? !pLit && !fLit : fLit) continue;
 
-            // Sunlit fruits prefer side/shoulder cells so ripe berries immediately tumble off;
+            // Sunlit fruits prefer side/hanging underside cells so ripe berries tumble off cleanly;
             // Shaded mushrooms prefer upper/side cells above the mycelium mat.
             let pri = 1;
             if (needsSun) {
-              if (fdy === 0 || (fdy === -1 && fdx !== 0)) pri = 3;
-              else if (fdy === -1) pri = 2;
+              if (fdy === 0 || (fdy === 1 && fdx !== 0)) pri = 3;
+              else if (fdy === 1 || (fdy === -1 && fdx !== 0)) pri = 2;
             } else {
               if (fdy === -1) pri = 3;
               else if (fdy === 0) pri = 2;
