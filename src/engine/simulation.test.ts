@@ -2657,6 +2657,8 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
 
     // Transparent Rainwater at (7, 6) keeps Sunlight passing below
     sim.setCell(sim.index(7, 6), W3MaterialId.RAINWATER);
+    // Powders (e.g. Humus) are light-permeable and pass Sunlight straight through
+    sim.setCell(sim.index(5, 6), W3MaterialId.HUMUS);
     // Opaque Sun Vine at (9, 6) receives Sunlight at (9, 6) and casts particle Shade (not Roof Shade) below
     sim.setCell(sim.index(9, 6), W3MaterialId.SUN_VINE);
     // Opaque Nectar Dew at (11, 6) receives Sunlight at (11, 6) and casts particle Shade below
@@ -2668,6 +2670,10 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     expect(sim.isRoofShaded(sim.index(3, 4))).toBe(true);
     expect(sim.isLit(sim.index(3, 8))).toBe(false);
     expect(sim.isRoofShaded(sim.index(3, 8))).toBe(true);
+
+    expect(sim.isLit(sim.index(5, 6))).toBe(true);
+    expect(sim.isLit(sim.index(5, 8))).toBe(true);
+    expect(sim.isRoofShaded(sim.index(5, 8))).toBe(false);
 
     expect(sim.isLit(sim.index(7, 4))).toBe(true);
     expect(sim.isLit(sim.index(7, 6))).toBe(true);
@@ -2826,8 +2832,19 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
       expect(mooncapYSum / mooncapN).toBeLessThan(humusYSum / humusN);
     }
 
+    // Open-sky Mycelium covered in Humus must NOT self-shade or grow Mooncaps (powders pass Sunlight)
+    const sunlitMushSim = new DustSimulation(12, 12, WORLD_3_DEF);
+    for (let x = 0; x < 12; x++) {
+      sunlitMushSim.setCell(sunlitMushSim.index(x, 11), W3MaterialId.MYCELIUM);
+      for (let y = 7; y <= 10; y++) {
+        sunlitMushSim.setCell(sunlitMushSim.index(x, y), W3MaterialId.HUMUS);
+      }
+    }
+    for (let t = 0; t < 80; t++) sunlitMushSim.step(0);
+    expect(sunlitMushSim.getCount(W3MaterialId.MOONCAP)).toBe(0);
+
     // Chained Distillery:
-    // 1) Royal Wine (Starfruit + Grove Elixir) requires a true Timber roof (particle self-shade is NOT enough!)
+    // 1) Royal Wine (Starfruit + Grove Elixir) requires a true Timber roof (canopy particle shade is NOT enough!)
     const wineSim = new DustSimulation(20, 12, WORLD_3_DEF);
     wineSim.paintWallLine(1, 2, 8, 2, 0, 10_000, WallType.TIMBER);
     // Contained Timber-roofed cellar vat (x = 2..5)
@@ -2835,13 +2852,14 @@ describe('World 3 — Verdant Conservatory (Botany)', () => {
     wineSim.paintWallLine(6, 8, 6, 11, 0, 10_000, WallType.TIMBER);
     wineSim.setCell(wineSim.index(3, 11), W3MaterialId.STARFRUIT);
     wineSim.setCell(wineSim.index(4, 11), W3MaterialId.GROVE_ELIXIR);
-    // Open-sky vat with opaque Humus piled on top (particle self-shade, NO Timber roof) -> must NOT brew Royal Wine
+    // Open-sky vat shaded by solid Sun Vines above (particle shade, NO Timber roof) -> must NOT brew Royal Wine
     wineSim.paintWallLine(11, 8, 11, 11, 0, 10_000, WallType.GLASS);
     wineSim.paintWallLine(16, 8, 16, 11, 0, 10_000, WallType.GLASS);
+    for (let x = 12; x <= 15; x++) {
+      wineSim.setCell(wineSim.index(x, 4), W3MaterialId.SUN_VINE);
+    }
     wineSim.setCell(wineSim.index(13, 11), W3MaterialId.STARFRUIT);
     wineSim.setCell(wineSim.index(14, 11), W3MaterialId.GROVE_ELIXIR);
-    wineSim.setCell(wineSim.index(13, 10), W3MaterialId.HUMUS);
-    wineSim.setCell(wineSim.index(14, 10), W3MaterialId.HUMUS);
 
     for (let t = 0; t < 40; t++) wineSim.step(0);
     expect(wineSim.getCount(W3MaterialId.ROYAL_WINE)).toBe(1);

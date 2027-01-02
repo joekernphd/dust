@@ -1254,6 +1254,45 @@ button {
   color: #fca5a5;
 }
 
+.stockpile-activity-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  animation: activityPillFade 2.6s ease-out forwards;
+}
+
+.stockpile-activity-pill.harvest {
+  background: rgba(74, 222, 128, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.38);
+  color: #86efac;
+}
+
+.stockpile-activity-pill.sell {
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: var(--green);
+}
+
+@keyframes activityPillFade {
+  0% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  8% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 .line-mode-btn {
   display: inline-flex;
   align-items: center;
@@ -2943,6 +2982,36 @@ button {
 
 .stockpile-chip.empty {
   opacity: 0.6;
+}
+
+.stockpile-chip.harvested {
+  border-color: rgba(74, 222, 128, 0.75);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.32);
+}
+
+.stockpile-delta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #4ade80;
+  animation: stockpileDeltaFade 1.8s ease-out forwards;
+}
+
+@keyframes stockpileDeltaFade {
+  0% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .stockpile-paint-btn {

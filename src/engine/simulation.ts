@@ -254,8 +254,8 @@ export class DustSimulation {
    * Recomputes top-down sunlight rays column by column (zero allocations).
    * Encodes `SunlightBits.LIT` (bit 0) for open Sunlight and `SunlightBits.ROOF_SHADE` (bit 1)
    * for structural shade cast by opaque walls (Timber/Stone).
-   * Empty cells, Greenhouse Glass, Grates, and sunlightTransparent liquids pass rays through;
-   * opaque walls block rays and cast structural roof shade below; opaque particles cast shade below.
+   * Empty cells, Greenhouse Glass, Grates, powders, and sunlightTransparent liquids pass rays through;
+   * opaque walls block rays and cast structural roof shade below; solid plants & opaque liquids cast shade below.
    */
   recomputeSunlight(): void {
     if (!this.world.supportsSunlight) return;
@@ -286,8 +286,15 @@ export class DustSimulation {
         sun[idx] = (lit !== 0 ? SunlightBits.LIT : 0) | roofShaded;
         if (lit !== 0) {
           const mat = cells[idx];
-          if (mat !== 0 && !materials[mat]?.sunlightTransparent) {
-            lit = 0;
+          if (mat !== 0) {
+            const matDef = materials[mat];
+            if (
+              matDef &&
+              matDef.behavior !== 'powder' &&
+              !matDef.sunlightTransparent
+            ) {
+              lit = 0;
+            }
           }
         }
       }

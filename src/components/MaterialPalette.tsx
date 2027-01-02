@@ -80,6 +80,7 @@ interface MaterialPaletteProps {
   magicGateClosed: [boolean, boolean, boolean];
   onToggleMagicGate: (channel: MagicWallChannel) => void;
   stockpile: Record<number, number>;
+  stockpileHarvestFlash?: { id: number; deltas: Record<number, number> } | null;
   onSellStockpileCrop: (matId: CellMaterialId) => void;
 }
 
@@ -110,6 +111,7 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
   magicGateClosed,
   onToggleMagicGate,
   stockpile,
+  stockpileHarvestFlash,
   onSellStockpileCrop,
 }) => {
   const cur = world.currencySymbol;
@@ -318,12 +320,13 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
               if (!mat) return null;
               const count = stockpile[cropId] ?? 0;
               const isSelected = selectedTool === cropId;
+              const harvestDelta = stockpileHarvestFlash?.deltas[cropId] ?? 0;
               return (
                 <div
                   key={cropId}
                   className={`stockpile-chip ${isSelected ? 'selected' : ''} ${
                     count === 0 ? 'empty' : ''
-                  }`}
+                  } ${harvestDelta > 0 ? 'harvested' : ''}`}
                 >
                   <button
                     type="button"
@@ -340,6 +343,14 @@ export const MaterialPalette: React.FC<MaterialPaletteProps> = ({
                     />
                     <span className="stockpile-name">{mat.name}</span>
                     <span className="stockpile-count">×{count}</span>
+                    {harvestDelta > 0 && stockpileHarvestFlash && (
+                      <span
+                        key={stockpileHarvestFlash.id}
+                        className="stockpile-delta"
+                      >
+                        +{harvestDelta.toLocaleString()}
+                      </span>
+                    )}
                   </button>
                   {count > 0 && (
                     <button

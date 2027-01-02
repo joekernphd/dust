@@ -434,8 +434,20 @@ export const App: React.FC = () => {
   );
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [sellPop, setSellPop] = useState<{ id: number; amount: number } | null>(null);
+  const [stockpileActivity, setStockpileActivity] = useState<{
+    id: number;
+    text: string;
+    kind: 'harvest' | 'sell';
+  } | null>(null);
+  const [stockpileHarvestFlash, setStockpileHarvestFlash] = useState<{
+    id: number;
+    deltas: Record<number, number>;
+  } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const stockpileActivityTimerRef = useRef<number | null>(null);
+  const stockpileFlashTimerRef = useRef<number | null>(null);
+
   const showToast = useCallback((text: string, accent?: string) => {
     setToast({ id: Date.now() + Math.random(), text, accent });
     if (toastTimerRef.current) {
@@ -446,10 +458,52 @@ export const App: React.FC = () => {
     }, 3400);
   }, []);
 
+  const flashStockpileActivity = useCallback(
+    (text: string, kind: 'harvest' | 'sell') => {
+      setStockpileActivity({ id: Date.now() + Math.random(), text, kind });
+      if (stockpileActivityTimerRef.current) {
+        window.clearTimeout(stockpileActivityTimerRef.current);
+      }
+      stockpileActivityTimerRef.current = window.setTimeout(() => {
+        setStockpileActivity(null);
+      }, 2600);
+    },
+    []
+  );
+
+  const flashStockpileDeltas = useCallback((deltas: Record<number, number>) => {
+    setStockpileHarvestFlash({ id: Date.now() + Math.random(), deltas });
+    if (stockpileFlashTimerRef.current) {
+      window.clearTimeout(stockpileFlashTimerRef.current);
+    }
+    stockpileFlashTimerRef.current = window.setTimeout(() => {
+      setStockpileHarvestFlash(null);
+    }, 1800);
+  }, []);
+
+  const clearStockpileFeedback = useCallback(() => {
+    if (stockpileActivityTimerRef.current) {
+      window.clearTimeout(stockpileActivityTimerRef.current);
+      stockpileActivityTimerRef.current = null;
+    }
+    if (stockpileFlashTimerRef.current) {
+      window.clearTimeout(stockpileFlashTimerRef.current);
+      stockpileFlashTimerRef.current = null;
+    }
+    setStockpileActivity(null);
+    setStockpileHarvestFlash(null);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (stockpileActivityTimerRef.current) {
+        window.clearTimeout(stockpileActivityTimerRef.current);
+      }
+      if (stockpileFlashTimerRef.current) {
+        window.clearTimeout(stockpileFlashTimerRef.current);
       }
     };
   }, []);
@@ -742,6 +796,7 @@ export const App: React.FC = () => {
       setLineMode(false);
       setHoverInspect(null);
       setSellPop(null);
+      clearStockpileFeedback();
       setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
       setPaused(false);
       setActiveTab('shop');
@@ -967,12 +1022,12 @@ export const App: React.FC = () => {
       soundEngine.playSell();
       setStockpile(sim.getStockpileSnapshot());
       const matName = sim.world.materials[matId]?.name ?? 'crops';
-      showToast(
-        `Sold ${res.particlesSold.toLocaleString()} stockpiled ${matName} for ${formatMoney(
+      flashStockpileActivity(
+        `Sold ${res.particlesSold.toLocaleString()} ${matName} (+${formatMoney(
           res.totalValue,
           sim.world.currencySymbol
-        )}`,
-        '#4ade80'
+        )})`,
+        'sell'
       );
       persistNow({
         money: nextMoney,
@@ -980,7 +1035,7 @@ export const App: React.FC = () => {
         totalSoldParticles: nextSold,
       });
     },
-    [showToast, persistNow]
+    [flashStockpileActivity, persistNow]
   );
 
   const handlePlaceSpout = useCallback(
@@ -1499,6 +1554,9 @@ export const App: React.FC = () => {
 
   const handleSellWorkspace = useCallback(() => {
     const sim = simRef.current;
+    const prevStockpile = sim.world.supportsStockpile
+      ? sim.getStockpileSnapshot()
+      : null;
     const result = sim.sellAll(sellFilter, sellMaterialFilter, {
       harvestStockpileCrops: true,
     });
@@ -1525,7 +1583,27 @@ export const App: React.FC = () => {
     setLifetimeEarned(nextLifetime);
     setTotalSoldParticles(nextSold);
     if (harvestedCrops > 0) {
-      setStockpile(sim.getStockpileSnapshot());
+      const nextStockpile = sim.getStockpileSnapshot();
+      setStockpile(nextStockpile);
+      const deltas: Record<number, number> = {};
+      const harvestedIds: number[] = [];
+      for (const cropId of sim.world.stockpileMaterialIds) {
+        const diff = (nextStockpile[cropId] ?? 0) - (prevStockpile?.[cropId] ?? 0);
+        if (diff > 0) {
+          deltas[cropId] = diff;
+          harvestedIds.push(cropId);
+        }
+      }
+      if (harvestedIds.length > 0) {
+        flashStockpileDeltas(deltas);
+        const label =
+          harvestedIds.length === 1
+            ? `+${deltas[harvestedIds[0]].toLocaleString()} ${
+                sim.world.materials[harvestedIds[0]]?.name ?? 'crops'
+              } → Stockpile`
+            : `+${harvestedCrops.toLocaleString()} → Stockpile`;
+        flashStockpileActivity(label, 'harvest');
+      }
     }
     if (hwRemovedCount > 0) {
       syncHardwareSnapshots();
@@ -1538,14 +1616,6 @@ export const App: React.FC = () => {
     } else if (harvestedCrops > 0) {
       soundEngine.playHardwarePlace();
     }
-    if (harvestedCrops > 0 && totalRefund === 0) {
-      showToast(
-        phase <= 1
-          ? `Harvested ${harvestedCrops.toLocaleString()} crops to Stockpile — click Sell on a crop to cash out`
-          : `Harvested ${harvestedCrops.toLocaleString()} crops into Stockpile`,
-        sim.world.accentColor
-      );
-    }
 
     persistNow({
       money: nextMoney,
@@ -1556,8 +1626,8 @@ export const App: React.FC = () => {
     sellFilter,
     sellMaterialFilter,
     effectiveSellHardwareFilter,
-    phase,
-    showToast,
+    flashStockpileActivity,
+    flashStockpileDeltas,
     syncHardwareSnapshots,
     persistNow,
   ]);
@@ -2002,6 +2072,7 @@ export const App: React.FC = () => {
     setLineMode(false);
     setHoverInspect(null);
     setSellPop(null);
+    clearStockpileFeedback();
     setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
     setActiveTab('shop');
     setHasUnreadRecipes(false);
@@ -2150,6 +2221,7 @@ export const App: React.FC = () => {
         setLineMode(false);
         setHoverInspect(null);
         setSellPop(null);
+        clearStockpileFeedback();
         setEconomyRates({ soldPerSec: 0, spentPerSec: 0, netPerSec: 0 });
         setPaused(false);
         setHasUnreadRecipes(false);
@@ -3299,6 +3371,14 @@ export const App: React.FC = () => {
                     {formatMoney(economyRates.netPerSec, cur)}/s
                   </span>
                 )}
+                {stockpileActivity && (
+                  <span
+                    key={stockpileActivity.id}
+                    className={`stockpile-activity-pill ${stockpileActivity.kind}`}
+                  >
+                    {stockpileActivity.text}
+                  </span>
+                )}
               </span>
               <span className="tool-hint">{selectedToolHint}</span>
             </div>
@@ -3336,6 +3416,7 @@ export const App: React.FC = () => {
               magicGateClosed={magicGateClosed}
               onToggleMagicGate={handleToggleMagicGate}
               stockpile={stockpile}
+              stockpileHarvestFlash={stockpileHarvestFlash}
               onSellStockpileCrop={handleSellStockpileCrop}
             />
           </div>
