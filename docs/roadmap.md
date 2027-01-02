@@ -165,18 +165,26 @@ Informed by full World 3 playtesting ([world3.md](./world3.md) and `docs/world-3
 - **In-place Humus conversion:** Allow shaded **Mycelium** to convert touching **Humus** directly into **Mooncap** in-place when no adjacent open air cell is free (`1 Humus ✿700 → 1 Mooncap costSum 700, 2× = ✿1,400`, strictly conserving economy invariants).
 - **Upward density sifting:** Keep `Mooncap` noticeably lighter than `Humus` (e.g., `d=58` vs. `Humus d=84`) so heavy Humus continuously sinks through resting Mooncaps onto the Mycelium bed while Mooncaps bubble upward to the surface — eliminating self-choking and closing the throughput gap against Sunberry/Starfruit.
 
-#### Phase 3 Differentiation — Opaque Nectar Dew, Liquid Royal Wine & Timber-Roof Cellars
+#### Phase 3 Differentiation — Opaque Nectar Dew, Timber-Roof Cellars & Chained Multi-Liquid Distillation
 - **Opaque Nectar Dew + Glass trellises:** Set `sunlightTransparent: false` on **Nectar Dew** (unlike clear `Rainwater`) and raise **Starfruit**'s minimum vine height (e.g., `3–4+`) so flooding vines from above casts shade and stalls growth — rewarding side/bottom root irrigation and Greenhouse Glass trellises instead of reusing Phase 1–2 layouts verbatim.
-- **Require a true Timber roof for Royal Wine:** Distinguish **structural roof shade** (cast by opaque walls/Timber, tracked via a second bit in the existing flat `sunlight: Uint8Array` with zero extra allocations) from particle self-shading so pouring opaque Mooncap on top of Starfruit in open sky cannot bypass cellar architecture — giving **Royal Wine** a clear spatial requirement distinct from open-air **Grove Elixir**.
-- **Liquid Royal Wine & Liquid Ambrosia:** Convert both **Royal Wine** (`15×`) and **Ambrosia** (`35×`) from solid crystals into buoyant liquids (lighter than fermenting crop powders) so they match their beverage/elixir names and rise cleanly above the mash without forming choking crusts.
+- **Require a true Timber roof for Royal Wine:** Distinguish **structural roof shade** (cast by opaque walls/Timber, tracked via a second bit in the existing flat `sunlight: Uint8Array` with zero extra allocations) from particle self-shading so pouring opaque Mooncap/Starfruit in open sky cannot bypass cellar architecture — cleanly separating **Royal Wine** from open-air **Grove Elixir**.
+- **Chained 3-Stage Multi-Liquid Distillery (`Grove Elixir → Royal Wine → Ambrosia`):** Convert both **Royal Wine** (`15×`) and **Ambrosia** (`35×`) to buoyant liquids and chain all three brews on a self-clearing **descending density ladder** (matching Worlds 1 & 2's exact multiplier/price curve with zero upgrade rebalance needed):
+  - **Phase 2 — `Grove Elixir`** (`4×`, `✿2,920`, liquid `d=48`): `Sunberry (74)` + `Mooncap (58)` (anywhere) — rises cleanly above crushed fruit mash.
+  - **Phase 3 — `Royal Wine`** (`15×`, `✿190,950`, liquid `d=42`): `Starfruit (76)` + **`Grove Elixir (48)`** *(under Timber roof)* — rises cleanly above Grove Elixir while unreacted Starfruit stays sunk until consumed.
+  - **Phase 4 — `Ambrosia`** (`35×`, `✿9,195,550`, liquid `d=36`): `Worldfruit (88)` + **`Royal Wine (42)`** *(in Sunlight — sun-distilled finish)* — requires overflowing Royal Wine out from under the Timber cellar into a sunlit alembic (open sky / Greenhouse Glass), where radiant Ambrosia floats to the top.
+  - Keeps only the 4 Layer-1 fruits in the Stockpile so players build a genuine spatial **weir cascade or stratified liquid distillery**, uniting all 4 crops, all 5 base materials, `Sun Vines`, `Mycelium`, `Timber`, and `Greenhouse Glass` at exact `1:1:1:1` factory stoichiometry.
 
-#### Phase 4 Overhaul — Mycorrhizal Enrichment / Shade-Sun World Tree & Color Clarity
+#### Phase 4 Overhaul — Mycorrhizal Enrichment, Lossless Sunlight Hazard & Color Clarity
 - **Replace the 4-spout World-1 ramp:** Retire `Ancient Sap` and the 45° `Ancient Sap + Mulch → Vital Sap` liquid+powder ramp (which mirrored World 1's `Brine + Graphite` chute and caused accidental `Mulch + Humus → Mycelium` clogs).
-- **Mycorrhizal Mycelium enrichment & Shade-Sun World Tree:** Bring **Mycelium** back into the Phase 4 endgame alongside **Sun Vines** and **Greenhouse Glass** — enrich **Heartwood Sap** into **Vital Sap** (`costSum: 250,000`, `1×`) catalytically via living shaded **Mycelium** (under a Timber roof), and/or grow **Worldfruit** (`5×`, `✿1,250,000`) on a connected **Shade-Sun World Tree** (tall sunlit `Sun Vine` rooted onto shaded `Mycelium`), feeding into liquid **Ambrosia** (`35×`, `Worldfruit + Starfruit`, `costSum: 262,000`, `✿9,170,000`).
+- **2-Step Mycorrhizal Enrichment:** Shaded **Mycelium** (under a Timber roof) catalytically enriches heavy **Heartwood Sap** (`d=58`, `✿250,000`) into lighter **Vital Sap** (`d=52`, `costSum: 250,000`, `1×`), which floats cleanly above unreacted Heartwood Sap to overflow into a shaded conduit feeding tall sunlit **Sun Vines** (`height 5+`) → **Worldfruit** (`5×`, `✿1,250,000`).
+- **Lossless Sunlight Decay Hazard (`Vital Sap` + Sunlight → `Heartwood Sap`):** Exposing `Vital Sap` to Sunlight reverts it losslessly back into heavier `Heartwood Sap (d=58)` (which sinks through the pool rather than forming a self-shielding skin), rewarding Timber-shaded underground delivery conduits and canopy-shaded root beds feeding tall sunlit vines.
 - **Distinct visual palette:** Separate `Nectar Dew`, `Starfruit`, and `Ambrosia` (currently all similar yellow-gold) into unmistakable hue families (e.g., floral rose-coral `Nectar Dew`, bright starlight-gold `Starfruit`, radiant pearl-ivory/white-gold `Ambrosia`, and deep crimson-burgundy `Royal Wine`).
 - **Higher mature plant absorption rate:** Tune mature vine/mycelium absorption chances so well-built farms keep pace cleanly with upgraded Spouts.
 
-#### Cross-World Hardware Polish — High-Tier Spout Throughput Regulation *(Worlds 1, 2 & 3)*
+---
+
+## Cross-World Hardware Polish — High-Tier Spout Throughput Regulation *(Worlds 1, 2 & 3)*
+*(Tracked separately from Phase 3.2.)*
 - Revisit Spout flow regulation at high throughput tiers (`2/t`, `4/t`, `8/t`), where power-of-2 doubling jumps, multi-cell burst emission, and small 1:1 reaction mismatches make continuous factories annoying to balance in both World 1 and World 3.
 - Evaluate simple, clutter-free improvements (such as finer rate dialing up to a Spout's purchased throughput cap and/or cleaner backpressure-friendly burst emission) before implementing.
 
@@ -191,4 +199,5 @@ Informed by full World 3 playtesting ([world3.md](./world3.md) and `docs/world-3
 - [x] **Phase 2** — Multi-world engine refactor + World 2 (Fantasy & Magic, \$1T portal, 3-color Magic Walls)
 - [x] **Phase 2.3** — World 2 iteration (Moonstone Phase 0 starter + Quicksilver Phase 2 liquid, smoothed Phase 0–3 aura/leyline pacing, normalized timer-free Magic Walls, and Phase 4 filtered & upgradeable Arcane Rifts preserving `dropDist`)
 - [x] **Phase 3** — World 3 (Botany & Living Growth, Collect & Replace Stockpile, 2-Layer `M1 × M2` Processing)
-- [ ] **Phase 3.2** — World 3 iteration (Unified Sell/Harvest & Drains-only, solid-supported germination, Mooncap soil eruption, opaque Nectar Dew + Glass trellises, Timber-roof liquid Royal Wine, Mycorrhizal/World-Tree Phase 4 + liquid Ambrosia & palette refresh) & cross-world high-tier Spout regulation polish
+- [ ] **Phase 3.2** — World 3 iteration (Unified Sell/Harvest & Drains-only, solid-supported germination, Mooncap soil eruption, opaque Nectar Dew + Glass trellises, chained liquid distillery `Grove Elixir → Timber-roof Royal Wine → Sunlit Ambrosia`, Mycorrhizal `Heartwood Sap → Vital Sap` with lossless Sunlight decay hazard & palette refresh)
+- [ ] **Cross-World Hardware Polish** — High-tier Spout throughput regulation *(Worlds 1, 2 & 3)*
